@@ -23,9 +23,14 @@ function reapplyHighlight() {
   Suggestions.applyBadges(document.getElementById(lastHandContainerId), lastSuggestions, highlightCriterion);
 }
 
-document.getElementById("highlight-by-make-checkbox").addEventListener("change", (e) => {
-  highlightCriterion = e.target.checked ? "make" : "tricks";
-  reapplyHighlight();
+document.querySelectorAll("#highlight-toggle .toggle-option").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (button.classList.contains("active")) return;
+    document.querySelectorAll("#highlight-toggle .toggle-option").forEach((b) => b.classList.remove("active"));
+    button.classList.add("active");
+    highlightCriterion = button.dataset.value;
+    reapplyHighlight();
+  });
 });
 
 // Set by the Back button so "Start hand" can resume the paused game instead

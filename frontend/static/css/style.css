@@ -1,7 +1,7 @@
 :root {
   --bg: #f4f1ea;
   --panel: #ffffff;
-  --select-bg: #e5e5e5;
+  --select-bg: #ffffff;
   --ink: #1f2430;
   --muted: #6b7280;
   --border: #d8d3c7;
@@ -128,6 +128,22 @@ label {
   color: var(--muted);
 }
 
+/* Same layout/caption styling as label, but a plain div+span, not a real
+   <label> -- a <label> forwards a click on any non-form-control descendant
+   to its first labelable child (here, the trigger button), which was
+   silently re-opening these custom dropdowns' list right after selecting
+   an option closed it (confirmed directly: the click handler set
+   list.hidden = true, then the browser's own label-click-forwarding
+   immediately re-toggled the trigger open again). Plain elements have no
+   such implicit behavior. */
+.field { margin: 8px 0 4px; }
+.field-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
 input[type="text"], input[type="number"], select, textarea {
   width: 100%;
   padding: 6px 8px;
@@ -174,23 +190,29 @@ input[type="text"], input[type="number"], select, textarea {
 
 .seat-constraints { grid-column: span 1; }
 
-.suit-length-grid {
+/* Suit lengths AND the overall HCP range share this one grid so their
+   label/min/"to"/max columns land in the exact same pixel positions --
+   two separate grids (even with identical grid-template-columns) size
+   their "auto" columns independently of each other and can drift apart. */
+.constraint-range-grid {
   display: grid;
-  grid-template-columns: auto 1fr 1fr;
+  grid-template-columns: auto 1fr auto 1fr;
   gap: 6px 10px;
   align-items: center;
   margin-bottom: 10px;
 }
-.suit-length-grid .suit-symbol { font-weight: 600; width: 1.2em; }
-.suit-length-grid input { width: 100%; }
+.constraint-range-grid input { width: 100%; }
+.range-row-label { font-size: 0.9rem; color: var(--muted); white-space: nowrap; font-weight: 600; }
+.range-row-to { font-size: 0.85rem; color: var(--muted); text-align: center; }
 
-.hcp-range-row, .hcp-in-suit-row, .shape-fields-row, .balanced-row {
+.hcp-in-suit-row, .shape-fields-row, .balanced-row {
   display: flex;
   gap: 8px;
   align-items: center;
   margin-bottom: 6px;
 }
-.hcp-range-row label, .hcp-in-suit-row label, .balanced-row label { margin: 0; white-space: nowrap; }
+.balanced-row label { margin: 0; white-space: nowrap; }
+.hcp-in-suit-row .range-row-label { flex: 0 0 auto; }
 .hcp-in-suit-row select { flex: 0 0 90px; }
 .hcp-in-suit-row input { flex: 0 0 60px; }
 .hcp-in-suit-row button { flex: 0 0 auto; }
@@ -477,10 +499,21 @@ input[type="text"], input[type="number"], select, textarea {
    one side. No overflow-x here on purpose: cards must never be compacted
    or forced into a per-element scrollbar, so on a genuinely too-narrow
    viewport the *page* scrolls horizontally instead (a plain, unstyled
-   browser behavior, not a cramped widget). */
+   browser behavior, not a cramped widget).
+
+   "safe center" (not plain "center"): on a small/second monitor, a wide
+   compass centered via plain "center" pushes its LEFT overflow into
+   negative page coordinates -- verified directly (West's box rendered at
+   x=-195 on a 1024px-wide viewport) -- and a page can never scroll to
+   negative X, so that side is permanently unreachable no matter how far
+   you scroll right. "safe" tells the browser to fall back to start
+   (left) alignment specifically when centering would overflow the
+   container inaccessibly, keeping every column reachable via ordinary
+   rightward page scroll, at the cost of no longer being centered in that
+   specific narrow-viewport case. */
 .compass-wrapper {
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
 }
 
 .compass {
@@ -554,12 +587,35 @@ input[type="text"], input[type="number"], select, textarea {
 .autoplay-control label { cursor: pointer; }
 
 .highlight-control {
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   margin-bottom: 14px;
   font-size: 0.85rem;
   color: var(--muted);
 }
-.highlight-control label { cursor: pointer; }
+.toggle-switch {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+  background: var(--panel);
+}
+.toggle-option {
+  border: none;
+  background: none;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-family: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+.toggle-option.active {
+  background: var(--accent);
+  color: white;
+}
 
 /* --- Undo/redo controls --- */
 
@@ -739,14 +795,6 @@ input[type="text"], input[type="number"], select, textarea {
   min-width: 260px;
   text-align: left;
 }
-.edit-info-panel .hcp-range-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 8px;
-}
-.edit-info-panel .hcp-range-row label { margin: 0; white-space: nowrap; }
-.edit-info-panel .hcp-range-row input { width: 70px; }
 .edit-info-panel .free-text-row textarea { min-height: 40px; resize: vertical; margin-bottom: 8px; }
 .known-cards-row {
   display: flex;

@@ -177,9 +177,21 @@ function addHcpInSuitRow(container, initial, onChange) {
     const opt = document.createElement("option");
     opt.value = s;
     opt.textContent = SUIT_SYMBOL[s];
+    opt.style.color = SUIT_COLOR_VAR[s];
     suitSelect.appendChild(opt);
   });
   if (initial && initial.suit) suitSelect.value = initial.suit;
+  // A native <select>'s closed box doesn't reliably show a per-option
+  // inline color in every browser (Windows Chrome/Edge draw the open
+  // dropdown natively and ignore it there too, but the CLOSED box does
+  // respect it if applied to the select itself) -- setting it directly on
+  // the select and refreshing on change covers the closed/at-rest state,
+  // which is what's visible during normal use.
+  function updateSuitColor() {
+    suitSelect.style.color = SUIT_COLOR_VAR[suitSelect.value];
+  }
+  updateSuitColor();
+  suitSelect.addEventListener("change", updateSuitColor);
 
   const minInput = document.createElement("input");
   minInput.type = "number";
@@ -205,7 +217,15 @@ function addHcpInSuitRow(container, initial, onChange) {
     if (onChange) onChange();
   });
 
-  row.appendChild(document.createTextNode("HCP in"));
+  // A real <label> (matching the main HCP row's own <span class="range-row-
+  // label">) instead of a bare text node -- a bare text node inherited the
+  // fieldset's plain default font-size/color instead of the muted caption
+  // style the rest of the constraint fields use.
+  const label = document.createElement("span");
+  label.className = "range-row-label";
+  label.textContent = "HCP in";
+
+  row.appendChild(label);
   row.appendChild(suitSelect);
   row.appendChild(minInput);
   row.appendChild(document.createTextNode("to"));
@@ -223,14 +243,25 @@ function addHcpInSuitRow(container, initial, onChange) {
 // validate call; `initial` (optional) pre-populates from an existing
 // SeatConstraintsModel-shaped object instead of starting blank/default.
 function buildConstraintFields(container, idPrefix, seat, initial) {
-  const suitGrid = document.createElement("div");
-  suitGrid.className = "suit-length-grid";
-  SUIT_ORDER.forEach((suit) => {
-    const label = document.createElement("span");
-    label.className = "suit-symbol";
-    label.textContent = SUIT_SYMBOL[suit];
-    label.style.color = SUIT_COLOR_VAR[suit];
+  // One shared grid (suit lengths + the overall HCP range) so their label/
+  // min/"to"/max columns all line up pixel-for-pixel -- two separate grids
+  // (even with identical grid-template-columns) size their "auto" columns
+  // independently and can drift out of alignment with each other.
+  const rangeGrid = document.createElement("div");
+  rangeGrid.className = "constraint-range-grid";
 
+  function addRangeRow(labelText, labelColor, minInput, maxInput) {
+    const label = document.createElement("span");
+    label.className = "range-row-label";
+    label.textContent = labelText;
+    if (labelColor) label.style.color = labelColor;
+    const to = document.createElement("span");
+    to.className = "range-row-to";
+    to.textContent = "to";
+    rangeGrid.append(label, minInput, to, maxInput);
+  }
+
+  SUIT_ORDER.forEach((suit) => {
     const rng = initial && initial.suit_lengths && initial.suit_lengths[suit];
     const minInput = document.createElement("input");
     minInput.type = "number";
@@ -250,16 +281,9 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
     maxInput.id = `${idPrefix}-suit-${suit}-max`;
     maxInput.title = `max ${suitName(suit)}`;
 
-    suitGrid.appendChild(label);
-    suitGrid.appendChild(minInput);
-    suitGrid.appendChild(maxInput);
+    addRangeRow(SUIT_SYMBOL[suit], SUIT_COLOR_VAR[suit], minInput, maxInput);
   });
-  container.appendChild(suitGrid);
 
-  const hcpRow = document.createElement("div");
-  hcpRow.className = "hcp-range-row";
-  const hcpLabel = document.createElement("label");
-  hcpLabel.textContent = "HCP";
   const hcpMin = document.createElement("input");
   hcpMin.type = "number";
   hcpMin.min = 0;
@@ -274,8 +298,9 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
   hcpMax.value = initial ? initial.hcp.max : "";
   hcpMax.placeholder = "37";
   hcpMax.id = `${idPrefix}-hcp-max`;
-  hcpRow.append(hcpLabel, hcpMin, document.createTextNode("to"), hcpMax);
-  container.appendChild(hcpRow);
+  addRangeRow("HCP", null, hcpMin, hcpMax);
+
+  container.appendChild(rangeGrid);
 
   const hcpInSuitContainer = document.createElement("div");
   hcpInSuitContainer.id = `${idPrefix}-hcp-in-suit-rows`;

@@ -7,16 +7,24 @@
 // A native <select>'s hover/selected-option colors are drawn by the OS on
 // Windows Chrome/Edge and can't be styled from page CSS at all -- hovering
 // always forced the text to black and the selected row got a plain white
-// highlight, no matter what CSS was tried, and (separately) a native
-// select's dropdown also doesn't reliably close on a fast double-click.
-// This custom listbox (plain button + <li>s, see .custom-select in
-// style.css) is fully CSS-controlled and click-driven instead, used for
-// strain, level, and opening lead alike. Each one mirrors its value into
-// its real, hidden <select> and fires a "change" event on it, so every
-// other bit of code that reads/sets that element's .value (payload
-// building, snapshotSetupFields, etc.) keeps working unchanged.
+// highlight, no matter what CSS was tried. This custom listbox (plain
+// button + <li>s, see .custom-select in style.css) is fully CSS-controlled
+// and click-driven instead, used for strain, level, and opening lead
+// alike. Each one mirrors its value into its real, hidden <select> and
+// fires a "change" event on it, so every other bit of code that reads/sets
+// that element's .value (payload building, snapshotSetupFields, etc.)
+// keeps working unchanged.
+//
+// IMPORTANT: the markup for each of these (see index.html) must NOT be
+// wrapped in a real <label> element. A <label> forwards a click on any
+// non-form-control descendant to its first labelable child -- here, the
+// trigger <button> -- so clicking an <li> to select an option ALSO fires
+// a synthetic click on the trigger right after, which re-toggles it back
+// open (confirmed with real browser automation: the li's handler sets
+// list.hidden = true, then the label's implicit forwarding immediately
+// flips it back to false). index.html uses a plain <div class="field">
+// + <span class="field-label"> instead, which has no such behavior.
 function initCustomSelect(containerId, triggerId, listId, nativeSelectId) {
-  const container = document.getElementById(containerId);
   const trigger = document.getElementById(triggerId);
   const list = document.getElementById(listId);
   const nativeSelect = document.getElementById(nativeSelectId);
@@ -276,7 +284,7 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
     level: intOrDefault(document.getElementById("contract-level").value, 4),
     strain: document.getElementById("contract-strain").value,
     on_lead: document.getElementById("on-lead").value,
-    num_samples: intOrDefault(document.getElementById("num-samples").value, 500),
+    num_samples: intOrDefault(document.getElementById("num-samples").value, 1000),
     east_constraints: readConstraintFields("e"),
     west_constraints: readConstraintFields("w"),
     known_east_cards: [...eastKnownResult.cards],

@@ -19,7 +19,7 @@ from .sampler import DEFAULT_MAX_ATTEMPTS, DealSampler
 from .solver import CardSuggestion, DDSolver
 from .trick_state import TrickState
 
-DEFAULT_NUM_SAMPLES = 500
+DEFAULT_NUM_SAMPLES = 1000
 _DECLARING_SEATS = (Player.north, Player.south)
 
 

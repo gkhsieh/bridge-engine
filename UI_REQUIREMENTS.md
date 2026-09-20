@@ -95,6 +95,25 @@ than silently trading one regression for another.
    mismatch visibly misaligns West's and East's odds panels against each
    other.
 
+8. **`.suit-row` needs `width: max-content`.** Without it, this caused a
+   genuine runaway bug ("things keep shifting right as cards get
+   played"): a flex container's default width fills its parent
+   regardless of its children's actual size (same rule as #2's grid
+   case) — and inside West/East's stretched summary/odds/record panels,
+   that parent's width IS `--seat-column-width`. Since
+   `updateCompassColumnWidth` measures exactly this row's `scrollWidth`
+   to decide what `--seat-column-width` should be, without
+   `max-content` the row was reporting back the column's own current
+   width (plus nothing new), which the function then added its fixed
+   +24px to and reapplied — feeding the column's output back into its
+   own next input, forever, on every single render, regardless of
+   actual content. Confirmed directly: the row's own rect grew a fixed
+   ~24px on every call while its children's combined width barely
+   changed. Any row/box you measure to auto-size something must never
+   itself be sized FROM the thing you're computing — always size such
+   boxes to their own content (`max-content`/`fit-content`) before
+   measuring them, the same lesson as #2's compass-centering bug.
+
 ## CSS overflow gotcha (has caused 3 separate bugs so far)
 
 Setting **only** `overflow-x` or **only** `overflow-y` on an element that
@@ -116,7 +135,7 @@ fallback in #2) rather than reaching for `overflow-x`/`overflow-y` alone.
 
 ## Dropdowns
 
-8. **Never wrap a custom dropdown (or any of its structure) in a real
+9. **Never wrap a custom dropdown (or any of its structure) in a real
    `<label>` element** — a `<label>` auto-forwards a click on any
    non-form-control descendant to its first labelable child (here, the
    trigger `<button>`), so clicking an option to select it ALSO fires a
@@ -130,9 +149,31 @@ fallback in #2) rather than reaching for `overflow-x`/`overflow-y` alone.
    this exact bug survived two rounds of pure code-review-based
    "fixes" that looked correct on paper.
 
-9. Custom dropdown backgrounds are **white** (`--select-bg`, currently
-   equal to `--panel`), not gray — the user changed their mind on gray
-   after initially asking for it.
+10. Custom dropdown backgrounds are **white** (`--select-bg`, currently
+    equal to `--panel`), not gray — the user changed their mind on gray
+    after initially asking for it.
+
+## Constraint fields (setup form + mid-hand "Edit info" panel)
+
+11. **A numeric field's "no constraint" default (0 for a min, 13/37/10
+    for the various maxes) must render as placeholder text, never as a
+    real `.value`.** The setup form gets this right by simply never
+    setting `.value` when there's no `initial` to populate from. The
+    mid-hand "Edit info" panel populates every field from an `initial`
+    fetched from the backend, which always returns concrete numbers
+    (0/37 for an unset HCP range, etc. — there's no separate "unset"
+    signal once round-tripped), so it must explicitly treat exactly
+    that default value as "not set" and leave the field blank instead
+    of filling in the literal number every time the panel is opened.
+    Suit lengths already dodge this a different way (an unconstrained
+    suit is omitted from the payload entirely, so its `initial` entry is
+    simply absent) — HCP does not have that luxury since it's a single
+    always-present field, so its default has to be special-cased
+    explicitly. The known-cards field has the same shape of bug: don't
+    set `.value` to a formatter's output (e.g. `cardsToShorthand([])`)
+    without checking there's actually something to show first, or an
+    empty result can render as a literal value instead of the
+    placeholder.
 
 ## Verification
 

@@ -435,6 +435,20 @@ input[type="text"], input[type="number"], select, textarea {
      to fit the widest row via updateCompassColumnWidth in table.js, so this
      was a dead safety net, not a real constraint. */
   min-height: 36px; /* a void suit still reserves a card's worth of space, matching a row that has one */
+  /* width:max-content, not the flex/block default of filling its parent --
+     without this, inside West/East's stretched summary/odds/record panels
+     (.seat-west/.seat-east use justify-self:stretch), this row's own width
+     -- and therefore its scrollWidth -- reflected the CURRENT
+     --seat-column-width instead of its actual content. Since
+     updateCompassColumnWidth (table.js) measures exactly this scrollWidth
+     to decide how wide that column should be, that fed the column's own
+     current width back into its next computed value plus a constant, so
+     it grew by a fixed amount on every single call, forever, with no
+     relation to actual content -- reported as "things keep getting
+     shifted to the right" as cards were played (each play re-triggers a
+     measurement). Confirmed directly: the row's own rect grew ~24px every
+     call while its children's combined width barely changed. */
+  width: max-content;
 }
 .suit-row-square { min-height: 60px; } /* same, but for card-square (60px) contexts: North/South's hand, odds panel */
 .suit-row-label {

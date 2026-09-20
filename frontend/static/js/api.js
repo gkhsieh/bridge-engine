@@ -396,18 +396,25 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
     addRangeRow(SUIT_SYMBOL[suit], SUIT_COLOR_VAR[suit], minInput, maxInput);
   });
 
+  // 0/37 is both the field's own "nothing set" default AND a value someone
+  // could type on purpose, and the backend has no way to tell those apart
+  // once round-tripped -- so, same convention as suit lengths' 0/13
+  // (which sidestep this by omitting the suit entirely instead), treat an
+  // exact 0 min / 37 max from `initial` as "not set" and leave the field
+  // blank for the placeholder to show, rather than filling in the literal
+  // number every time the edit-info panel is (re)opened.
   const hcpMin = document.createElement("input");
   hcpMin.type = "number";
   hcpMin.min = 0;
   hcpMin.max = 37;
-  hcpMin.value = initial ? initial.hcp.min : "";
+  hcpMin.value = initial && initial.hcp.min !== 0 ? initial.hcp.min : "";
   hcpMin.placeholder = "0";
   hcpMin.id = `${idPrefix}-hcp-min`;
   const hcpMax = document.createElement("input");
   hcpMax.type = "number";
   hcpMax.min = 0;
   hcpMax.max = 37;
-  hcpMax.value = initial ? initial.hcp.max : "";
+  hcpMax.value = initial && initial.hcp.max !== 37 ? initial.hcp.max : "";
   hcpMax.placeholder = "37";
   hcpMax.id = `${idPrefix}-hcp-max`;
   addRangeRow("HCP", null, hcpMin, hcpMax);
@@ -504,6 +511,9 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
 
   const freeTextRow = document.createElement("div");
   freeTextRow.className = "free-text-row";
+  const freeTextLabel = document.createElement("label");
+  freeTextLabel.textContent = "Custom parameters";
+  freeTextRow.appendChild(freeTextLabel);
   const freeTextArea = document.createElement("textarea");
   freeTextArea.id = `${idPrefix}-freetext`;
   freeTextArea.placeholder =

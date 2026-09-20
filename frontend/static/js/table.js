@@ -637,8 +637,13 @@ function buildEditInfoPanel(seat, panel) {
       // Pre-filled with everything already pinned to this seat (kept in
       // sync with the setup form's own "known cards" field -- both read the
       // same ledger via GET .../seats/{seat}/info). Add more cards to pin
-      // them too; existing ones can't be removed from here.
-      knownInput.value = cardsToShorthand(info.known_cards);
+      // them too; existing ones can't be removed from here. Left blank
+      // (for the placeholder to show) when nothing's pinned yet --
+      // cardsToShorthand([]) returns "..." (one empty suit field per dot),
+      // which was showing up as a literal typed-in value instead.
+      if (info.known_cards.length) {
+        knownInput.value = cardsToShorthand(info.known_cards);
+      }
       knownRow.append(knownLabel, knownInput);
       panel.appendChild(knownRow);
 

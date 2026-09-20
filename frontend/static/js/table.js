@@ -17,33 +17,76 @@ function renderBanner(state) {
     `${SEAT_NAME[state.on_lead]} led · NS ${state.ns_tricks_won} – EW ${state.ew_tricks_won} · ${turnText}`;
 }
 
+// Renders one row per suit into `container` (used by hands and the record
+// panel), calling `decorate(el, cardStr)` on each card element so callers
+// can add click handlers / classes without duplicating the suit-grouping.
+function renderSuitRows(container, cards, decorate) {
+  container.innerHTML = "";
+  const groups = groupBySuit(cards);
+  SUIT_ORDER.forEach((suit) => {
+    if (groups[suit].length === 0) return;
+    const row = document.createElement("div");
+    row.className = "suit-row";
+    const label = document.createElement("span");
+    label.className = "suit-row-label";
+    label.textContent = SUIT_SYMBOL[suit];
+    label.style.color = suit === "H" || suit === "D" ? "var(--red-suit)" : "var(--black-suit)";
+    row.appendChild(label);
+    groups[suit].forEach((cardStr) => {
+      const el = renderCardElement(cardStr);
+      decorate(el, cardStr);
+      row.appendChild(el);
+    });
+    container.appendChild(row);
+  });
+}
+
 function renderHand(containerId, cards, seat, state) {
   const container = document.getElementById(containerId);
-  container.innerHTML = "";
   const isMyTurn = state.curplayer === seat && !state.is_complete;
   const legal = new Set(state.current_turn_options);
-  sortCards(cards).forEach((cardStr) => {
-    const el = renderCardElement(cardStr);
+  renderSuitRows(container, cards, (el, cardStr) => {
     if (isMyTurn && legal.has(cardStr)) {
       el.classList.add("clickable");
       el.addEventListener("click", () => playCard(seat, cardStr));
     } else {
       el.classList.add("disabled");
     }
-    container.appendChild(el);
   });
 }
 
-function renderSummary(containerId, knownCards, remaining) {
+function renderSummary(containerId, knownUnplayedCards, playedCards, remaining) {
   const container = document.getElementById(containerId);
   container.innerHTML = "";
+
   const countLine = document.createElement("div");
+  countLine.className = "remaining-count";
   countLine.textContent = `${remaining} card${remaining === 1 ? "" : "s"} remaining`;
   container.appendChild(countLine);
-  if (knownCards.length) {
+
+  if (playedCards.length) {
+    const label = document.createElement("div");
+    label.className = "summary-label";
+    label.textContent = "Already played:";
+    container.appendChild(label);
     const wrap = document.createElement("div");
     wrap.className = "known-cards";
-    sortCards(knownCards).forEach((c) => wrap.appendChild(renderCardElement(c)));
+    sortCards(playedCards).forEach((c) => {
+      const el = renderCardElement(c);
+      el.classList.add("disabled");
+      wrap.appendChild(el);
+    });
+    container.appendChild(wrap);
+  }
+
+  if (knownUnplayedCards.length) {
+    const label = document.createElement("div");
+    label.className = "summary-label";
+    label.textContent = "Known, not yet played:";
+    container.appendChild(label);
+    const wrap = document.createElement("div");
+    wrap.className = "known-cards";
+    sortCards(knownUnplayedCards).forEach((c) => wrap.appendChild(renderCardElement(c)));
     container.appendChild(wrap);
   }
 }
@@ -51,22 +94,43 @@ function renderSummary(containerId, knownCards, remaining) {
 function renderCenterTrick(state) {
   const container = document.getElementById("center-trick");
   container.innerHTML = "";
-  if (state.current_trick.length === 0) {
-    const placeholder = document.createElement("span");
-    placeholder.textContent = "No cards played to this trick yet";
-    placeholder.style.color = "var(--muted)";
-    container.appendChild(placeholder);
-    return;
-  }
+  const bySeat = {};
   state.current_trick.forEach(({ seat, card }) => {
-    const wrap = document.createElement("div");
-    wrap.className = "trick-card";
-    const tag = document.createElement("span");
-    tag.className = "seat-tag";
-    tag.textContent = SEAT_NAME[seat];
-    wrap.appendChild(tag);
-    wrap.appendChild(renderCardElement(card));
-    container.appendChild(wrap);
+    bySeat[seat] = card;
+  });
+  ["N", "E", "S", "W"].forEach((seat) => {
+    const slot = document.createElement("div");
+    slot.className = `trick-slot trick-slot-${seat}`;
+    if (bySeat[seat]) {
+      slot.appendChild(renderCardElement(bySeat[seat]));
+    }
+    container.appendChild(slot);
+  });
+}
+
+function renderTricksRow(state) {
+  const container = document.getElementById("tricks-row");
+  container.innerHTML = "";
+  const tricks = chunk(state.play_history, 4).filter((t) => t.length === 4);
+  tricks.forEach((trick, idx) => {
+    const chip = document.createElement("div");
+    chip.className = "trick-chip";
+    chip.textContent = String(idx + 1);
+
+    const popover = document.createElement("div");
+    popover.className = "trick-popover";
+    trick.forEach(({ seat, card }) => {
+      const row = document.createElement("div");
+      row.className = "trick-popover-row";
+      const tag = document.createElement("span");
+      tag.className = "seat-tag";
+      tag.textContent = SEAT_NAME[seat];
+      row.appendChild(tag);
+      row.appendChild(renderCardElement(card));
+      popover.appendChild(row);
+    });
+    chip.appendChild(popover);
+    container.appendChild(chip);
   });
 }
 
@@ -80,12 +144,9 @@ function renderRecordPanel(state) {
   }
   panel.hidden = false;
   title.textContent = `Record ${SEAT_NAME[state.curplayer]}'s card`;
-  grid.innerHTML = "";
-  sortCards(state.current_turn_options).forEach((cardStr) => {
-    const el = renderCardElement(cardStr);
+  renderSuitRows(grid, state.current_turn_options, (el, cardStr) => {
     el.classList.add("clickable");
     el.addEventListener("click", () => playCard(state.curplayer, cardStr));
-    grid.appendChild(el);
   });
 }
 
@@ -120,12 +181,16 @@ function showSampleWarning(message) {
 }
 
 function renderAll(state) {
+  const eastPlayed = state.play_history.filter((p) => p.seat === "E").map((p) => p.card);
+  const westPlayed = state.play_history.filter((p) => p.seat === "W").map((p) => p.card);
+
   renderBanner(state);
   renderHand("hand-north", state.north_hand, "N", state);
   renderHand("hand-south", state.south_hand, "S", state);
-  renderSummary("summary-east", state.east_known, state.east_remaining);
-  renderSummary("summary-west", state.west_known, state.west_remaining);
+  renderSummary("summary-east", state.east_known, eastPlayed, state.east_remaining);
+  renderSummary("summary-west", state.west_known, westPlayed, state.west_remaining);
   renderCenterTrick(state);
+  renderTricksRow(state);
   renderRecordPanel(state);
   renderResult(state);
 

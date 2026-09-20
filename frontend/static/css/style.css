@@ -172,16 +172,33 @@ input[type="text"], input[type="number"], select, textarea {
 
 .hand {
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 22px; /* room for badges */
+}
+
+.suit-row {
+  display: flex;
   flex-wrap: wrap;
   gap: 6px 8px;
-  padding-bottom: 22px; /* room for badges */
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 20px; /* room for suggestion badges without overlapping the next suit row */
+}
+.suit-row-label {
+  font-weight: 700;
+  font-size: 1.1rem;
+  width: 1.2em;
+  text-align: center;
 }
 
 .hand-summary {
   font-size: 0.9rem;
   color: var(--muted);
 }
-.hand-summary .known-cards { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.hand-summary .remaining-count { font-weight: 600; color: var(--ink); }
+.hand-summary .summary-label { margin-top: 8px; font-size: 0.8rem; }
+.hand-summary .known-cards { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
 .hand-summary .card { width: 32px; height: 44px; font-size: 0.75rem; }
 
 /* --- Table / compass layout --- */
@@ -219,18 +236,79 @@ input[type="text"], input[type="number"], select, textarea {
 .seat.on-turn .seat-label { color: var(--accent); }
 .seat.on-turn .seat-label::after { content: " \25c0"; }
 
+/* BBO-style trick layout: each card sits on the side closest to the seat
+   that played it, in the same N/E/S/W arrangement as the outer compass. */
 .center-trick {
-  display: flex;
-  gap: 10px;
-  justify-content: center;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
+  grid-template-areas:
+    ".  tn  ."
+    "tw .   te"
+    ".  ts  .";
+  gap: 4px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px;
+  width: 160px;
+  height: 160px;
+  justify-items: center;
+  align-items: center;
 }
-.center-trick .trick-card { text-align: center; }
-.center-trick .trick-card .seat-tag { font-size: 0.7rem; color: var(--muted); display: block; margin-bottom: 2px; }
+.trick-slot { width: 42px; height: 58px; }
+.trick-slot-N { grid-area: tn; }
+.trick-slot-E { grid-area: te; }
+.trick-slot-S { grid-area: ts; }
+.trick-slot-W { grid-area: tw; }
+
+/* --- Trick history (hover a chip to see the order cards were played) --- */
+
+.tricks-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  justify-content: center;
+}
+.trick-chip {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+  cursor: default;
+}
+.trick-chip .trick-popover {
+  display: none;
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  z-index: 10;
+}
+.trick-chip:hover { border-color: var(--accent); color: var(--accent); }
+.trick-chip:hover .trick-popover { display: block; }
+.trick-popover-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+.trick-popover-row .seat-tag { font-size: 0.75rem; color: var(--muted); width: 3em; }
+.trick-popover-row .card { width: 32px; height: 44px; font-size: 0.75rem; }
 
 /* --- Record panel (recording an observed opponent play) --- */
 
@@ -243,8 +321,8 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .record-grid {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .warning-banner {

@@ -21,6 +21,21 @@ function sortCards(cards) {
   });
 }
 
+// Groups wire-format card strings by suit, each sorted high to low, e.g.
+// { S: ["SA","SK"], H: [...], D: [...], C: [...] }.
+function groupBySuit(cards) {
+  const groups = { S: [], H: [], D: [], C: [] };
+  sortCards(cards).forEach((c) => groups[c[0]].push(c));
+  return groups;
+}
+
+// Splits an array into fixed-size chunks, e.g. play history into tricks.
+function chunk(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
 // Builds a <div class="card"> element for a wire-format card string.
 function renderCardElement(cardStr) {
   const { suit, rank } = parseCard(cardStr);

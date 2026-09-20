@@ -163,7 +163,7 @@ def test_suggestions_job_polls_to_completion():
         resp = client.get(f"/api/game/{game_id}/suggestions/poll/{job_id}")
         assert resp.status_code == 200
         body = resp.json()
-        if body["status"] != "running":
+        if body["status"] not in ("sampling", "running"):
             break
         time.sleep(0.01)
     assert body is not None and body["status"] == "done", body

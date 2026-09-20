@@ -29,7 +29,7 @@ class DealSampler:
         predeal: Deal,
         constraint_fragments: list[str],
         num_samples: int,
-        max_attempts: int = 1_000_000,
+        max_attempts: int = 200_000,
     ) -> SampleResult:
         if num_samples <= 0:
             raise ValueError("num_samples must be positive")

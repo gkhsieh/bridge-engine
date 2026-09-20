@@ -21,6 +21,48 @@ function sortCards(cards) {
   });
 }
 
+// Normalizes a hand-shorthand string: trims each of the 4 dot-separated
+// suit fields and treats "-" as an explicit empty suit, e.g. "-.AK.-.-".
+function normalizeHandString(str) {
+  return str
+    .trim()
+    .split(".")
+    .map((f) => (f.trim() === "-" ? "" : f.trim()))
+    .join(".");
+}
+
+// Parses a PBN-shorthand hand string (spades.hearts.diamonds.clubs) into a
+// Set of wire-format card strings. requireFull=true (a real 13-card hand,
+// for North/South) enforces exactly 13 unique cards; requireFull=false (a
+// partial "known cards so far" hand, for East/West) accepts any count from
+// 0 to 13, since an empty suit there means "nothing pinned yet," not void.
+function parseHandShorthand(str, requireFull) {
+  const normalized = normalizeHandString(str);
+  if (requireFull === false && normalized === "") return { cards: new Set() };
+  const parts = normalized.split(".");
+  if (parts.length !== 4) {
+    return { error: "expected 4 suits separated by dots, e.g. AKQ.JT98.765.432" };
+  }
+  const cards = new Set();
+  for (let i = 0; i < 4; i++) {
+    const field = parts[i].toUpperCase();
+    for (const ch of field) {
+      if (!RANK_ORDER.includes(ch)) {
+        return { error: `invalid rank '${ch}' in ${SUIT_ORDER[i]} (use A,K,Q,J,T,9-2)` };
+      }
+      const cardStr = SUIT_ORDER[i] + ch;
+      if (cards.has(cardStr)) {
+        return { error: `duplicate card ${cardStr}` };
+      }
+      cards.add(cardStr);
+    }
+  }
+  if (requireFull !== false && cards.size !== 13) {
+    return { error: `expected 13 cards, found ${cards.size}` };
+  }
+  return { cards };
+}
+
 // Groups wire-format card strings by suit, each sorted high to low, e.g.
 // { S: ["SA","SK"], H: [...], D: [...], C: [...] }.
 function groupBySuit(cards) {
@@ -107,7 +149,13 @@ const Api = (() => {
         }
         const body = await resp.json();
         if (!shouldContinue()) return;
-        if (body.status === "running") {
+        if (body.status === "sampling") {
+          // Searching for deals consistent with the constraints, before the
+          // simulation itself has started -- can take a while under tight
+          // constraints, so this is reported distinctly from 0 progress.
+          onProgress(null, null);
+          setTimeout(poll, 120);
+        } else if (body.status === "running") {
           onProgress(body.completed, body.total);
           setTimeout(poll, 120);
         } else if (body.status === "done") {

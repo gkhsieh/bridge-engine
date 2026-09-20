@@ -102,9 +102,13 @@ class TrickState:
         return len(self.play_history) == 52
 
     def legal_options(self) -> list[Card]:
-        """Real legal moves for North/South; the pool of cards not yet
-        accounted for anywhere, for East/West (whose real hand we don't
-        track, so we can't check follow-suit legality for them).
+        """Real legal moves for North/South. For East/West (whose real hand
+        we don't track, so we can't check follow-suit legality for them):
+        cards not yet accounted for anywhere, PLUS any card already pinned
+        specifically to the seat on play (e.g. a known opening lead, a card
+        pinned via mid-hand info, or one inferred from a discard elsewhere)
+        that hasn't been played yet — those are confirmed theirs and still
+        need to be selectable when it's actually their turn to play them.
 
         Follow-suit legality is checked directly rather than via endplay's
         Deal.legal_moves(), which calls into the DDS engine and requires a
@@ -112,7 +116,11 @@ class TrickState:
         East/West empty, so that call would fail."""
         if self.curplayer in _KNOWN_HAND_SEATS:
             return self._known_seat_legal_moves(self.curplayer)
-        return self._unaccounted_cards()
+
+        my_ledger = self.known_west if self.curplayer is Player.west else self.known_east
+        already_played = {c for _, c in self.play_history}
+        pool = set(self._unaccounted_cards()) | (my_ledger - already_played)
+        return list(pool)
 
     def _known_seat_legal_moves(self, seat: Player) -> list[Card]:
         hand = self.deal.north if seat is Player.north else self.deal.south
@@ -148,6 +156,8 @@ class TrickState:
         if played_by is not None and played_by is not seat:
             raise IllegalPlayError(f"{card} was already played by {played_by.name}")
         ledger = self.known_east if seat is Player.east else self.known_west
+        if card not in ledger and len(ledger) >= 13:
+            raise IllegalPlayError(f"{seat.name} already has 13 known cards; can't pin another")
         ledger.add(card)
 
     def predeal(self) -> Deal:
@@ -178,6 +188,7 @@ class TrickState:
             if card in other_ledger:
                 raise IllegalPlayError(f"{card} is already known to belong to a different seat")
 
+        led_suit = self.deal.curtrick[0].suit if self.deal.curtrick else None
         trick_completes = len(self.deal.curtrick) == 3
         self.deal.play(card, from_hand=is_known_seat)
         self.play_history.append((seat, card))
@@ -185,9 +196,20 @@ class TrickState:
         if not is_known_seat:
             ledger = self.known_east if seat is Player.east else self.known_west
             ledger.add(card)
+            if led_suit is not None and card.suit != led_suit:
+                # A defender who doesn't follow suit is void in the led suit
+                # (they couldn't have discarded/ruffed otherwise) -- every
+                # remaining unaccounted card of that suit must belong to the
+                # other defender.
+                self._infer_void(seat, led_suit)
 
         if trick_completes:
             if self.deal.first in _KNOWN_HAND_SEATS:
                 self.ns_tricks_won += 1
             else:
                 self.ew_tricks_won += 1
+
+    def _infer_void(self, void_seat: Player, suit: Denom) -> None:
+        other_seat = Player.west if void_seat is Player.east else Player.east
+        for card in [c for c in self._unaccounted_cards() if c.suit == suit]:
+            self.add_known_card(other_seat, card)

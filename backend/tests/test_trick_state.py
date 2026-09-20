@@ -102,6 +102,54 @@ def test_trick_completion_updates_tally_and_winner():
     assert state.curplayer == Player.north  # north won, leads next trick
 
 
+def test_legal_options_for_unknown_seat_includes_own_pinned_unplayed_cards():
+    state = new_state()
+    pinned = card(Rank.R5, Denom.clubs)
+    state.add_known_card(Player.west, pinned)
+    state.play(Player.north, card(Rank.RA, Denom.spades))
+    state.play(Player.east, card(Rank.R2, Denom.hearts))
+    state.play(Player.south, card(Rank.R2, Denom.spades))
+    assert state.curplayer == Player.west
+    assert pinned in state.legal_options()
+
+
+def test_legal_options_excludes_other_seats_pinned_cards():
+    state = new_state()
+    pinned_to_west = card(Rank.R5, Denom.clubs)
+    state.add_known_card(Player.west, pinned_to_west)
+    state.play(Player.north, card(Rank.RA, Denom.spades))
+    assert state.curplayer == Player.east
+    assert pinned_to_west not in state.legal_options()
+
+
+def test_discard_infers_void_and_pins_remaining_suit_to_other_defender():
+    state = new_state()
+    state.play(Player.north, card(Rank.RA, Denom.spades))  # leads spades
+    state.play(Player.east, card(Rank.R2, Denom.hearts))  # discards -> void in spades
+    # North holds A(played)/K/Q/J, South holds 3/2: 7 spades are unaccounted
+    # for before this discard, and should now all be pinned to West.
+    remaining_spades = {
+        card(r, Denom.spades)
+        for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
+    }
+    assert remaining_spades <= state.known_west
+
+
+def test_add_known_card_rejects_a_14th_card_for_one_seat():
+    state = new_state()
+    unaccounted_non_spades = [
+        card(r, Denom.hearts) for r in (Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.R3, Rank.R2)
+    ] + [
+        card(r, Denom.diamonds) for r in (Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.R3, Rank.R2)
+    ] + [
+        card(r, Denom.clubs) for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
+    ]
+    for c in unaccounted_non_spades[:13]:
+        state.add_known_card(Player.west, c)
+    with pytest.raises(IllegalPlayError):
+        state.add_known_card(Player.west, unaccounted_non_spades[13])
+
+
 def test_predeal_reflects_ledger():
     state = new_state()
     state.add_known_card(Player.west, card(Rank.R5, Denom.clubs))

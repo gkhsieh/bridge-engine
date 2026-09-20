@@ -205,12 +205,18 @@ def get_suggestions(game_id: str) -> SuggestionsResponse:
 
 
 def _run_suggestions_job(job_id: str, game: Game) -> None:
+    # game.iter_suggestions() samples deals (which can take a while under
+    # tight constraints) before it ever yields a progress tuple, so the job
+    # starts in "sampling" -- a distinct status from "running" -- purely so
+    # the UI can show that the search itself is what's taking time, rather
+    # than looking indistinguishable from zero simulation progress.
     try:
         for kind, payload in game.iter_suggestions():
             with _suggestion_jobs_lock:
                 job = _suggestion_jobs[job_id]
                 if kind == "progress":
                     completed, total = payload
+                    job["status"] = "running"
                     job["completed"] = completed
                     job["total"] = total
                 else:
@@ -237,7 +243,7 @@ def start_suggestions(game_id: str) -> dict:
 
     job_id = uuid.uuid4().hex
     with _suggestion_jobs_lock:
-        _suggestion_jobs[job_id] = {"status": "running", "completed": 0, "total": game.num_samples}
+        _suggestion_jobs[job_id] = {"status": "sampling", "completed": 0, "total": game.num_samples}
     threading.Thread(target=_run_suggestions_job, args=(job_id, game), daemon=True).start()
     return {"job_id": job_id}
 

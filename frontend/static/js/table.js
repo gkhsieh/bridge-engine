@@ -58,6 +58,10 @@ function renderHand(containerId, cards, seat, state) {
   });
 }
 
+// Shows everything known about a defender's hand as a single suit-grouped
+// display: cards already played (grayed out, like a spent card in your own
+// hand) and cards confirmed but not yet played (highlighted, since they're
+// still to come) side by side, rather than two separately-labeled lists.
 function renderSummary(containerId, knownUnplayedCards, playedCards, remaining) {
   const container = document.getElementById(containerId);
   container.innerHTML = "";
@@ -67,25 +71,14 @@ function renderSummary(containerId, knownUnplayedCards, playedCards, remaining) 
   countLine.textContent = `${remaining} card${remaining === 1 ? "" : "s"} remaining`;
   container.appendChild(countLine);
 
-  if (playedCards.length) {
-    const label = document.createElement("div");
-    label.className = "summary-label";
-    label.textContent = "Already played:";
-    container.appendChild(label);
+  const allKnown = [...playedCards, ...knownUnplayedCards];
+  if (allKnown.length) {
+    const playedSet = new Set(playedCards);
     const wrap = document.createElement("div");
     wrap.className = "summary-cards";
-    renderSuitRows(wrap, playedCards, (el) => el.classList.add("disabled"));
-    container.appendChild(wrap);
-  }
-
-  if (knownUnplayedCards.length) {
-    const label = document.createElement("div");
-    label.className = "summary-label";
-    label.textContent = "Known, not yet played:";
-    container.appendChild(label);
-    const wrap = document.createElement("div");
-    wrap.className = "summary-cards";
-    renderSuitRows(wrap, knownUnplayedCards, () => {});
+    renderSuitRows(wrap, allKnown, (el, cardStr) => {
+      el.classList.add(playedSet.has(cardStr) ? "disabled" : "pending");
+    });
     container.appendChild(wrap);
   }
 }
@@ -186,6 +179,15 @@ function showProgress(completed, total) {
   const label = document.getElementById("progress-label");
   const fill = document.getElementById("progress-fill");
   panel.hidden = false;
+  if (completed === null) {
+    // Still searching for deals consistent with the constraints -- can take
+    // a while under tight constraints, shown distinctly from 0 simulated.
+    fill.style.width = "100%";
+    fill.classList.add("indeterminate");
+    label.textContent = "Searching for consistent deals...";
+    return;
+  }
+  fill.classList.remove("indeterminate");
   const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
   fill.style.width = `${pct}%`;
   label.textContent = `Simulating... ${completed}/${total}`;
@@ -311,7 +313,8 @@ function buildEditInfoPanel(seat, panel) {
   knownLabel.textContent = "Pin known card(s)";
   const knownInput = document.createElement("input");
   knownInput.type = "text";
-  knownInput.placeholder = "e.g. S2 HT";
+  knownInput.autocomplete = "off";
+  knownInput.placeholder = "same shorthand as the hands, e.g. ...2 for just the 2 of clubs";
   knownRow.append(knownLabel, knownInput);
   panel.appendChild(knownRow);
 
@@ -325,17 +328,16 @@ function buildEditInfoPanel(seat, panel) {
   saveButton.textContent = "Save";
   saveButton.addEventListener("click", () => {
     errorEl.textContent = "";
-    const knownCards = knownInput.value.toUpperCase().split(/[\s,]+/).filter(Boolean);
-    const invalid = knownCards.filter((c) => !/^[SHDC][2-9TJQKA]$/.test(c));
-    if (invalid.length) {
-      errorEl.textContent = `invalid card(s): ${invalid.join(", ")}`;
+    const knownResult = parseHandShorthand(knownInput.value, false);
+    if (knownResult.error) {
+      errorEl.textContent = knownResult.error;
       return;
     }
     const constraints = {
       hcp: { min: intOrDefault(hcpMin.value, 0), max: intOrDefault(hcpMax.value, 37) },
       free_text: freeText.value.trim(),
     };
-    Api.updateSeatInfo(gameId, seat, constraints, knownCards)
+    Api.updateSeatInfo(gameId, seat, constraints, [...knownResult.cards])
       .then((state) => {
         panel.hidden = true;
         renderAll(state);

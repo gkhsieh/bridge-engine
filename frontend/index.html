@@ -63,12 +63,12 @@
           </label>
         </fieldset>
 
-        <fieldset class="seat-constraints" data-seat="E">
-          <legend>East constraints</legend>
-        </fieldset>
-
         <fieldset class="seat-constraints" data-seat="W">
           <legend>West constraints</legend>
+        </fieldset>
+
+        <fieldset class="seat-constraints" data-seat="E">
+          <legend>East constraints</legend>
         </fieldset>
 
       </div>
@@ -81,6 +81,13 @@
   <section id="table-view" hidden>
     <div class="contract-banner" id="contract-banner"></div>
 
+    <div class="history-controls">
+      <button type="button" class="history-button" id="undo-card-button">Undo card</button>
+      <button type="button" class="history-button" id="undo-trick-button">Undo trick</button>
+      <button type="button" class="history-button" id="redo-card-button">Redo card</button>
+      <button type="button" class="history-button" id="redo-trick-button">Redo trick</button>
+    </div>
+
     <div class="compass">
       <div class="seat seat-north" id="seat-north">
         <div class="seat-label">North (dummy)</div>
@@ -89,11 +96,19 @@
       <div class="seat seat-west" id="seat-west">
         <div class="seat-label">West</div>
         <div class="hand-summary" id="summary-west"></div>
+        <div class="record-panel" id="record-panel-west" hidden>
+          <h4>Record West's card</h4>
+          <div class="record-grid" id="record-grid-west"></div>
+        </div>
       </div>
       <div class="center-trick" id="center-trick"></div>
       <div class="seat seat-east" id="seat-east">
         <div class="seat-label">East</div>
         <div class="hand-summary" id="summary-east"></div>
+        <div class="record-panel" id="record-panel-east" hidden>
+          <h4>Record East's card</h4>
+          <div class="record-grid" id="record-grid-east"></div>
+        </div>
       </div>
       <div class="seat seat-south" id="seat-south">
         <div class="seat-label">South (you)</div>
@@ -103,9 +118,9 @@
 
     <div class="tricks-row" id="tricks-row"></div>
 
-    <div class="record-panel" id="record-panel" hidden>
-      <h3 id="record-panel-title"></h3>
-      <div class="record-grid" id="record-grid"></div>
+    <div class="progress-panel" id="progress-panel" hidden>
+      <div class="progress-label" id="progress-label">Simulating...</div>
+      <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
     </div>
 
     <div class="warning-banner" id="sample-warning" hidden></div>

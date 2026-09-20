@@ -1,6 +1,8 @@
+import json
 import uuid
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from endplay.types import Player
 
 from backend.app.config import DEFAULT_NUM_SAMPLES
@@ -21,6 +23,7 @@ from .schemas import (
     PlayCardRequest,
     SeatConstraintsModel,
     SuggestionsResponse,
+    UndoRedoRequest,
     card_to_str,
     seat_to_str,
     str_to_card,
@@ -192,3 +195,63 @@ def get_suggestions(game_id: str) -> SuggestionsResponse:
         ],
         warning=result.warning,
     )
+
+
+@router.get("/{game_id}/suggestions/stream")
+def stream_suggestions(game_id: str) -> StreamingResponse:
+    """Newline-delimited JSON: {"type":"progress",...} lines while the
+    simulation runs, then one {"type":"done",...} or {"type":"error",...}
+    line. Lets the UI show real simulation progress instead of a blind wait."""
+    game = _get_game(game_id)
+
+    def generate():
+        try:
+            for kind, payload in game.iter_suggestions():
+                if kind == "progress":
+                    completed, total = payload  # payload is (completed, total)
+                    yield json.dumps({"type": "progress", "completed": completed, "total": total}) + "\n"
+                else:
+                    yield json.dumps(
+                        {
+                            "type": "done",
+                            "suggestions": [
+                                {"card": card_to_str(s.card), "avg_tricks": s.avg_tricks, "make_pct": s.make_pct}
+                                for s in payload.suggestions
+                            ],
+                            "warning": payload.warning,
+                        }
+                    ) + "\n"
+        except DomainError as e:
+            yield json.dumps({"type": "error", "message": str(e)}) + "\n"
+
+    return StreamingResponse(generate(), media_type="application/x-ndjson")
+
+
+@router.post("/{game_id}/undo", response_model=GameStateResponse)
+def undo(game_id: str, request: UndoRedoRequest) -> GameStateResponse:
+    game = _get_game(game_id)
+    if request.scope not in ("card", "trick"):
+        raise HTTPException(status_code=422, detail="scope must be 'card' or 'trick'")
+    try:
+        if request.scope == "card":
+            game.undo_card()
+        else:
+            game.undo_trick()
+    except DomainError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return _build_state_response(game_id, game)
+
+
+@router.post("/{game_id}/redo", response_model=GameStateResponse)
+def redo(game_id: str, request: UndoRedoRequest) -> GameStateResponse:
+    game = _get_game(game_id)
+    if request.scope not in ("card", "trick"):
+        raise HTTPException(status_code=422, detail="scope must be 'card' or 'trick'")
+    try:
+        if request.scope == "card":
+            game.redo_card()
+        else:
+            game.redo_trick()
+    except DomainError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return _build_state_response(game_id, game)

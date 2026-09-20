@@ -78,6 +78,21 @@ class TrickState:
             original_south_hand=str(deal.south),
         )
 
+    def copy(self) -> "TrickState":
+        """An independent snapshot, for undo/redo history."""
+        return TrickState(
+            contract=self.contract,
+            deal=self.deal.copy(),
+            opening_leader=self.opening_leader,
+            original_north_hand=self.original_north_hand,
+            original_south_hand=self.original_south_hand,
+            play_history=list(self.play_history),
+            ns_tricks_won=self.ns_tricks_won,
+            ew_tricks_won=self.ew_tricks_won,
+            known_east=set(self.known_east),
+            known_west=set(self.known_west),
+        )
+
     @property
     def curplayer(self) -> Player:
         return self.deal.curplayer

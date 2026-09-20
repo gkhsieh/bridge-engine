@@ -108,6 +108,10 @@ class PlayCardRequest(BaseModel):
     card: str
 
 
+class UndoRedoRequest(BaseModel):
+    scope: str = "card"  # "card" or "trick"
+
+
 class ConstraintValidateRequest(BaseModel):
     seat: str
     text: str

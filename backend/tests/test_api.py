@@ -1,3 +1,5 @@
+import json
+
 from endplay.dealer import generate_deal
 from endplay.types import Card, Deal, Denom, Player
 from fastapi.testclient import TestClient
@@ -89,6 +91,82 @@ def test_play_out_of_turn_returns_409():
     # It's West's turn (opening lead); North trying to play should 409.
     resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
     assert resp.status_code == 409
+
+
+def test_undo_and_redo_over_http():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
+    assert resp.status_code == 200
+    assert resp.json()["play_history"] == [{"seat": "N", "card": "SA"}]
+
+    resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "card"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["play_history"] == []
+    assert resp.json()["curplayer"] == "N"
+
+    resp = client.post(f"/api/game/{game_id}/redo", json={"scope": "card"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["play_history"] == [{"seat": "N", "card": "SA"}]
+
+    # nothing left to redo
+    resp = client.post(f"/api/game/{game_id}/redo", json={"scope": "card"})
+    assert resp.status_code == 409
+
+
+def test_undo_rejects_invalid_scope():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+    resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "banana"})
+    assert resp.status_code == 422
+
+
+def test_suggestions_stream_reports_progress_then_done():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+            "num_samples": 5,
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    resp = client.get(f"/api/game/{game_id}/suggestions/stream")
+    assert resp.status_code == 200
+    lines = [json.loads(line) for line in resp.text.strip().split("\n") if line]
+    assert len(lines) >= 2  # at least one progress line plus the final done line
+    for line in lines[:-1]:
+        assert line["type"] == "progress"
+        assert 1 <= line["completed"] <= line["total"]
+    final = lines[-1]
+    assert final["type"] == "done"
+    assert final["suggestions"]
+    for s in final["suggestions"]:
+        assert 0 <= s["avg_tricks"] <= 13
+        assert 0 <= s["make_pct"] <= 100
 
 
 def test_suggestions_return_409_on_defender_turn():

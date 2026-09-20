@@ -8,7 +8,7 @@ that's the only time solve_board's reported tricks directly represent
 declarer's-side future tricks without a perspective flip.
 """
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Iterator, Sequence, Union
 
 import endplay.dds as dds
 from endplay.types import Card, Deal, Denom, Player
@@ -36,11 +36,29 @@ class DDSolver:
         """`play_history` is every card played so far this hand, in order,
         from the very first card of trick 1. `ns_tricks_won` is the number
         of complete tricks North/South has already won."""
+        *_, suggestions = self.iter_solve(
+            sampled_deals, play_history, trump, first, ns_tricks_won, tricks_needed
+        )
+        return suggestions
+
+    def iter_solve(
+        self,
+        sampled_deals: Sequence[Deal],
+        play_history: Sequence[Card],
+        trump: Denom,
+        first: Player,
+        ns_tricks_won: int,
+        tricks_needed: int,
+    ) -> Iterator[Union[tuple[int, int], list[CardSuggestion]]]:
+        """Generator form of `solve()`, for progress reporting: yields
+        (completed, total) after each sample is processed, then finally
+        yields the completed list[CardSuggestion]."""
         if not sampled_deals:
             raise DomainError("no sampled deals to solve")
 
+        total = len(sampled_deals)
         totals: dict[Card, list[int]] = {}
-        for deal in sampled_deals:
+        for i, deal in enumerate(sampled_deals, start=1):
             position = deal.copy()
             position.trump = trump
             position.first = first
@@ -48,6 +66,7 @@ class DDSolver:
                 position.play(card)
             for card, future_tricks in dds.solve_board(position):
                 totals.setdefault(card, []).append(ns_tricks_won + future_tricks)
+            yield (i, total)
 
         suggestions = []
         for card, card_totals in totals.items():
@@ -62,4 +81,4 @@ class DDSolver:
             )
 
         suggestions.sort(key=lambda s: (-s.avg_tricks, str(s.card)))
-        return suggestions
+        yield suggestions

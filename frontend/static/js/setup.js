@@ -13,6 +13,13 @@ function suitName(suit) {
   return { S: "spades", H: "hearts", D: "diamonds", C: "clubs" }[suit];
 }
 
+// Falls back to a sane default instead of sending NaN/null when a numeric
+// field is left blank or otherwise unparseable.
+function intOrDefault(value, fallback) {
+  const n = parseInt(value, 10);
+  return Number.isNaN(n) ? fallback : n;
+}
+
 function parseHandString(str) {
   const parts = str.split(".");
   if (parts.length !== 4) {
@@ -183,15 +190,15 @@ function readSeatConstraints(seat) {
   const seatLower = seat.toLowerCase();
   const suit_lengths = {};
   ["S", "H", "D", "C"].forEach((s) => {
-    const min = parseInt(document.getElementById(`${seatLower}-suit-${s}-min`).value, 10);
-    const max = parseInt(document.getElementById(`${seatLower}-suit-${s}-max`).value, 10);
+    const min = intOrDefault(document.getElementById(`${seatLower}-suit-${s}-min`).value, 0);
+    const max = intOrDefault(document.getElementById(`${seatLower}-suit-${s}-max`).value, 13);
     if (min !== 0 || max !== 13) {
       suit_lengths[s] = { min, max };
     }
   });
   const hcp = {
-    min: parseInt(document.getElementById(`${seatLower}-hcp-min`).value, 10),
-    max: parseInt(document.getElementById(`${seatLower}-hcp-max`).value, 10),
+    min: intOrDefault(document.getElementById(`${seatLower}-hcp-min`).value, 0),
+    max: intOrDefault(document.getElementById(`${seatLower}-hcp-max`).value, 37),
   };
   const hcp_in_suit = [];
   document.querySelectorAll(`#${seatLower}-hcp-in-suit-rows .hcp-in-suit-row`).forEach((row) => {
@@ -199,8 +206,8 @@ function readSeatConstraints(seat) {
     const inputs = row.querySelectorAll("input");
     hcp_in_suit.push({
       suit: select.value,
-      min: parseInt(inputs[0].value, 10),
-      max: parseInt(inputs[1].value, 10),
+      min: intOrDefault(inputs[0].value, 0),
+      max: intOrDefault(inputs[1].value, 10),
     });
   });
   const free_text = document.getElementById(`${seatLower}-freetext`).value.trim();
@@ -246,10 +253,10 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
   const payload = {
     north_hand: northStr,
     south_hand: southStr,
-    level: parseInt(document.getElementById("contract-level").value, 10),
+    level: intOrDefault(document.getElementById("contract-level").value, 4),
     strain: document.getElementById("contract-strain").value,
     on_lead: document.getElementById("on-lead").value,
-    num_samples: parseInt(document.getElementById("num-samples").value, 10),
+    num_samples: intOrDefault(document.getElementById("num-samples").value, 500),
     east_constraints: readSeatConstraints("E"),
     west_constraints: readSeatConstraints("W"),
   };

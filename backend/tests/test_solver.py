@@ -49,3 +49,22 @@ def test_solve_replays_play_history_before_solving():
     for s in suggestions:
         assert s.avg_tricks == 13.0
         assert s.make_pct == 100.0
+
+
+def test_iter_solve_yields_progress_then_final_suggestions():
+    deals = [Deal(KNOWN_DEAL_PBN), Deal(KNOWN_DEAL_PBN), Deal(KNOWN_DEAL_PBN)]
+    items = list(
+        DDSolver().iter_solve(
+            sampled_deals=deals,
+            play_history=[],
+            trump=Denom.spades,
+            first=Player.north,
+            ns_tricks_won=0,
+            tricks_needed=13,
+        )
+    )
+    progress_items, final = items[:-1], items[-1]
+    assert progress_items == [(1, 3), (2, 3), (3, 3)]
+    assert isinstance(final, list)
+    assert len(final) == 13
+    assert all(s.avg_tricks == 13.0 for s in final)

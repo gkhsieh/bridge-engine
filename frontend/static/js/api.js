@@ -76,6 +76,40 @@ const Api = (() => {
     return data;
   }
 
+  // Reads the newline-delimited-JSON suggestions stream, calling
+  // onProgress(completed, total) for each progress line and
+  // onDone(suggestions, warning) for the final line. Lets the UI show real
+  // simulation progress instead of a blind wait.
+  async function streamSuggestions(gameId, onProgress, onDone, onError) {
+    try {
+      const resp = await fetch(`/api/game/${gameId}/suggestions/stream`);
+      if (!resp.ok) {
+        onError(new Error(`suggestions failed (${resp.status})`));
+        return;
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newlineIndex;
+        while ((newlineIndex = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, newlineIndex).trim();
+          buffer = buffer.slice(newlineIndex + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line);
+          if (msg.type === "progress") onProgress(msg.completed, msg.total);
+          else if (msg.type === "done") onDone(msg.suggestions, msg.warning);
+          else if (msg.type === "error") onError(new Error(msg.message));
+        }
+      }
+    } catch (err) {
+      onError(err);
+    }
+  }
+
   return {
     validateConstraint: (seat, text) =>
       request("POST", "/api/constraints/validate", { seat, text }),
@@ -87,6 +121,11 @@ const Api = (() => {
     playCard: (gameId, seat, card) =>
       request("POST", `/api/game/${gameId}/play`, { seat, card }),
 
-    getSuggestions: (gameId) => request("GET", `/api/game/${gameId}/suggestions`),
+    streamSuggestions,
+
+    undoCard: (gameId) => request("POST", `/api/game/${gameId}/undo`, { scope: "card" }),
+    undoTrick: (gameId) => request("POST", `/api/game/${gameId}/undo`, { scope: "trick" }),
+    redoCard: (gameId) => request("POST", `/api/game/${gameId}/redo`, { scope: "card" }),
+    redoTrick: (gameId) => request("POST", `/api/game/${gameId}/redo`, { scope: "trick" }),
   };
 })();

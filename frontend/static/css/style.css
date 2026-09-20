@@ -136,70 +136,78 @@ input[type="text"], input[type="number"], select, textarea {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 58px;
+  justify-content: flex-start;
+  width: 27px;
+  min-height: 36px;
+  padding-top: 2px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 5px;
   background: white;
   font-weight: 700;
-  font-size: 0.95rem;
-  line-height: 1.1;
+  font-size: 0.7rem;
+  line-height: 1.05;
   user-select: none;
   position: relative;
 }
 .card.red { color: var(--red-suit); }
 .card.black { color: var(--black-suit); }
-.card .rank { font-size: 1rem; }
-.card .suit { font-size: 1.1rem; }
+.card .rank { font-size: 0.72rem; }
+.card .suit { font-size: 0.8rem; }
 
 .card.clickable { cursor: pointer; border-color: var(--accent); }
 .card.clickable:hover { background: #eef6ef; transform: translateY(-2px); }
 .card.disabled { opacity: 0.4; cursor: default; }
 
+/* A card recommended by the simulation (tied for highest expected tricks). */
+.card.recommended {
+  border: 2px solid #d4a72c;
+  box-shadow: 0 0 0 1px #d4a72c;
+}
+
+/* Suggestion badge lives inside the card's own box (a third flex line under
+   rank/suit) rather than floating below it, so it can never visually
+   overlap unrelated content like a neighboring row or a seat label. */
 .card .badge {
-  position: absolute;
-  bottom: -20px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 0.65rem;
-  font-weight: 600;
+  margin-top: 2px;
+  font-size: 0.5rem;
+  font-weight: 700;
   white-space: nowrap;
-  padding: 1px 4px;
-  border-radius: 4px;
+  padding: 1px 3px;
+  border-radius: 3px;
   color: white;
 }
 
 .hand {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-bottom: 22px; /* room for badges */
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .suit-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 8px;
-  align-items: center;
-  justify-content: center;
-  padding-bottom: 20px; /* room for suggestion badges without overlapping the next suit row */
+  gap: 3px;
+  align-items: flex-start;
+  justify-content: flex-start;
 }
 .suit-row-label {
   font-weight: 700;
-  font-size: 1.1rem;
-  width: 1.2em;
+  font-size: 0.85rem;
+  width: 1em;
   text-align: center;
+  flex: 0 0 auto;
+  align-self: center;
 }
 
 .hand-summary {
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   color: var(--muted);
+  text-align: left;
 }
 .hand-summary .remaining-count { font-weight: 600; color: var(--ink); }
-.hand-summary .summary-label { margin-top: 8px; font-size: 0.8rem; }
-.hand-summary .known-cards { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; justify-content: center; }
-.hand-summary .card { width: 32px; height: 44px; font-size: 0.75rem; }
+.hand-summary .summary-label { margin-top: 6px; font-size: 0.75rem; }
+.hand-summary .summary-cards { margin-top: 2px; }
 
 /* --- Table / compass layout --- */
 
@@ -227,14 +235,61 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .seat-north { grid-area: north; }
 .seat-south { grid-area: south; }
-.seat-west  { grid-area: west; }
-.seat-east  { grid-area: east; }
+.seat-west  { grid-area: west; min-width: 140px; }
+.seat-east  { grid-area: east; min-width: 140px; }
 .center-trick { grid-area: center; min-height: 90px; }
 
 .seat { text-align: center; }
 .seat-label { font-weight: 600; margin-bottom: 6px; }
 .seat.on-turn .seat-label { color: var(--accent); }
 .seat.on-turn .seat-label::after { content: " \25c0"; }
+
+/* --- Undo/redo controls --- */
+
+.history-controls {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.history-button {
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+.history-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.history-button:disabled { opacity: 0.4; cursor: default; }
+
+/* --- Simulation progress bar --- */
+
+.progress-panel {
+  margin-top: 14px;
+  max-width: 320px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.progress-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+  margin-bottom: 4px;
+}
+.progress-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.15s ease-out;
+}
 
 /* BBO-style trick layout: each card sits on the side closest to the seat
    that played it, in the same N/E/S/W arrangement as the outer compass. */
@@ -246,17 +301,17 @@ input[type="text"], input[type="number"], select, textarea {
     ".  tn  ."
     "tw .   te"
     ".  ts  .";
-  gap: 4px;
+  gap: 3px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 10px;
-  width: 160px;
-  height: 160px;
+  padding: 8px;
+  width: 112px;
+  height: 112px;
   justify-items: center;
   align-items: center;
 }
-.trick-slot { width: 42px; height: 58px; }
+.trick-slot { width: 27px; height: 36px; }
 .trick-slot-N { grid-area: tn; }
 .trick-slot-E { grid-area: te; }
 .trick-slot-S { grid-area: ts; }
@@ -273,22 +328,22 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .trick-chip {
   position: relative;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--panel);
   border: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   color: var(--muted);
   cursor: default;
 }
 .trick-chip .trick-popover {
   display: none;
   position: absolute;
-  bottom: 32px;
+  bottom: 30px;
   left: 50%;
   transform: translateX(-50%);
   background: white;
@@ -300,29 +355,39 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .trick-chip:hover { border-color: var(--accent); color: var(--accent); }
 .trick-chip:hover .trick-popover { display: block; }
-.trick-popover-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-  white-space: nowrap;
-}
-.trick-popover-row .seat-tag { font-size: 0.75rem; color: var(--muted); width: 3em; }
-.trick-popover-row .card { width: 32px; height: 44px; font-size: 0.75rem; }
 
-/* --- Record panel (recording an observed opponent play) --- */
+/* Same compass layout as the live center-trick, reused for history. */
+.trick-popover-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
+  grid-template-areas:
+    ".  tn  ."
+    "tw .   te"
+    ".  ts  .";
+  gap: 4px;
+  width: 100px;
+  height: 100px;
+  justify-items: center;
+  align-items: center;
+}
+.card.trick-leader { border: 2px solid var(--accent); }
+
+/* --- Record panel (recording an observed opponent play), positioned in
+   the same column as the seat whose turn it is --- */
 
 .record-panel {
-  margin-top: 20px;
+  margin-top: 12px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 14px;
+  padding: 10px;
 }
+.record-panel h4 { margin: 0 0 8px; font-size: 0.85rem; }
 .record-grid {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .warning-banner {

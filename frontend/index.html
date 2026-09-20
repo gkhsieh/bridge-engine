@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge Engine — Declaring Assistant</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<header class="app-header">
+  <h1>Bridge Engine</h1>
+  <span class="subtitle">Declaring-mode assistant</span>
+</header>
+
+<main>
+  <section id="setup-view">
+    <form id="setup-form">
+      <div class="setup-grid">
+
+        <fieldset class="hands-fieldset">
+          <legend>Hands</legend>
+          <label>North (dummy)
+            <input type="text" id="north-hand" placeholder="e.g. AKQ.JT98.765.432" autocomplete="off">
+          </label>
+          <div class="field-error" id="north-hand-error"></div>
+
+          <label>South (you, declarer)
+            <input type="text" id="south-hand" placeholder="e.g. 432.AKQ2.AK.KQJT" autocomplete="off">
+          </label>
+          <div class="field-error" id="south-hand-error"></div>
+
+          <p class="hint">Shorthand format: spades.hearts.diamonds.clubs, e.g. <code>AKQ.JT98.765.432</code>. Use a dash or leave empty for a void suit.</p>
+        </fieldset>
+
+        <fieldset class="contract-fieldset">
+          <legend>Contract</legend>
+          <label>Level
+            <select id="contract-level">
+              <option>1</option><option>2</option><option>3</option>
+              <option selected>4</option><option>5</option><option>6</option><option>7</option>
+            </select>
+          </label>
+          <label>Strain
+            <select id="contract-strain">
+              <option value="C">Clubs</option>
+              <option value="D">Diamonds</option>
+              <option value="H">Hearts</option>
+              <option value="S" selected>Spades</option>
+              <option value="NT">No Trump</option>
+            </select>
+          </label>
+          <label>Opening lead
+            <select id="on-lead">
+              <option value="N">North</option>
+              <option value="E">East</option>
+              <option value="S">South</option>
+              <option value="W" selected>West</option>
+            </select>
+          </label>
+          <label>Simulations
+            <input type="number" id="num-samples" value="500" min="10" max="5000" step="10">
+          </label>
+        </fieldset>
+
+        <fieldset class="seat-constraints" data-seat="E">
+          <legend>East constraints</legend>
+        </fieldset>
+
+        <fieldset class="seat-constraints" data-seat="W">
+          <legend>West constraints</legend>
+        </fieldset>
+
+      </div>
+
+      <div class="setup-error" id="setup-error"></div>
+      <button type="submit" id="start-button">Start hand</button>
+    </form>
+  </section>
+
+  <section id="table-view" hidden>
+    <div class="contract-banner" id="contract-banner"></div>
+
+    <div class="compass">
+      <div class="seat seat-north">
+        <div class="seat-label">North (dummy)</div>
+        <div class="hand" id="hand-north"></div>
+      </div>
+      <div class="seat seat-west">
+        <div class="seat-label">West</div>
+        <div class="hand-summary" id="summary-west"></div>
+      </div>
+      <div class="center-trick" id="center-trick"></div>
+      <div class="seat seat-east">
+        <div class="seat-label">East</div>
+        <div class="hand-summary" id="summary-east"></div>
+      </div>
+      <div class="seat seat-south">
+        <div class="seat-label">South (you)</div>
+        <div class="hand" id="hand-south"></div>
+      </div>
+    </div>
+
+    <div class="record-panel" id="record-panel" hidden>
+      <h3 id="record-panel-title"></h3>
+      <div class="record-grid" id="record-grid"></div>
+    </div>
+
+    <div class="warning-banner" id="sample-warning" hidden></div>
+
+    <div class="result-banner" id="result-banner" hidden></div>
+
+    <button type="button" id="new-hand-button" hidden>New hand</button>
+  </section>
+</main>
+
+<script src="/static/js/api.js"></script>
+<script src="/static/js/suggestions.js"></script>
+<script src="/static/js/table.js"></script>
+<script src="/static/js/setup.js"></script>
+</body>
+</html>

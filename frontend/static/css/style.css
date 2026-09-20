@@ -1,0 +1,275 @@
+:root {
+  --bg: #f4f1ea;
+  --panel: #ffffff;
+  --ink: #1f2430;
+  --muted: #6b7280;
+  --border: #d8d3c7;
+  --accent: #2f6f4f;
+  --red-suit: #b3261e;
+  --black-suit: #1f2430;
+  --make-high: #2f9e44;
+  --make-mid: #e8a33d;
+  --make-low: #c0392b;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.app-header {
+  padding: 14px 24px;
+  background: var(--accent);
+  color: white;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.app-header h1 { font-size: 1.3rem; margin: 0; }
+.app-header .subtitle { opacity: 0.85; font-size: 0.9rem; }
+
+main { max-width: 1000px; margin: 0 auto; padding: 20px; }
+
+/* --- Setup form --- */
+
+.setup-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+fieldset {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+legend { font-weight: 600; padding: 0 6px; }
+
+.hands-fieldset, .contract-fieldset { grid-column: span 1; }
+
+label {
+  display: block;
+  margin: 8px 0 4px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+input[type="text"], input[type="number"], select, textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 0.95rem;
+  font-family: inherit;
+}
+
+.hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+.field-error, .setup-error {
+  color: var(--red-suit);
+  font-size: 0.85rem;
+  min-height: 1.1em;
+}
+
+.seat-constraints { grid-column: span 1; }
+
+.suit-length-grid {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 6px 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.suit-length-grid .suit-symbol { font-weight: 600; width: 1.2em; }
+.suit-length-grid input { width: 100%; }
+
+.hcp-range-row, .hcp-in-suit-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.hcp-range-row label, .hcp-in-suit-row label { margin: 0; white-space: nowrap; }
+.hcp-in-suit-row select { flex: 0 0 90px; }
+.hcp-in-suit-row input { flex: 0 0 60px; }
+.hcp-in-suit-row button { flex: 0 0 auto; }
+
+.add-row-button {
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  padding: 4px 10px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.free-text-row { margin-top: 10px; }
+.free-text-row textarea { min-height: 48px; resize: vertical; }
+.validate-button {
+  margin-top: 4px;
+  padding: 4px 12px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+#start-button {
+  margin-top: 16px;
+  padding: 10px 22px;
+  font-size: 1rem;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#start-button:hover { filter: brightness(1.08); }
+
+/* --- Cards --- */
+
+.card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 58px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.1;
+  user-select: none;
+  position: relative;
+}
+.card.red { color: var(--red-suit); }
+.card.black { color: var(--black-suit); }
+.card .rank { font-size: 1rem; }
+.card .suit { font-size: 1.1rem; }
+
+.card.clickable { cursor: pointer; border-color: var(--accent); }
+.card.clickable:hover { background: #eef6ef; transform: translateY(-2px); }
+.card.disabled { opacity: 0.4; cursor: default; }
+
+.card .badge {
+  position: absolute;
+  bottom: -20px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.65rem;
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: white;
+}
+
+.hand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding-bottom: 22px; /* room for badges */
+}
+
+.hand-summary {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.hand-summary .known-cards { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+.hand-summary .card { width: 32px; height: 44px; font-size: 0.75rem; }
+
+/* --- Table / compass layout --- */
+
+.contract-banner {
+  text-align: center;
+  font-size: 1.05rem;
+  margin-bottom: 14px;
+  padding: 8px;
+  background: var(--panel);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.compass {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  grid-template-rows: auto auto auto;
+  grid-template-areas:
+    ".    north  ."
+    "west center east"
+    ".    south  .";
+  gap: 12px;
+  align-items: center;
+  justify-items: center;
+}
+.seat-north { grid-area: north; }
+.seat-south { grid-area: south; }
+.seat-west  { grid-area: west; }
+.seat-east  { grid-area: east; }
+.center-trick { grid-area: center; min-height: 90px; }
+
+.seat { text-align: center; }
+.seat-label { font-weight: 600; margin-bottom: 6px; }
+.seat.on-turn .seat-label { color: var(--accent); }
+.seat.on-turn .seat-label::after { content: " \25c0"; }
+
+.center-trick {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+.center-trick .trick-card { text-align: center; }
+.center-trick .trick-card .seat-tag { font-size: 0.7rem; color: var(--muted); display: block; margin-bottom: 2px; }
+
+/* --- Record panel (recording an observed opponent play) --- */
+
+.record-panel {
+  margin-top: 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+}
+.record-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.warning-banner {
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: #fff4e0;
+  border: 1px solid var(--make-mid);
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.result-banner {
+  margin-top: 16px;
+  padding: 14px;
+  text-align: center;
+  font-size: 1.1rem;
+  font-weight: 600;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+#new-hand-button {
+  display: block;
+  margin: 16px auto 0;
+  padding: 8px 18px;
+  cursor: pointer;
+}

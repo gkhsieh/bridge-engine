@@ -1,4 +1,4 @@
-from endplay.types import Deal
+from endplay.types import Deal, Player
 from fastapi import APIRouter, HTTPException
 
 from backend.app.domain.constraints import validate_free_text
@@ -73,14 +73,15 @@ def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesRespo
         known_cards = {str_to_card(c) for c in request.known_cards}
         north_cards = {str_to_card(c) for c in request.north_cards}
         south_cards = {str_to_card(c) for c in request.south_cards}
+        other_cards = {str_to_card(c) for c in request.other_known_cards}
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    overlap = known_cards & (north_cards | south_cards)
+    overlap = known_cards & (north_cards | south_cards | other_cards)
     if overlap:
         raise HTTPException(
             status_code=422,
-            detail=f"{', '.join(str(c) for c in overlap)} already in North/South's hand",
+            detail=f"{', '.join(str(c) for c in overlap)} already assigned to another seat",
         )
 
     predeal = Deal()
@@ -90,6 +91,9 @@ def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesRespo
         predeal.north = hand_string(north_cards)
     if south_cards:
         predeal.south = hand_string(south_cards)
+    if other_cards:
+        other_seat = Player.east if seat == Player.west else Player.west
+        setattr(predeal, other_seat.name, hand_string(other_cards))
 
     try:
         result = DealSampler().sample_without_fallback(

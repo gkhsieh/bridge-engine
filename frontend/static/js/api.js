@@ -548,7 +548,7 @@ const Api = (() => {
     setTricksNeeded: (gameId, tricksNeeded) =>
       request("POST", `/api/game/${gameId}/tricks-needed`, { tricks_needed: tricksNeeded }),
 
-    generateExamples: (seat, constraints, strain, knownCards, northCards, southCards) =>
+    generateExamples: (seat, constraints, strain, knownCards, northCards, southCards, otherKnownCards) =>
       request("POST", "/api/constraints/examples", {
         seat,
         constraints,
@@ -556,6 +556,7 @@ const Api = (() => {
         known_cards: knownCards,
         north_cards: northCards,
         south_cards: southCards,
+        other_known_cards: otherKnownCards,
       }),
   };
 })();

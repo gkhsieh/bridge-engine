@@ -36,7 +36,20 @@
         <fieldset class="contract-fieldset">
           <legend>Contract</legend>
           <label>Level
-            <select id="contract-level">
+            <div class="custom-select" id="contract-level-select">
+              <button type="button" class="custom-select-trigger" id="contract-level-trigger"
+                      aria-haspopup="listbox" aria-expanded="false">3</button>
+              <ul class="custom-select-list" id="contract-level-list" role="listbox" hidden>
+                <li role="option" data-value="1">1</li>
+                <li role="option" data-value="2">2</li>
+                <li role="option" data-value="3" aria-selected="true">3</li>
+                <li role="option" data-value="4">4</li>
+                <li role="option" data-value="5">5</li>
+                <li role="option" data-value="6">6</li>
+                <li role="option" data-value="7">7</li>
+              </ul>
+            </div>
+            <select id="contract-level" hidden tabindex="-1" aria-hidden="true">
               <option>1</option><option>2</option>
               <option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option>
             </select>
@@ -62,7 +75,17 @@
             </select>
           </label>
           <label>Opening lead
-            <select id="on-lead">
+            <div class="custom-select" id="on-lead-select">
+              <button type="button" class="custom-select-trigger" id="on-lead-trigger"
+                      aria-haspopup="listbox" aria-expanded="false">West</button>
+              <ul class="custom-select-list" id="on-lead-list" role="listbox" hidden>
+                <li role="option" data-value="N">North</li>
+                <li role="option" data-value="E">East</li>
+                <li role="option" data-value="S">South</li>
+                <li role="option" data-value="W" aria-selected="true">West</li>
+              </ul>
+            </div>
+            <select id="on-lead" hidden tabindex="-1" aria-hidden="true">
               <option value="N">North</option>
               <option value="E">East</option>
               <option value="S">South</option>
@@ -130,6 +153,13 @@
       <label>
         <input type="checkbox" id="autoplay-singletons-checkbox" checked>
         Autoplay singletons
+      </label>
+    </div>
+
+    <div class="highlight-control">
+      <label>
+        <input type="checkbox" id="highlight-by-make-checkbox">
+        Highlight by make chance instead of expected tricks
       </label>
     </div>
 

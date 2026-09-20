@@ -12,15 +12,19 @@ const Suggestions = (() => {
   // handContainer: a DOM node containing .card elements with data-card set.
   // suggestions: [{card, avg_tricks, make_pct}, ...] from the suggestions
   // stream's final "done" message. Rendered as two corner badges on the
-  // card: expected tricks bottom-left, make % bottom-right. Clears any
-  // badges from a previous call first (e.g. a "simulate more" re-render
-  // reusing the same card elements), so they don't stack up.
-  function applyBadges(handContainer, suggestions) {
+  // card: expected tricks bottom-left, make % bottom-right -- always both,
+  // regardless of criterion. Clears any badges from a previous call first
+  // (e.g. a "simulate more" re-render reusing the same card elements), so
+  // they don't stack up. criterion picks which number decides the
+  // "recommended" highlight: "make" for highest make chance, anything else
+  // (including omitted) for highest expected tricks, the original default.
+  function applyBadges(handContainer, suggestions, criterion) {
     handContainer.querySelectorAll(".badge-tricks, .badge-pct").forEach((el) => el.remove());
     handContainer.querySelectorAll(".card.recommended").forEach((el) => el.classList.remove("recommended"));
     if (!suggestions.length) return;
     const byCard = new Map(suggestions.map((s) => [s.card, s]));
-    const bestAvgTricks = Math.max(...suggestions.map((s) => s.avg_tricks));
+    const key = criterion === "make" ? "make_pct" : "avg_tricks";
+    const bestValue = Math.max(...suggestions.map((s) => s[key]));
     const EPS = 1e-9;
 
     handContainer.querySelectorAll(".card[data-card]").forEach((el) => {
@@ -38,7 +42,7 @@ const Suggestions = (() => {
       pctBadge.textContent = `${Math.round(s.make_pct)}%`;
       el.appendChild(pctBadge);
 
-      if (s.avg_tricks >= bestAvgTricks - EPS) {
+      if (s[key] >= bestValue - EPS) {
         el.classList.add("recommended");
       }
     });

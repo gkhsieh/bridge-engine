@@ -104,6 +104,23 @@ def test_generate_examples_excludes_north_south_cards():
         assert "A" not in spades and "K" not in spades and "Q" not in spades, hand_str
 
 
+def test_generate_examples_excludes_other_defenders_known_cards():
+    resp = client.post(
+        "/api/constraints/examples",
+        json={
+            "seat": "W",
+            "constraints": {},
+            "other_known_cards": ["SA", "SK"],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["hands"]
+    for hand_str in body["hands"]:
+        spades = hand_str.split(".")[0]
+        assert "A" not in spades and "K" not in spades, hand_str
+
+
 def test_generate_examples_rejects_known_card_already_in_north_south():
     resp = client.post(
         "/api/constraints/examples",

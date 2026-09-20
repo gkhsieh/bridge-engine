@@ -1,6 +1,7 @@
 :root {
   --bg: #f4f1ea;
   --panel: #ffffff;
+  --select-bg: #e5e5e5;
   --ink: #1f2430;
   --muted: #6b7280;
   --border: #d8d3c7;
@@ -60,13 +61,20 @@ legend { font-weight: 600; padding: 0 6px; }
 
 /* A native <select>'s open dropdown is drawn by the OS on Windows
    Chrome/Edge, which ignores page CSS for hover/selected-option colors
-   entirely -- no amount of :hover/:checked styling on <option> fixes that.
-   Replaced with a small custom listbox (plain elements, fully stylable) --
-   see .custom-select below -- built from #contract-strain-trigger/-list;
-   the real <select id="contract-strain"> is kept but hidden, as the single
-   source of truth for .value that the rest of the app already reads. */
-#contract-strain { display: none; }
+   entirely -- no amount of :hover/:checked styling on <option> fixes that
+   -- and separately, a native select's dropdown also doesn't reliably
+   close on a fast double-click. Replaced with a small custom listbox
+   (plain elements, fully stylable/click-driven) for level, strain, and
+   opening lead alike -- see .custom-select below. The real <select>
+   backing each one is kept in the DOM (with the "hidden" attribute) as the
+   single source of truth for .value that the rest of the app already
+   reads.
 
+   --select-bg matches a native <select>'s own default gray fill, which the
+   custom trigger otherwise wouldn't have (nothing else in this stylesheet
+   sets a select background, so native selects were getting the browser's
+   own default while the custom trigger below defaulted to --panel/white).
+*/
 .custom-select { position: relative; }
 .custom-select-trigger {
   width: 100%;
@@ -75,7 +83,7 @@ legend { font-weight: 600; padding: 0 6px; }
   border-radius: 5px;
   font-size: 0.95rem;
   font-family: inherit;
-  background: var(--panel);
+  background: var(--select-bg);
   text-align: left;
   cursor: pointer;
 }
@@ -536,6 +544,14 @@ input[type="text"], input[type="number"], select, textarea {
   color: var(--muted);
 }
 .autoplay-control label { cursor: pointer; }
+
+.highlight-control {
+  text-align: center;
+  margin-bottom: 14px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.highlight-control label { cursor: pointer; }
 
 /* --- Undo/redo controls --- */
 

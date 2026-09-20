@@ -171,6 +171,11 @@ class GenerateExamplesRequest(BaseModel):
     # a card North or South already has.
     north_cards: list[str] = Field(default_factory=list)
     south_cards: list[str] = Field(default_factory=list)
+    # Whatever's currently pinned as "known cards" for the OTHER defender
+    # (e.g. generating West examples excludes East's known cards too) --
+    # pinned into the predeal on that other seat, same reasoning as
+    # north_cards/south_cards above.
+    other_known_cards: list[str] = Field(default_factory=list)
 
 
 class GenerateExamplesResponse(BaseModel):

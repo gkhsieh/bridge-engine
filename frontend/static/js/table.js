@@ -8,6 +8,26 @@
 let gameId = null;
 let suggestionRequestId = 0; // guards against a stale stream applying badges after a newer play
 
+// Which number decides the "recommended" card highlight -- "tricks" (the
+// original behavior) or "make" (highest chance of making the contract).
+// lastSuggestions/lastHandContainerId cache the most recent fetch so
+// flipping the toggle can re-highlight instantly without re-simulating;
+// both are cleared on every renderAll so a stale cache from a previous
+// turn's (now-replaced) hand can't be reapplied to the wrong cards.
+let highlightCriterion = "tricks";
+let lastSuggestions = [];
+let lastHandContainerId = null;
+
+function reapplyHighlight() {
+  if (!lastHandContainerId) return;
+  Suggestions.applyBadges(document.getElementById(lastHandContainerId), lastSuggestions, highlightCriterion);
+}
+
+document.getElementById("highlight-by-make-checkbox").addEventListener("change", (e) => {
+  highlightCriterion = e.target.checked ? "make" : "tricks";
+  reapplyHighlight();
+});
+
 // Set by the Back button so "Start hand" can resume the paused game instead
 // of starting a genuinely new one, if the setup form wasn't actually
 // touched in the meantime (compared via setup.js's snapshotSetupFields()).
@@ -23,7 +43,6 @@ function renderBanner(state) {
   const strainSpan = document.createElement("span");
   strainSpan.textContent = state.strain === "NT" ? "NT" : SUIT_SYMBOL[state.strain];
   strainSpan.style.color = state.strain === "NT" ? "var(--strain-nt)" : SUIT_COLOR_VAR[state.strain];
-  strainSpan.style.fontWeight = "700";
 
   const turnText = state.is_complete ? "Hand complete" : `${SEAT_NAME[state.curplayer]} to play`;
   el.append(
@@ -408,6 +427,8 @@ function renderAll(state) {
     trickNumbersForSeat(state.play_history, "W")
   );
   hideOddsPanels(); // re-populated by fetchSuggestions when it's N/S's turn
+  lastSuggestions = [];
+  lastHandContainerId = null;
   renderCenterTrick(state);
   renderTricksRow(state);
   renderRecordPanel(state);
@@ -431,7 +452,9 @@ function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
     (completed, total) => showProgress(completed, total),
     (suggestions, warning, holdingProbabilities, sampleCount) => {
       hideProgress();
-      Suggestions.applyBadges(document.getElementById(handContainerId), suggestions);
+      lastSuggestions = suggestions;
+      lastHandContainerId = handContainerId;
+      Suggestions.applyBadges(document.getElementById(handContainerId), suggestions, highlightCriterion);
       showSampleWarning(warning);
       renderHoldingProbabilities("odds-west", holdingProbabilities || [], "west_pct");
       renderHoldingProbabilities("odds-east", holdingProbabilities || [], "east_pct");

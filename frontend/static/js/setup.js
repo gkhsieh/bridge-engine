@@ -7,57 +7,66 @@
 // A native <select>'s hover/selected-option colors are drawn by the OS on
 // Windows Chrome/Edge and can't be styled from page CSS at all -- hovering
 // always forced the text to black and the selected row got a plain white
-// highlight, no matter what CSS was tried. This custom listbox (plain
-// button + <li>s, see .custom-select in style.css) is fully CSS-controlled
-// instead. It mirrors its value into the real, hidden <select
-// id="contract-strain"> and fires a "change" event on it, so every other
-// bit of code that reads/sets that element's .value (payload building,
-// snapshotSetupFields, etc.) keeps working unchanged.
-const contractStrainSelect = document.getElementById("contract-strain");
-const strainTrigger = document.getElementById("contract-strain-trigger");
-const strainList = document.getElementById("contract-strain-list");
-const strainOptions = Array.from(strainList.querySelectorAll("li"));
+// highlight, no matter what CSS was tried, and (separately) a native
+// select's dropdown also doesn't reliably close on a fast double-click.
+// This custom listbox (plain button + <li>s, see .custom-select in
+// style.css) is fully CSS-controlled and click-driven instead, used for
+// strain, level, and opening lead alike. Each one mirrors its value into
+// its real, hidden <select> and fires a "change" event on it, so every
+// other bit of code that reads/sets that element's .value (payload
+// building, snapshotSetupFields, etc.) keeps working unchanged.
+function initCustomSelect(containerId, triggerId, listId, nativeSelectId) {
+  const container = document.getElementById(containerId);
+  const trigger = document.getElementById(triggerId);
+  const list = document.getElementById(listId);
+  const nativeSelect = document.getElementById(nativeSelectId);
+  const options = Array.from(list.querySelectorAll("li"));
 
-function setStrainValue(value, fireChange) {
-  const option = strainOptions.find((li) => li.dataset.value === value) || strainOptions[0];
-  contractStrainSelect.value = option.dataset.value;
-  strainTrigger.textContent = option.textContent;
-  strainTrigger.style.color = option.style.color;
-  strainOptions.forEach((li) => li.setAttribute("aria-selected", li === option ? "true" : "false"));
-  if (fireChange) contractStrainSelect.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
-function closeStrainList() {
-  strainList.hidden = true;
-  strainTrigger.setAttribute("aria-expanded", "false");
-}
-
-strainTrigger.addEventListener("click", () => {
-  const isOpen = !strainList.hidden;
-  if (isOpen) {
-    closeStrainList();
-  } else {
-    strainList.hidden = false;
-    strainTrigger.setAttribute("aria-expanded", "true");
+  function setValue(value, fireChange) {
+    const option = options.find((li) => li.dataset.value === value) || options[0];
+    nativeSelect.value = option.dataset.value;
+    trigger.textContent = option.textContent;
+    trigger.style.color = option.style.color || "";
+    options.forEach((li) => li.setAttribute("aria-selected", li === option ? "true" : "false"));
+    if (fireChange) nativeSelect.dispatchEvent(new Event("change", { bubbles: true }));
   }
-});
 
-strainOptions.forEach((li) => {
-  li.addEventListener("click", () => {
-    setStrainValue(li.dataset.value, true);
-    closeStrainList();
-    strainTrigger.focus();
+  function close() {
+    list.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+  }
+
+  trigger.addEventListener("click", () => {
+    const isOpen = !list.hidden;
+    if (isOpen) {
+      close();
+    } else {
+      list.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+    }
   });
-});
 
-document.addEventListener("click", (e) => {
-  if (!e.target.closest("#contract-strain-select")) closeStrainList();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeStrainList();
-});
+  options.forEach((li) => {
+    li.addEventListener("click", () => {
+      setValue(li.dataset.value, true);
+      close();
+      trigger.focus();
+    });
+  });
 
-setStrainValue(contractStrainSelect.value, false);
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(`#${containerId}`)) close();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") close();
+  });
+
+  setValue(nativeSelect.value, false);
+}
+
+initCustomSelect("contract-strain-select", "contract-strain-trigger", "contract-strain-list", "contract-strain");
+initCustomSelect("contract-level-select", "contract-level-trigger", "contract-level-list", "contract-level");
+initCustomSelect("on-lead-select", "on-lead-trigger", "on-lead-list", "on-lead");
 
 document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
   const seat = fieldset.dataset.seat; // "E" or "W"
@@ -105,7 +114,13 @@ document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
     // in which case there's simply nothing to exclude yet.
     const northCards = parseHandShorthand(document.getElementById("north-hand").value, false).cards || new Set();
     const southCards = parseHandShorthand(document.getElementById("south-hand").value, false).cards || new Set();
-    Api.generateExamples(seat, constraints, strain, [...knownResult.cards], [...northCards], [...southCards])
+    const otherPrefix = idPrefix === "w" ? "e" : "w";
+    const otherKnownCards =
+      parseHandShorthand(document.getElementById(`${otherPrefix}-known-cards`).value, false).cards || new Set();
+    Api.generateExamples(
+      seat, constraints, strain,
+      [...knownResult.cards], [...northCards], [...southCards], [...otherKnownCards]
+    )
       .then((resp) => {
         examplesResult.innerHTML = "";
         if (resp.warning) {

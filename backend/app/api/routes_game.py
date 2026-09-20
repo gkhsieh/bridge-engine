@@ -20,6 +20,7 @@ from .schemas import (
     SeatInfoUpdateRequest,
     StartSuggestionsRequest,
     SuggestionsResponse,
+    SuitLengthStatsModel,
     TricksNeededRequest,
     UndoRedoRequest,
     card_to_str,
@@ -28,6 +29,7 @@ from .schemas import (
     str_to_seat,
     str_to_strain,
     strain_to_str,
+    suit_to_str,
 )
 
 router = APIRouter(prefix="/api/game", tags=["game"])
@@ -109,6 +111,44 @@ def _merge_weighted(
             for f in fields:
                 entry[f] += item[f] * count
     merged = [{"card": card, **{f: v / total for f, v in vals.items()}} for card, vals in sums.items()]
+    return merged, total
+
+
+def _merge_suit_length_stats(
+    prev_items: list[dict], prev_count: int, new_items: list[dict], new_count: int
+) -> tuple[list[dict], int]:
+    """Like _merge_weighted, but for suit-length stats: each item carries a
+    nested per-length distribution dict (count -> %) alongside the plain
+    expected-value fields, so the distributions need their own
+    sample-count-weighted merge (keyed by count) rather than being treated
+    as opaque scalars."""
+    total = prev_count + new_count
+    if total == 0:
+        return [], 0
+    sums: dict[str, dict] = {}
+    for items, count in ((prev_items, prev_count), (new_items, new_count)):
+        for item in items:
+            entry = sums.setdefault(
+                item["suit"],
+                {"west_expected": 0.0, "east_expected": 0.0, "west_distribution": {}, "east_distribution": {}},
+            )
+            entry["west_expected"] += item["west_expected"] * count
+            entry["east_expected"] += item["east_expected"] * count
+            for length, pct in item["west_distribution"].items():
+                entry["west_distribution"][length] = entry["west_distribution"].get(length, 0.0) + pct * count
+            for length, pct in item["east_distribution"].items():
+                entry["east_distribution"][length] = entry["east_distribution"].get(length, 0.0) + pct * count
+
+    merged = [
+        {
+            "suit": suit,
+            "west_expected": vals["west_expected"] / total,
+            "east_expected": vals["east_expected"] / total,
+            "west_distribution": {k: v / total for k, v in vals["west_distribution"].items()},
+            "east_distribution": {k: v / total for k, v in vals["east_distribution"].items()},
+        }
+        for suit, vals in sums.items()
+    ]
     return merged, total
 
 
@@ -254,6 +294,16 @@ def get_suggestions(game_id: str) -> SuggestionsResponse:
             CardHoldingModel(card=card_to_str(h.card), west_pct=h.west_pct, east_pct=h.east_pct)
             for h in result.holding_probabilities
         ],
+        suit_length_stats=[
+            SuitLengthStatsModel(
+                suit=suit_to_str(s.suit),
+                west_expected=s.west_expected,
+                east_expected=s.east_expected,
+                west_distribution={str(k): v for k, v in s.west_distribution.items()},
+                east_distribution={str(k): v for k, v in s.east_distribution.items()},
+            )
+            for s in result.suit_length_stats
+        ],
         sample_count=result.sample_count,
     )
 
@@ -284,6 +334,16 @@ def _run_suggestions_job(job_id, request, sampler, solver, cancel_event, game_id
                         {"card": card_to_str(h.card), "west_pct": h.west_pct, "east_pct": h.east_pct}
                         for h in payload.holding_probabilities
                     ]
+                    new_suit_stats = [
+                        {
+                            "suit": suit_to_str(s.suit),
+                            "west_expected": s.west_expected,
+                            "east_expected": s.east_expected,
+                            "west_distribution": {str(k): v for k, v in s.west_distribution.items()},
+                            "east_distribution": {str(k): v for k, v in s.east_distribution.items()},
+                        }
+                        for s in payload.suit_length_stats
+                    ]
                     new_count = payload.sample_count
 
                     prev = _accumulated_by_game.get(game_id) if accumulate else None
@@ -292,21 +352,28 @@ def _run_suggestions_job(job_id, request, sampler, solver, cancel_event, game_id
                             prev["suggestions"], prev["sample_count"], new_suggestions, new_count,
                             ("avg_tricks", "make_pct"),
                         )
-                        holdings, merged_count = _merge_weighted(
+                        holdings, _ = _merge_weighted(
                             prev["holding_probabilities"], prev["sample_count"], new_holdings, new_count,
                             ("west_pct", "east_pct"),
                         )
+                        suit_stats, merged_count = _merge_suit_length_stats(
+                            prev["suit_length_stats"], prev["sample_count"], new_suit_stats, new_count,
+                        )
                     else:
-                        suggestions, holdings, merged_count = new_suggestions, new_holdings, new_count
+                        suggestions, holdings, suit_stats, merged_count = (
+                            new_suggestions, new_holdings, new_suit_stats, new_count,
+                        )
 
                     job["status"] = "done"
                     job["suggestions"] = suggestions
                     job["warning"] = payload.warning
                     job["holding_probabilities"] = holdings
+                    job["suit_length_stats"] = suit_stats
                     job["sample_count"] = merged_count
                     _accumulated_by_game[game_id] = {
                         "suggestions": suggestions,
                         "holding_probabilities": holdings,
+                        "suit_length_stats": suit_stats,
                         "sample_count": merged_count,
                     }
     except DomainError as e:

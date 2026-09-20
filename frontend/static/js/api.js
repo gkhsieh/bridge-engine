@@ -12,6 +12,132 @@ const SUIT_COLOR_VAR = {
   C: "var(--suit-clubs)",
 };
 
+// A native <select>'s hover/selected-option colors are drawn by the OS on
+// Windows Chrome/Edge and can't be styled from page CSS at all -- hovering
+// always forced the text to black and the selected row got a plain white
+// highlight, no matter what CSS was tried. This custom listbox (plain
+// button + <li>s, see .custom-select in style.css) is fully CSS-controlled
+// and click-driven instead, used for strain/level/opening lead (built
+// once in index.html, wired up by setup.js) and the "HCP in [suit]" row's
+// suit picker (built fresh per row by buildCustomSelect below, since that
+// row is created dynamically and can exist multiple times on the page at
+// once). Each one mirrors its value into its own hidden <select> and
+// fires a "change" event on it, so every other bit of code that reads/
+// sets that element's .value (payload building, snapshotSetupFields,
+// readConstraintFields, etc.) keeps working unchanged, unaware any of
+// this exists.
+//
+// IMPORTANT: this must never be wrapped in a real <label> element. A
+// <label> forwards a click on any non-form-control descendant to its
+// first labelable child -- here, the trigger <button> -- so clicking an
+// <li> to select an option ALSO fires a synthetic click on the trigger
+// right after, which re-toggles it back open (confirmed with real
+// browser automation: the li's handler sets list.hidden = true, then the
+// label's implicit forwarding immediately flips it back to false).
+// index.html uses a plain <div class="field"> + <span class="field-
+// label"> for strain/level/lead instead, which has no such behavior;
+// addHcpInSuitRow's "HCP in" caption is a plain <span> for the same
+// reason.
+function initCustomSelect(container, trigger, list, nativeSelect) {
+  const options = Array.from(list.querySelectorAll("li"));
+
+  function setValue(value, fireChange) {
+    const option = options.find((li) => li.dataset.value === value) || options[0];
+    nativeSelect.value = option.dataset.value;
+    trigger.textContent = option.textContent;
+    trigger.style.color = option.style.color || "";
+    options.forEach((li) => li.setAttribute("aria-selected", li === option ? "true" : "false"));
+    if (fireChange) nativeSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function close() {
+    list.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+  }
+
+  trigger.addEventListener("click", () => {
+    const isOpen = !list.hidden;
+    if (isOpen) {
+      close();
+    } else {
+      list.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+    }
+  });
+
+  options.forEach((li) => {
+    li.addEventListener("click", () => {
+      setValue(li.dataset.value, true);
+      close();
+      trigger.focus();
+    });
+  });
+
+  // container.contains(...) instead of a CSS id-selector closest() check --
+  // this needs to work for dynamically built instances that have no id.
+  document.addEventListener("click", (e) => {
+    if (!container.contains(e.target)) close();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") close();
+  });
+
+  setValue(nativeSelect.value, false);
+  return { setValue };
+}
+
+// Builds a complete custom dropdown from scratch -- for a spot like
+// addHcpInSuitRow's suit picker where the widget needs to be created
+// fresh each time (possibly several at once on the page), unlike strain/
+// level/lead's single static instances already in index.html.
+// `options`: [{value, text, color?}, ...]. `initialValue`: the option
+// value to start selected. Returns {root, nativeSelect} -- `root` (the
+// visible trigger+list) and `nativeSelect` (a hidden <select>, the single
+// source of truth for .value) are both meant to be inserted into the
+// page by the caller; existing code that reads a row's fields via
+// `row.querySelector("select")` finds nativeSelect exactly as if it were
+// a plain, ordinary <select>.
+function buildCustomSelect(options, initialValue) {
+  const root = document.createElement("div");
+  root.className = "custom-select";
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "custom-select-trigger";
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+
+  const list = document.createElement("ul");
+  list.className = "custom-select-list";
+  list.setAttribute("role", "listbox");
+  list.hidden = true;
+
+  const nativeSelect = document.createElement("select");
+  nativeSelect.hidden = true;
+  nativeSelect.tabIndex = -1;
+  nativeSelect.setAttribute("aria-hidden", "true");
+
+  options.forEach((opt) => {
+    const li = document.createElement("li");
+    li.setAttribute("role", "option");
+    li.dataset.value = opt.value;
+    li.textContent = opt.text;
+    if (opt.color) li.style.color = opt.color;
+    list.appendChild(li);
+
+    const nativeOption = document.createElement("option");
+    nativeOption.value = opt.value;
+    nativeOption.textContent = opt.text;
+    nativeSelect.appendChild(nativeOption);
+  });
+
+  root.append(trigger, list);
+  if (initialValue !== undefined) nativeSelect.value = initialValue;
+  initCustomSelect(root, trigger, list, nativeSelect);
+
+  return { root, nativeSelect };
+}
+
 // Parses a wire-format card like "SA" into { suit: "S", rank: "A" }.
 function parseCard(cardStr) {
   return { suit: cardStr[0], rank: cardStr[1] };
@@ -172,26 +298,11 @@ function addHcpInSuitRow(container, initial, onChange) {
   const row = document.createElement("div");
   row.className = "hcp-in-suit-row";
 
-  const suitSelect = document.createElement("select");
-  SUIT_ORDER.forEach((s) => {
-    const opt = document.createElement("option");
-    opt.value = s;
-    opt.textContent = SUIT_SYMBOL[s];
-    opt.style.color = SUIT_COLOR_VAR[s];
-    suitSelect.appendChild(opt);
-  });
-  if (initial && initial.suit) suitSelect.value = initial.suit;
-  // A native <select>'s closed box doesn't reliably show a per-option
-  // inline color in every browser (Windows Chrome/Edge draw the open
-  // dropdown natively and ignore it there too, but the CLOSED box does
-  // respect it if applied to the select itself) -- setting it directly on
-  // the select and refreshing on change covers the closed/at-rest state,
-  // which is what's visible during normal use.
-  function updateSuitColor() {
-    suitSelect.style.color = SUIT_COLOR_VAR[suitSelect.value];
-  }
-  updateSuitColor();
-  suitSelect.addEventListener("change", updateSuitColor);
+  const suitOptions = SUIT_ORDER.map((s) => ({ value: s, text: SUIT_SYMBOL[s], color: SUIT_COLOR_VAR[s] }));
+  const { root: suitSelectRoot, nativeSelect: suitSelect } = buildCustomSelect(
+    suitOptions,
+    initial && initial.suit ? initial.suit : SUIT_ORDER[0]
+  );
 
   const minInput = document.createElement("input");
   minInput.type = "number";
@@ -226,6 +337,7 @@ function addHcpInSuitRow(container, initial, onChange) {
   label.textContent = "HCP in";
 
   row.appendChild(label);
+  row.appendChild(suitSelectRoot);
   row.appendChild(suitSelect);
   row.appendChild(minInput);
   row.appendChild(document.createTextNode("to"));
@@ -526,7 +638,10 @@ const Api = (() => {
           onProgress(body.completed, body.total);
           setTimeout(poll, 120);
         } else if (body.status === "done") {
-          onDone(body.suggestions, body.warning, body.holding_probabilities || [], body.sample_count || 0);
+          onDone(
+            body.suggestions, body.warning, body.holding_probabilities || [],
+            body.sample_count || 0, body.suit_length_stats || []
+          );
         } else if (body.status === "cancelled") {
           // Superseded by a later play/undo/redo/tricks-needed change on
           // the server before it finished -- shouldContinue() should

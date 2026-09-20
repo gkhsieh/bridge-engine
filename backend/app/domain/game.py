@@ -14,7 +14,7 @@ from endplay.types import Card, Deal, Denom, Player
 from .constraints import SeatConstraints
 from .contract import Contract
 from .errors import DomainError
-from .holdings import CardHolding, compute_holding_probabilities
+from .holdings import CardHolding, SuitLengthStats, compute_holding_probabilities, compute_suit_length_stats
 from .sampler import DEFAULT_MAX_ATTEMPTS, DealSampler
 from .solver import CardSuggestion, DDSolver
 from .trick_state import TrickState
@@ -28,6 +28,7 @@ class SuggestionsResult:
     suggestions: list[CardSuggestion]
     warning: str | None = None
     holding_probabilities: list[CardHolding] = field(default_factory=list)
+    suit_length_stats: list[SuitLengthStats] = field(default_factory=list)
     sample_count: int = 0
 
 
@@ -48,6 +49,8 @@ class SuggestionsRequest:
     ns_tricks_won: int
     tricks_needed: int
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
+    west_played: tuple[Card, ...] = ()
+    east_played: tuple[Card, ...] = ()
 
 
 def run_suggestions(
@@ -88,6 +91,9 @@ def run_suggestions(
     holding_probabilities = compute_holding_probabilities(
         sample_result.deals, exclude_cards=set(request.play_history)
     )
+    suit_length_stats = compute_suit_length_stats(
+        sample_result.deals, west_played=request.west_played, east_played=request.east_played
+    )
 
     suggestions: list[CardSuggestion] = []
     for item in solver.iter_solve(
@@ -111,6 +117,7 @@ def run_suggestions(
             suggestions=suggestions,
             warning=sample_result.warning,
             holding_probabilities=holding_probabilities,
+            suit_length_stats=suit_length_stats,
             sample_count=len(sample_result.deals),
         ),
     )
@@ -388,6 +395,8 @@ class Game:
             + self.west_constraints.compile(Player.west, trump)
         )
         cards_played = tuple(card for _, card in self.trick_state.play_history)
+        west_played = tuple(card for seat, card in self.trick_state.play_history if seat is Player.west)
+        east_played = tuple(card for seat, card in self.trick_state.play_history if seat is Player.east)
         return SuggestionsRequest(
             predeal=predeal,
             fragments=fragments,
@@ -398,6 +407,8 @@ class Game:
             ns_tricks_won=self.trick_state.ns_tricks_won,
             tricks_needed=self.tricks_needed,
             max_attempts=max_attempts if max_attempts is not None else DEFAULT_MAX_ATTEMPTS,
+            west_played=west_played,
+            east_played=east_played,
         )
 
     def get_suggestions(self) -> SuggestionsResult:

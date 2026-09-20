@@ -213,7 +213,8 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .balanced-row label { margin: 0; white-space: nowrap; }
 .hcp-in-suit-row .range-row-label { flex: 0 0 auto; }
-.hcp-in-suit-row select { flex: 0 0 90px; }
+.hcp-in-suit-row .custom-select { flex: 0 0 60px; }
+.hcp-in-suit-row .custom-select-trigger { padding: 4px 8px; }
 .hcp-in-suit-row input { flex: 0 0 60px; }
 .hcp-in-suit-row button { flex: 0 0 auto; }
 .shape-fields-row label { flex: 0 0 110px; font-size: 0.85rem; }
@@ -492,31 +493,27 @@ input[type="text"], input[type="number"], select, textarea {
   border: 1px solid var(--border);
 }
 
-/* Centers .compass on the page even when it's wider than the viewport --
-   plain block/grid layout would instead pin the grid's own left edge to
-   its container's and let the excess spill out only to the right, visibly
-   shifting the "centered" middle column (and North/South within it) off to
-   one side. No overflow-x here on purpose: cards must never be compacted
-   or forced into a per-element scrollbar, so on a genuinely too-narrow
-   viewport the *page* scrolls horizontally instead (a plain, unstyled
-   browser behavior, not a cramped widget).
-
-   "safe center" (not plain "center"): on a small/second monitor, a wide
-   compass centered via plain "center" pushes its LEFT overflow into
-   negative page coordinates -- verified directly (West's box rendered at
-   x=-195 on a 1024px-wide viewport) -- and a page can never scroll to
-   negative X, so that side is permanently unreachable no matter how far
-   you scroll right. "safe" tells the browser to fall back to start
-   (left) alignment specifically when centering would overflow the
-   container inaccessibly, keeping every column reachable via ordinary
-   rightward page scroll, at the cost of no longer being centered in that
-   specific narrow-viewport case. */
-.compass-wrapper {
-  display: flex;
-  justify-content: safe center;
-}
-
+/* .compass-wrapper is now a plain block container (no flex) -- see
+   .compass's margin:auto below for how centering actually happens. A
+   flex `justify-content: center` was tried first but centers by pushing
+   overflow EQUALLY in both directions: on a small/second monitor, a
+   compass wider than the viewport got its LEFT overflow pushed into
+   negative page coordinates (measured directly: -195px on a 1024px-wide
+   viewport), and a page can never scroll to negative X, so that side was
+   permanently unreachable. `justify-content: safe center` (CSS Box
+   Alignment's overflow-safety keyword) fixes that in browsers that
+   support it for flexbox, but that support isn't reliably universal, and
+   it regressed to NOT centering at all on a normal-width screen (the
+   original "North/South aren't centered" bug, back again) -- so this
+   went with a plain block element + margin:auto instead: decades-old,
+   universally supported behavior that centers when there's room and, as
+   a NATURAL consequence of the same over-constrained-margin rule (not a
+   special case), simply left-aligns without any negative overflow when
+   the content is wider than its container. Verified both cases directly
+   with a real browser: centered on a wide viewport, and West's box
+   landing at a positive x (not negative) on a narrow one. */
 .compass {
+  margin: 0 auto;
   display: grid;
   /* West/East are sized explicitly (via --seat-column-width, computed in
      JS from the widest suit row actually on screen -- see
@@ -768,6 +765,54 @@ input[type="text"], input[type="number"], select, textarea {
   align-items: center;
 }
 .card.trick-leader { border: 2px solid var(--accent); }
+
+/* --- Expected cards remaining per suit (hover a number for the full
+   count -> % breakdown) --- */
+
+.suit-length-panel {
+  margin-top: 16px;
+  text-align: center;
+}
+.suit-length-title {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.suit-length-table {
+  margin: 0 auto;
+  border-collapse: collapse;
+}
+.suit-length-table th {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 2px 14px;
+}
+.suit-length-suit-cell { font-weight: 700; font-size: 1.05rem; padding: 4px 10px; }
+.suit-length-cell {
+  position: relative;
+  padding: 4px 14px;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.suit-length-popover {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  z-index: 10;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  text-align: left;
+}
+.suit-length-cell:hover { background: var(--bg); border-radius: 6px; }
+.suit-length-cell:hover .suit-length-popover { display: block; }
 
 /* --- Mid-hand info editing and the record-a-card panel: live in the same
    compass column as the seat they belong to (which auto-sizes to fit them),

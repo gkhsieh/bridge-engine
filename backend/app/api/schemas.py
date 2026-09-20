@@ -232,8 +232,20 @@ class CardHoldingModel(BaseModel):
     east_pct: float
 
 
+class SuitLengthStatsModel(BaseModel):
+    suit: str
+    west_expected: float
+    east_expected: float
+    # Card count (0-13) -> % of samples with exactly that many, keyed as a
+    # string since JSON object keys always are; the frontend parses them
+    # back to int for sorting/lookup.
+    west_distribution: dict[str, float] = Field(default_factory=dict)
+    east_distribution: dict[str, float] = Field(default_factory=dict)
+
+
 class SuggestionsResponse(BaseModel):
     suggestions: list[CardSuggestionModel]
     warning: Optional[str] = None
     holding_probabilities: list[CardHoldingModel] = Field(default_factory=list)
+    suit_length_stats: list[SuitLengthStatsModel] = Field(default_factory=list)
     sample_count: int = 0

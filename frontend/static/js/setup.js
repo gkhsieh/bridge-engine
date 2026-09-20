@@ -4,77 +4,27 @@
 // buildConstraintFields/readConstraintFields -- are defined in api.js so
 // table.js's mid-hand "Edit info" panel can reuse them identically.)
 
-// A native <select>'s hover/selected-option colors are drawn by the OS on
-// Windows Chrome/Edge and can't be styled from page CSS at all -- hovering
-// always forced the text to black and the selected row got a plain white
-// highlight, no matter what CSS was tried. This custom listbox (plain
-// button + <li>s, see .custom-select in style.css) is fully CSS-controlled
-// and click-driven instead, used for strain, level, and opening lead
-// alike. Each one mirrors its value into its real, hidden <select> and
-// fires a "change" event on it, so every other bit of code that reads/sets
-// that element's .value (payload building, snapshotSetupFields, etc.)
-// keeps working unchanged.
-//
-// IMPORTANT: the markup for each of these (see index.html) must NOT be
-// wrapped in a real <label> element. A <label> forwards a click on any
-// non-form-control descendant to its first labelable child -- here, the
-// trigger <button> -- so clicking an <li> to select an option ALSO fires
-// a synthetic click on the trigger right after, which re-toggles it back
-// open (confirmed with real browser automation: the li's handler sets
-// list.hidden = true, then the label's implicit forwarding immediately
-// flips it back to false). index.html uses a plain <div class="field">
-// + <span class="field-label"> instead, which has no such behavior.
-function initCustomSelect(containerId, triggerId, listId, nativeSelectId) {
-  const trigger = document.getElementById(triggerId);
-  const list = document.getElementById(listId);
-  const nativeSelect = document.getElementById(nativeSelectId);
-  const options = Array.from(list.querySelectorAll("li"));
-
-  function setValue(value, fireChange) {
-    const option = options.find((li) => li.dataset.value === value) || options[0];
-    nativeSelect.value = option.dataset.value;
-    trigger.textContent = option.textContent;
-    trigger.style.color = option.style.color || "";
-    options.forEach((li) => li.setAttribute("aria-selected", li === option ? "true" : "false"));
-    if (fireChange) nativeSelect.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
-  function close() {
-    list.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-  }
-
-  trigger.addEventListener("click", () => {
-    const isOpen = !list.hidden;
-    if (isOpen) {
-      close();
-    } else {
-      list.hidden = false;
-      trigger.setAttribute("aria-expanded", "true");
-    }
-  });
-
-  options.forEach((li) => {
-    li.addEventListener("click", () => {
-      setValue(li.dataset.value, true);
-      close();
-      trigger.focus();
-    });
-  });
-
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest(`#${containerId}`)) close();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") close();
-  });
-
-  setValue(nativeSelect.value, false);
-}
-
-initCustomSelect("contract-strain-select", "contract-strain-trigger", "contract-strain-list", "contract-strain");
-initCustomSelect("contract-level-select", "contract-level-trigger", "contract-level-list", "contract-level");
-initCustomSelect("on-lead-select", "on-lead-trigger", "on-lead-list", "on-lead");
+// initCustomSelect/buildCustomSelect now live in api.js (shared with
+// addHcpInSuitRow's dynamically-built suit dropdown) -- see the comment
+// there for why this exists and the <label>-wrapping pitfall to avoid.
+initCustomSelect(
+  document.getElementById("contract-strain-select"),
+  document.getElementById("contract-strain-trigger"),
+  document.getElementById("contract-strain-list"),
+  document.getElementById("contract-strain")
+);
+initCustomSelect(
+  document.getElementById("contract-level-select"),
+  document.getElementById("contract-level-trigger"),
+  document.getElementById("contract-level-list"),
+  document.getElementById("contract-level")
+);
+initCustomSelect(
+  document.getElementById("on-lead-select"),
+  document.getElementById("on-lead-trigger"),
+  document.getElementById("on-lead-list"),
+  document.getElementById("on-lead")
+);
 
 document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
   const seat = fieldset.dataset.seat; // "E" or "W"

@@ -391,6 +391,68 @@ function hideOddsPanels() {
   document.getElementById("odds-east").hidden = true;
 }
 
+// Builds one expected-cards cell: the mean shown at rest, the full
+// count -> % breakdown in a hover popover (same CSS-only :hover-reveal
+// pattern as .trick-chip's history popover -- no JS show/hide needed).
+function buildSuitLengthCell(expected, distribution) {
+  const td = document.createElement("td");
+  td.className = "suit-length-cell";
+  td.textContent = expected.toFixed(2);
+
+  const popover = document.createElement("div");
+  popover.className = "suit-length-popover";
+  Object.keys(distribution)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .forEach((length) => {
+      const line = document.createElement("div");
+      line.textContent = `${length} card${length === 1 ? "" : "s"}: ${distribution[length].toFixed(1)}%`;
+      popover.appendChild(line);
+    });
+  td.appendChild(popover);
+  return td;
+}
+
+function renderSuitLengthTable(stats) {
+  const panel = document.getElementById("suit-length-panel");
+  const table = document.getElementById("suit-length-table");
+  table.innerHTML = "";
+  if (!stats.length) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  headRow.innerHTML = "<th></th><th>West</th><th>East</th>";
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  const byStatsSuit = new Map(stats.map((s) => [s.suit, s]));
+  SUIT_ORDER.forEach((suit) => {
+    const s = byStatsSuit.get(suit);
+    if (!s) return;
+    const row = document.createElement("tr");
+
+    const suitCell = document.createElement("td");
+    suitCell.className = "suit-length-suit-cell";
+    suitCell.textContent = SUIT_SYMBOL[suit];
+    suitCell.style.color = SUIT_COLOR_VAR[suit];
+    row.appendChild(suitCell);
+
+    row.appendChild(buildSuitLengthCell(s.west_expected, s.west_distribution));
+    row.appendChild(buildSuitLengthCell(s.east_expected, s.east_distribution));
+    tbody.appendChild(row);
+  });
+  table.appendChild(tbody);
+}
+
+function hideSuitLengthPanel() {
+  document.getElementById("suit-length-panel").hidden = true;
+}
+
 // Sizes the compass's West/East columns to the widest suit row actually on
 // screen right now (summary, odds, or record-card grid) -- uncapped, so no
 // card is ever squished or forced to scroll to fit. West and East always
@@ -438,6 +500,7 @@ function renderAll(state) {
     trickNumbersForSeat(state.play_history, "W")
   );
   hideOddsPanels(); // re-populated by fetchSuggestions when it's N/S's turn
+  hideSuitLengthPanel();
   lastSuggestions = [];
   lastHandContainerId = null;
   renderCenterTrick(state);
@@ -461,7 +524,7 @@ function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
   Api.pollSuggestions(
     gameId,
     (completed, total) => showProgress(completed, total),
-    (suggestions, warning, holdingProbabilities, sampleCount) => {
+    (suggestions, warning, holdingProbabilities, sampleCount, suitLengthStats) => {
       hideProgress();
       lastSuggestions = suggestions;
       lastHandContainerId = handContainerId;
@@ -469,6 +532,7 @@ function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
       showSampleWarning(warning);
       renderHoldingProbabilities("odds-west", holdingProbabilities || [], "west_pct");
       renderHoldingProbabilities("odds-east", holdingProbabilities || [], "east_pct");
+      renderSuitLengthTable(suitLengthStats || []);
       showSimulationInfo(sampleCount, () => fetchSuggestions(handContainerId, BOOSTED_MAX_ATTEMPTS, true));
       updateCompassColumnWidth(); // the odds panels just appeared/changed, possibly widening the widest row
     },

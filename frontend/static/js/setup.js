@@ -89,6 +89,21 @@ function addHcpInSuitRow(container) {
 function buildConstraintFieldset(fieldset, seat) {
   const seatLower = seat.toLowerCase();
 
+  const knownRow = document.createElement("div");
+  knownRow.className = "known-cards-row";
+  const knownLabel = document.createElement("label");
+  knownLabel.textContent = "Known cards";
+  const knownInput = document.createElement("input");
+  knownInput.type = "text";
+  knownInput.id = `${seatLower}-known-cards`;
+  knownInput.placeholder = "e.g. C2 (the opening lead, if known)";
+  knownRow.append(knownLabel, knownInput);
+  fieldset.appendChild(knownRow);
+  const knownError = document.createElement("div");
+  knownError.className = "field-error";
+  knownError.id = `${seatLower}-known-cards-error`;
+  fieldset.appendChild(knownError);
+
   const suitGrid = document.createElement("div");
   suitGrid.className = "suit-length-grid";
   ["S", "H", "D", "C"].forEach((suit) => {
@@ -186,6 +201,21 @@ function buildConstraintFieldset(fieldset, seat) {
   fieldset.appendChild(freeTextRow);
 }
 
+// Parses a space/comma-separated list of card codes like "S2 HT, C4" into
+// wire-format strings, or returns {error} if any token isn't a valid card.
+function parseKnownCards(text) {
+  const tokens = text.toUpperCase().split(/[\s,]+/).filter(Boolean);
+  const invalid = tokens.filter((c) => !/^[SHDC][2-9TJQKA]$/.test(c));
+  if (invalid.length) {
+    return { error: `invalid card(s): ${invalid.join(", ")}` };
+  }
+  const duplicates = tokens.filter((c, i) => tokens.indexOf(c) !== i);
+  if (duplicates.length) {
+    return { error: `duplicate card(s): ${[...new Set(duplicates)].join(", ")}` };
+  }
+  return { cards: tokens };
+}
+
 function readSeatConstraints(seat) {
   const seatLower = seat.toLowerCase();
   const suit_lengths = {};
@@ -248,6 +278,34 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
       hasError = true;
     }
   }
+
+  const eastKnownError = document.getElementById("e-known-cards-error");
+  const westKnownError = document.getElementById("w-known-cards-error");
+  eastKnownError.textContent = "";
+  westKnownError.textContent = "";
+  const eastKnownResult = parseKnownCards(document.getElementById("e-known-cards").value);
+  const westKnownResult = parseKnownCards(document.getElementById("w-known-cards").value);
+  if (eastKnownResult.error) {
+    eastKnownError.textContent = eastKnownResult.error;
+    hasError = true;
+  }
+  if (westKnownResult.error) {
+    westKnownError.textContent = westKnownResult.error;
+    hasError = true;
+  }
+  if (!hasError) {
+    const allKnown = [...eastKnownResult.cards, ...westKnownResult.cards];
+    const clashesWithHand = allKnown.filter((c) => northResult.cards.has(c) || southResult.cards.has(c));
+    if (clashesWithHand.length) {
+      setupError.textContent = `${clashesWithHand.join(", ")} already in North/South's hand`;
+      hasError = true;
+    }
+    const clashBetweenDefenders = eastKnownResult.cards.filter((c) => westKnownResult.cards.includes(c));
+    if (clashBetweenDefenders.length) {
+      setupError.textContent = `East and West can't both hold ${clashBetweenDefenders.join(", ")}`;
+      hasError = true;
+    }
+  }
   if (hasError) return;
 
   const payload = {
@@ -259,6 +317,8 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
     num_samples: intOrDefault(document.getElementById("num-samples").value, 500),
     east_constraints: readSeatConstraints("E"),
     west_constraints: readSeatConstraints("W"),
+    known_east_cards: eastKnownResult.cards,
+    known_west_cards: westKnownResult.cards,
   };
 
   const startButton = document.getElementById("start-button");

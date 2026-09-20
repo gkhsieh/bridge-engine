@@ -112,6 +112,11 @@ class UndoRedoRequest(BaseModel):
     scope: str = "card"  # "card" or "trick"
 
 
+class SeatInfoUpdateRequest(BaseModel):
+    constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
+    known_cards: list[str] = Field(default_factory=list)  # additional cards to pin
+
+
 class ConstraintValidateRequest(BaseModel):
     seat: str
     text: str

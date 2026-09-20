@@ -134,8 +134,9 @@ class TrickState:
         return [c for c in _ALL_CARDS if c not in accounted]
 
     def add_known_card(self, seat: Player, card: Card) -> None:
-        """Pins a card to East/West before it's actually been played, e.g.
-        a known opening lead or a card revealed by a bidding convention."""
+        """Pins a card to East/West, either before play starts (e.g. a known
+        opening lead or a card revealed by a bidding convention) or mid-hand
+        as the user infers more. Idempotent if already pinned to this seat."""
         if seat not in (Player.east, Player.west):
             raise IllegalPlayError("only East/West cards can be pinned to the ledger")
         if card in self.deal.north or card in self.deal.south:
@@ -143,6 +144,9 @@ class TrickState:
         other_ledger = self.known_west if seat is Player.east else self.known_east
         if card in other_ledger:
             raise IllegalPlayError(f"{card} is already known to belong to a different seat")
+        played_by = next((s for s, c in self.play_history if c == card), None)
+        if played_by is not None and played_by is not seat:
+            raise IllegalPlayError(f"{card} was already played by {played_by.name}")
         ledger = self.known_east if seat is Player.east else self.known_west
         ledger.add(card)
 

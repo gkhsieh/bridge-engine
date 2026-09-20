@@ -36,7 +36,7 @@ function renderSuitRows(container, cards, decorate) {
     label.style.color = suit === "H" || suit === "D" ? "var(--red-suit)" : "var(--black-suit)";
     row.appendChild(label);
     groups[suit].forEach((cardStr) => {
-      const el = renderCardElement(cardStr);
+      const el = renderCardElement(cardStr, true); // compact: the row label already shows the suit
       decorate(el, cardStr);
       row.appendChild(el);
     });
@@ -232,24 +232,21 @@ function renderAndMaybeSuggest(state) {
 
   const handContainerId = state.curplayer === "N" ? "hand-north" : "hand-south";
   const requestId = ++suggestionRequestId;
+  const stillCurrent = () => requestId === suggestionRequestId;
 
-  Api.streamSuggestions(
+  Api.pollSuggestions(
     gameId,
-    (completed, total) => {
-      if (requestId !== suggestionRequestId) return;
-      showProgress(completed, total);
-    },
+    (completed, total) => showProgress(completed, total),
     (suggestions, warning) => {
-      if (requestId !== suggestionRequestId) return;
       hideProgress();
       Suggestions.applyBadges(document.getElementById(handContainerId), suggestions);
       showSampleWarning(warning);
     },
     (err) => {
-      if (requestId !== suggestionRequestId) return;
       hideProgress();
       console.error("failed to fetch suggestions", err);
-    }
+    },
+    stillCurrent
   );
 }
 
@@ -277,6 +274,95 @@ document.getElementById("undo-card-button").addEventListener("click", () => runH
 document.getElementById("undo-trick-button").addEventListener("click", () => runHistoryAction(Api.undoTrick));
 document.getElementById("redo-card-button").addEventListener("click", () => runHistoryAction(Api.redoCard));
 document.getElementById("redo-trick-button").addEventListener("click", () => runHistoryAction(Api.redoTrick));
+
+// --- Mid-hand info editing: tighten a defender's constraints or pin a
+// newly-inferred known card without restarting the hand. ---
+
+function buildEditInfoPanel(seat, panel) {
+  panel.innerHTML = "";
+
+  const hcpRow = document.createElement("div");
+  hcpRow.className = "hcp-range-row";
+  const hcpLabel = document.createElement("label");
+  hcpLabel.textContent = "HCP";
+  const hcpMin = document.createElement("input");
+  hcpMin.type = "number";
+  hcpMin.min = 0;
+  hcpMin.max = 37;
+  hcpMin.value = 0;
+  const hcpMax = document.createElement("input");
+  hcpMax.type = "number";
+  hcpMax.min = 0;
+  hcpMax.max = 37;
+  hcpMax.value = 37;
+  hcpRow.append(hcpLabel, hcpMin, document.createTextNode("to"), hcpMax);
+  panel.appendChild(hcpRow);
+
+  const freeTextRow = document.createElement("div");
+  freeTextRow.className = "free-text-row";
+  const freeText = document.createElement("textarea");
+  freeText.placeholder = "e.g. hearts>=4 (replaces this seat's existing free-text constraint)";
+  freeTextRow.appendChild(freeText);
+  panel.appendChild(freeTextRow);
+
+  const knownRow = document.createElement("div");
+  knownRow.className = "known-cards-row";
+  const knownLabel = document.createElement("label");
+  knownLabel.textContent = "Pin known card(s)";
+  const knownInput = document.createElement("input");
+  knownInput.type = "text";
+  knownInput.placeholder = "e.g. S2 HT";
+  knownRow.append(knownLabel, knownInput);
+  panel.appendChild(knownRow);
+
+  const errorEl = document.createElement("div");
+  errorEl.className = "field-error";
+  panel.appendChild(errorEl);
+
+  const saveButton = document.createElement("button");
+  saveButton.type = "button";
+  saveButton.className = "validate-button";
+  saveButton.textContent = "Save";
+  saveButton.addEventListener("click", () => {
+    errorEl.textContent = "";
+    const knownCards = knownInput.value.toUpperCase().split(/[\s,]+/).filter(Boolean);
+    const invalid = knownCards.filter((c) => !/^[SHDC][2-9TJQKA]$/.test(c));
+    if (invalid.length) {
+      errorEl.textContent = `invalid card(s): ${invalid.join(", ")}`;
+      return;
+    }
+    const constraints = {
+      hcp: { min: intOrDefault(hcpMin.value, 0), max: intOrDefault(hcpMax.value, 37) },
+      free_text: freeText.value.trim(),
+    };
+    Api.updateSeatInfo(gameId, seat, constraints, knownCards)
+      .then((state) => {
+        panel.hidden = true;
+        renderAll(state);
+      })
+      .catch((err) => {
+        const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
+        errorEl.textContent = detail;
+      });
+  });
+  panel.appendChild(saveButton);
+}
+
+[
+  ["W", "edit-info-toggle-west", "edit-info-panel-west"],
+  ["E", "edit-info-toggle-east", "edit-info-panel-east"],
+].forEach(([seat, toggleId, panelId]) => {
+  const toggleButton = document.getElementById(toggleId);
+  const panel = document.getElementById(panelId);
+  toggleButton.addEventListener("click", () => {
+    if (panel.hidden) {
+      buildEditInfoPanel(seat, panel);
+      panel.hidden = false;
+    } else {
+      panel.hidden = true;
+    }
+  });
+});
 
 const TableView = {
   start(id, state) {

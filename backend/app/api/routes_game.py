@@ -1,8 +1,7 @@
-import json
+import threading
 import uuid
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
 from endplay.types import Player
 
 from backend.app.config import DEFAULT_NUM_SAMPLES
@@ -22,6 +21,7 @@ from .schemas import (
     GameStateResponse,
     PlayCardRequest,
     SeatConstraintsModel,
+    SeatInfoUpdateRequest,
     SuggestionsResponse,
     UndoRedoRequest,
     card_to_str,
@@ -39,6 +39,13 @@ router = APIRouter(prefix="/api/game", tags=["game"])
 # game_id is still a real identifier (not a fixed constant) so multi-session
 # support is an additive change later, not a rewrite.
 _games: dict[str, Game] = {}
+
+# Suggestion computation runs in a background thread so the frontend can
+# poll for real progress instead of blocking on one long request. Jobs are
+# small and this is a single-user local tool, so completed jobs are simply
+# left in memory rather than cleaned up.
+_suggestion_jobs: dict[str, dict] = {}
+_suggestion_jobs_lock = threading.Lock()
 
 
 def _get_game(game_id: str) -> Game:
@@ -197,34 +204,52 @@ def get_suggestions(game_id: str) -> SuggestionsResponse:
     )
 
 
-@router.get("/{game_id}/suggestions/stream")
-def stream_suggestions(game_id: str) -> StreamingResponse:
-    """Newline-delimited JSON: {"type":"progress",...} lines while the
-    simulation runs, then one {"type":"done",...} or {"type":"error",...}
-    line. Lets the UI show real simulation progress instead of a blind wait."""
-    game = _get_game(game_id)
-
-    def generate():
-        try:
-            for kind, payload in game.iter_suggestions():
+def _run_suggestions_job(job_id: str, game: Game) -> None:
+    try:
+        for kind, payload in game.iter_suggestions():
+            with _suggestion_jobs_lock:
+                job = _suggestion_jobs[job_id]
                 if kind == "progress":
-                    completed, total = payload  # payload is (completed, total)
-                    yield json.dumps({"type": "progress", "completed": completed, "total": total}) + "\n"
+                    completed, total = payload
+                    job["completed"] = completed
+                    job["total"] = total
                 else:
-                    yield json.dumps(
-                        {
-                            "type": "done",
-                            "suggestions": [
-                                {"card": card_to_str(s.card), "avg_tricks": s.avg_tricks, "make_pct": s.make_pct}
-                                for s in payload.suggestions
-                            ],
-                            "warning": payload.warning,
-                        }
-                    ) + "\n"
-        except DomainError as e:
-            yield json.dumps({"type": "error", "message": str(e)}) + "\n"
+                    job["status"] = "done"
+                    job["suggestions"] = [
+                        {"card": card_to_str(s.card), "avg_tricks": s.avg_tricks, "make_pct": s.make_pct}
+                        for s in payload.suggestions
+                    ]
+                    job["warning"] = payload.warning
+    except DomainError as e:
+        with _suggestion_jobs_lock:
+            _suggestion_jobs[job_id]["status"] = "error"
+            _suggestion_jobs[job_id]["message"] = str(e)
 
-    return StreamingResponse(generate(), media_type="application/x-ndjson")
+
+@router.post("/{game_id}/suggestions/start")
+def start_suggestions(game_id: str) -> dict:
+    """Kicks off the simulation in a background thread and returns a job id
+    to poll for progress via GET .../suggestions/poll/{job_id}, instead of
+    blocking one request for the whole computation."""
+    game = _get_game(game_id)
+    if game.curplayer not in (Player.north, Player.south):
+        raise HTTPException(status_code=409, detail="suggestions are only available on North/South's turn")
+
+    job_id = uuid.uuid4().hex
+    with _suggestion_jobs_lock:
+        _suggestion_jobs[job_id] = {"status": "running", "completed": 0, "total": game.num_samples}
+    threading.Thread(target=_run_suggestions_job, args=(job_id, game), daemon=True).start()
+    return {"job_id": job_id}
+
+
+@router.get("/{game_id}/suggestions/poll/{job_id}")
+def poll_suggestions(game_id: str, job_id: str) -> dict:
+    _get_game(game_id)  # 404s if the game itself doesn't exist
+    with _suggestion_jobs_lock:
+        job = _suggestion_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail=f"no such job: {job_id}")
+        return dict(job)
 
 
 @router.post("/{game_id}/undo", response_model=GameStateResponse)
@@ -254,4 +279,32 @@ def redo(game_id: str, request: UndoRedoRequest) -> GameStateResponse:
             game.redo_trick()
     except DomainError as e:
         raise HTTPException(status_code=409, detail=str(e))
+    return _build_state_response(game_id, game)
+
+
+@router.post("/{game_id}/seats/{seat}/info", response_model=GameStateResponse)
+def update_seat_info(game_id: str, seat: str, request: SeatInfoUpdateRequest) -> GameStateResponse:
+    """Lets the user tighten a defender's constraints or pin newly-inferred
+    known cards mid-hand, as they learn more from the cards played."""
+    game = _get_game(game_id)
+    try:
+        seat_player = str_to_seat(seat)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if seat_player not in (Player.east, Player.west):
+        raise HTTPException(status_code=422, detail="seat must be E or W")
+
+    constraints = _build_seat_constraints(request.constraints, seat_player, f"{seat.lower()}_constraints")
+    game.update_constraints(seat_player, constraints)
+
+    try:
+        known_cards = [str_to_card(c) for c in request.known_cards]
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    try:
+        for card in known_cards:
+            game.add_known_card(seat_player, card)
+    except DomainError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
     return _build_state_response(game_id, game)

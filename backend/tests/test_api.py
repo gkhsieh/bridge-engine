@@ -1,4 +1,4 @@
-import json
+import time
 
 from endplay.dealer import generate_deal
 from endplay.types import Card, Deal, Denom, Player
@@ -140,7 +140,7 @@ def test_undo_rejects_invalid_scope():
     assert resp.status_code == 422
 
 
-def test_suggestions_stream_reports_progress_then_done():
+def test_suggestions_job_polls_to_completion():
     resp = client.post(
         "/api/game/setup",
         json={
@@ -154,19 +154,96 @@ def test_suggestions_stream_reports_progress_then_done():
     )
     game_id = resp.json()["game_id"]
 
-    resp = client.get(f"/api/game/{game_id}/suggestions/stream")
-    assert resp.status_code == 200
-    lines = [json.loads(line) for line in resp.text.strip().split("\n") if line]
-    assert len(lines) >= 2  # at least one progress line plus the final done line
-    for line in lines[:-1]:
-        assert line["type"] == "progress"
-        assert 1 <= line["completed"] <= line["total"]
-    final = lines[-1]
-    assert final["type"] == "done"
-    assert final["suggestions"]
-    for s in final["suggestions"]:
+    resp = client.post(f"/api/game/{game_id}/suggestions/start")
+    assert resp.status_code == 200, resp.text
+    job_id = resp.json()["job_id"]
+
+    body = None
+    for _ in range(200):
+        resp = client.get(f"/api/game/{game_id}/suggestions/poll/{job_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        if body["status"] != "running":
+            break
+        time.sleep(0.01)
+    assert body is not None and body["status"] == "done", body
+
+    assert body["suggestions"]
+    for s in body["suggestions"]:
         assert 0 <= s["avg_tricks"] <= 13
         assert 0 <= s["make_pct"] <= 100
+
+
+def test_suggestions_start_returns_409_on_defender_turn():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "W",
+        },
+    )
+    game_id = resp.json()["game_id"]
+    resp = client.post(f"/api/game/{game_id}/suggestions/start")
+    assert resp.status_code == 409
+
+
+def test_poll_unknown_job_returns_404():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+    resp = client.get(f"/api/game/{game_id}/suggestions/poll/doesnotexist")
+    assert resp.status_code == 404
+
+
+def test_update_seat_info_tightens_constraints_and_pins_known_card():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    resp = client.post(
+        f"/api/game/{game_id}/seats/W/info",
+        json={
+            "constraints": {"hcp": {"min": 8, "max": 15}},
+            "known_cards": ["C2"],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert "C2" in resp.json()["west_known"]
+
+
+def test_update_seat_info_rejects_north_south():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+    resp = client.post(f"/api/game/{game_id}/seats/N/info", json={})
+    assert resp.status_code == 422
 
 
 def test_suggestions_return_409_on_defender_turn():

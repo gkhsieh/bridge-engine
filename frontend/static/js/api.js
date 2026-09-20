@@ -37,7 +37,9 @@ function chunk(arr, size) {
 }
 
 // Builds a <div class="card"> element for a wire-format card string.
-function renderCardElement(cardStr) {
+// compact=true hides the suit symbol (for use inside a suit-grouped row
+// that already has its own suit label, so cards can stay narrow).
+function renderCardElement(cardStr, compact = false) {
   const { suit, rank } = parseCard(cardStr);
   const el = document.createElement("div");
   el.className = "card " + (suit === "H" || suit === "D" ? "red" : "black");
@@ -45,11 +47,13 @@ function renderCardElement(cardStr) {
   const rankSpan = document.createElement("span");
   rankSpan.className = "rank";
   rankSpan.textContent = rank;
-  const suitSpan = document.createElement("span");
-  suitSpan.className = "suit";
-  suitSpan.textContent = SUIT_SYMBOL[suit];
   el.appendChild(rankSpan);
-  el.appendChild(suitSpan);
+  if (!compact) {
+    const suitSpan = document.createElement("span");
+    suitSpan.className = "suit";
+    suitSpan.textContent = SUIT_SYMBOL[suit];
+    el.appendChild(suitSpan);
+  }
   return el;
 }
 
@@ -76,35 +80,43 @@ const Api = (() => {
     return data;
   }
 
-  // Reads the newline-delimited-JSON suggestions stream, calling
-  // onProgress(completed, total) for each progress line and
-  // onDone(suggestions, warning) for the final line. Lets the UI show real
-  // simulation progress instead of a blind wait.
-  async function streamSuggestions(gameId, onProgress, onDone, onError) {
+  // Starts the simulation job and polls it to completion using plain JSON
+  // fetches (the same proven request pattern as every other endpoint,
+  // rather than a streamed response body). Calls onProgress(completed,
+  // total) as the background job reports progress and onDone(suggestions,
+  // warning) once finished. shouldContinue() is checked before each poll so
+  // a stale request (e.g. after a new card was played) stops cleanly
+  // instead of polling forever.
+  async function pollSuggestions(gameId, onProgress, onDone, onError, shouldContinue) {
     try {
-      const resp = await fetch(`/api/game/${gameId}/suggestions/stream`);
-      if (!resp.ok) {
-        onError(new Error(`suggestions failed (${resp.status})`));
+      const startResp = await fetch(`/api/game/${gameId}/suggestions/start`, { method: "POST" });
+      if (!startResp.ok) {
+        const body = await startResp.json().catch(() => null);
+        const detail = body && body.detail ? body.detail : `${startResp.status}`;
+        onError(new Error(`couldn't start suggestions: ${detail}`));
         return;
       }
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let newlineIndex;
-        while ((newlineIndex = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, newlineIndex).trim();
-          buffer = buffer.slice(newlineIndex + 1);
-          if (!line) continue;
-          const msg = JSON.parse(line);
-          if (msg.type === "progress") onProgress(msg.completed, msg.total);
-          else if (msg.type === "done") onDone(msg.suggestions, msg.warning);
-          else if (msg.type === "error") onError(new Error(msg.message));
+      const { job_id: jobId } = await startResp.json();
+
+      const poll = async () => {
+        if (!shouldContinue()) return;
+        const resp = await fetch(`/api/game/${gameId}/suggestions/poll/${jobId}`);
+        if (!resp.ok) {
+          onError(new Error(`polling suggestions failed (${resp.status})`));
+          return;
         }
-      }
+        const body = await resp.json();
+        if (!shouldContinue()) return;
+        if (body.status === "running") {
+          onProgress(body.completed, body.total);
+          setTimeout(poll, 120);
+        } else if (body.status === "done") {
+          onDone(body.suggestions, body.warning);
+        } else {
+          onError(new Error(body.message || "suggestions failed"));
+        }
+      };
+      poll();
     } catch (err) {
       onError(err);
     }
@@ -121,11 +133,14 @@ const Api = (() => {
     playCard: (gameId, seat, card) =>
       request("POST", `/api/game/${gameId}/play`, { seat, card }),
 
-    streamSuggestions,
+    pollSuggestions,
 
     undoCard: (gameId) => request("POST", `/api/game/${gameId}/undo`, { scope: "card" }),
     undoTrick: (gameId) => request("POST", `/api/game/${gameId}/undo`, { scope: "trick" }),
     redoCard: (gameId) => request("POST", `/api/game/${gameId}/redo`, { scope: "card" }),
     redoTrick: (gameId) => request("POST", `/api/game/${gameId}/redo`, { scope: "trick" }),
+
+    updateSeatInfo: (gameId, seat, constraints, knownCards) =>
+      request("POST", `/api/game/${gameId}/seats/${seat}/info`, { constraints, known_cards: knownCards }),
   };
 })();

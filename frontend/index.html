@@ -96,19 +96,11 @@
       <div class="seat seat-west" id="seat-west">
         <div class="seat-label">West</div>
         <div class="hand-summary" id="summary-west"></div>
-        <div class="record-panel" id="record-panel-west" hidden>
-          <h4>Record West's card</h4>
-          <div class="record-grid" id="record-grid-west"></div>
-        </div>
       </div>
       <div class="center-trick" id="center-trick"></div>
       <div class="seat seat-east" id="seat-east">
         <div class="seat-label">East</div>
         <div class="hand-summary" id="summary-east"></div>
-        <div class="record-panel" id="record-panel-east" hidden>
-          <h4>Record East's card</h4>
-          <div class="record-grid" id="record-grid-east"></div>
-        </div>
       </div>
       <div class="seat seat-south" id="seat-south">
         <div class="seat-label">South (you)</div>
@@ -124,6 +116,28 @@
     </div>
 
     <div class="warning-banner" id="sample-warning" hidden></div>
+
+    <!-- Record panels and mid-hand info editors are laid out here (not
+         inside the narrow compass columns above) so a full 13-card suit
+         row never has to wrap, while still hugging the matching side. -->
+    <div class="side-panels">
+      <div class="side-panel side-panel-west">
+        <button type="button" class="edit-info-button" id="edit-info-toggle-west">Edit West's info</button>
+        <div class="edit-info-panel" id="edit-info-panel-west" hidden></div>
+        <div class="record-panel" id="record-panel-west" hidden>
+          <h4>Record West's card</h4>
+          <div class="record-grid" id="record-grid-west"></div>
+        </div>
+      </div>
+      <div class="side-panel side-panel-east">
+        <button type="button" class="edit-info-button" id="edit-info-toggle-east">Edit East's info</button>
+        <div class="edit-info-panel" id="edit-info-panel-east" hidden></div>
+        <div class="record-panel" id="record-panel-east" hidden>
+          <h4>Record East's card</h4>
+          <div class="record-grid" id="record-grid-east"></div>
+        </div>
+      </div>
+    </div>
 
     <div class="result-banner" id="result-banner" hidden></div>
 

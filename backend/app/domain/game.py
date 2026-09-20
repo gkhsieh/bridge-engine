@@ -72,6 +72,21 @@ class Game:
     def legal_options(self) -> list[Card]:
         return self.trick_state.legal_options()
 
+    def update_constraints(self, seat: Player, constraints: SeatConstraints) -> None:
+        """Replaces a defender's constraints mid-hand, e.g. once the user
+        infers more from the auction or the cards played so far."""
+        if seat is Player.east:
+            self.east_constraints = constraints
+        elif seat is Player.west:
+            self.west_constraints = constraints
+        else:
+            raise DomainError("only East/West constraints can be updated")
+
+    def add_known_card(self, seat: Player, card: Card) -> None:
+        """Pins an additional known card mid-hand (idempotent if already
+        pinned to this seat)."""
+        self.trick_state.add_known_card(seat, card)
+
     def play_card(self, seat: Player, card: Card) -> None:
         self._history.append(self.trick_state.copy())
         try:

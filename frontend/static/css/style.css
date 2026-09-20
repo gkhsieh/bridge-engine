@@ -186,10 +186,11 @@ input[type="text"], input[type="number"], select, textarea {
 
 .suit-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 3px;
   align-items: flex-start;
   justify-content: flex-start;
+  overflow-x: auto; /* safety net: a single suit can hold up to 13 cards */
 }
 .suit-row-label {
   font-weight: 700;
@@ -373,8 +374,58 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .card.trick-leader { border: 2px solid var(--accent); }
 
-/* --- Record panel (recording an observed opponent play), positioned in
-   the same column as the seat whose turn it is --- */
+/* --- Side panels: record-a-card and mid-hand info editing, one column per
+   defender, laid out full width below the compass (not squeezed into its
+   narrow west/east columns) but still hugging the matching side. --- */
+
+.side-panels {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.side-panel {
+  flex: 1 1 340px;
+  min-width: 300px;
+  max-width: 460px;
+}
+.side-panel-east { margin-left: auto; }
+
+.edit-info-button {
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+  color: var(--muted);
+}
+.edit-info-button:hover { border-color: var(--accent); color: var(--accent); }
+
+.edit-info-panel {
+  margin-top: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+.edit-info-panel .hcp-range-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.edit-info-panel .hcp-range-row label { margin: 0; white-space: nowrap; }
+.edit-info-panel .hcp-range-row input { width: 70px; }
+.edit-info-panel .free-text-row textarea { min-height: 40px; resize: vertical; margin-bottom: 8px; }
+.known-cards-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.known-cards-row label { white-space: nowrap; font-size: 0.85rem; color: var(--muted); }
 
 .record-panel {
   margin-top: 12px;

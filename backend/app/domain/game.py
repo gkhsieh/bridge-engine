@@ -17,6 +17,12 @@ DEFAULT_NUM_SAMPLES = 500
 _DECLARING_SEATS = (Player.north, Player.south)
 
 
+@dataclass(frozen=True)
+class SuggestionsResult:
+    suggestions: list[CardSuggestion]
+    warning: str | None = None
+
+
 @dataclass
 class Game:
     trick_state: TrickState
@@ -65,7 +71,7 @@ class Game:
     def play_card(self, seat: Player, card: Card) -> None:
         self.trick_state.play(seat, card)
 
-    def get_suggestions(self) -> list[CardSuggestion]:
+    def get_suggestions(self) -> SuggestionsResult:
         if self.curplayer not in _DECLARING_SEATS:
             raise DomainError("suggestions are only available on North/South's turn")
 
@@ -75,11 +81,13 @@ class Game:
         )
         sample_result = self.sampler.sample(predeal, fragments, self.num_samples)
 
-        return self.solver.solve(
+        cards_played = [card for _, card in self.trick_state.play_history]
+        suggestions = self.solver.solve(
             sampled_deals=sample_result.deals,
-            play_history=self.trick_state.play_history,
+            play_history=cards_played,
             trump=self.trick_state.contract.denom,
             first=self.trick_state.opening_leader,
             ns_tricks_won=self.trick_state.ns_tricks_won,
             tricks_needed=self.trick_state.contract.tricks_needed,
         )
+        return SuggestionsResult(suggestions=suggestions, warning=sample_result.warning)

@@ -12,6 +12,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
+    "httpx>=0.27",
 ]
 
 [tool.pytest.ini_options]
@@ -19,4 +20,6 @@ testpaths = ["backend/tests"]
 filterwarnings = [
     "ignore::DeprecationWarning:endplay.*",
     "ignore::DeprecationWarning:pyparsing.*",
+    "ignore::DeprecationWarning:starlette.*",
+    "ignore::DeprecationWarning:fastapi.*",
 ]

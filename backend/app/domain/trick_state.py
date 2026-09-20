@@ -51,7 +51,7 @@ class TrickState:
     opening_leader: Player  # trick-1 leader; deal.first mutates as tricks complete, this doesn't
     original_north_hand: str  # deal.north shrinks as North actually plays; predeal() needs the full hand
     original_south_hand: str
-    play_history: list[Card] = field(default_factory=list)
+    play_history: list[tuple[Player, Card]] = field(default_factory=list)
     ns_tricks_won: int = 0
     ew_tricks_won: int = 0
     known_east: set[Card] = field(default_factory=set)
@@ -110,7 +110,7 @@ class TrickState:
 
     def _unaccounted_cards(self) -> list[Card]:
         accounted = (
-            set(self.play_history)
+            {card for _, card in self.play_history}
             | set(self.deal.north)
             | set(self.deal.south)
             | self.known_east
@@ -147,7 +147,7 @@ class TrickState:
     def play(self, seat: Player, card: Card) -> None:
         if seat != self.curplayer:
             raise IllegalPlayError(f"it is {self.curplayer.name}'s turn, not {seat.name}'s")
-        if card in self.play_history:
+        if any(card == played for _, played in self.play_history):
             raise IllegalPlayError(f"{card} has already been played")
 
         is_known_seat = seat in _KNOWN_HAND_SEATS
@@ -161,7 +161,7 @@ class TrickState:
 
         trick_completes = len(self.deal.curtrick) == 3
         self.deal.play(card, from_hand=is_known_seat)
-        self.play_history.append(card)
+        self.play_history.append((seat, card))
 
         if not is_known_seat:
             ledger = self.known_east if seat is Player.east else self.known_west

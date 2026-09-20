@@ -67,7 +67,7 @@ def test_full_hand_playthrough_matches_ground_truth():
     suggestion_checks = 0
     for seat, card in sequence:
         if game.curplayer in (Player.north, Player.south):
-            suggestions = game.get_suggestions()
+            suggestions = game.get_suggestions().suggestions
             assert suggestions, "expected at least one suggested card"
             for s in suggestions:
                 assert 0 <= s.avg_tricks <= 13

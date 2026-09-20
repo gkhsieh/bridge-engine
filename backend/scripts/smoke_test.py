@@ -59,7 +59,7 @@ def main() -> None:
 
         if seat in (Player.north, Player.south):
             print(f"Trick {trick_num}, {seat.name} to play:")
-            for s in game.get_suggestions():
+            for s in game.get_suggestions().suggestions:
                 print(f"  {s.card}  avg_tricks={s.avg_tricks:.2f}  make%={s.make_pct:.0f}")
             print(f"  -> playing {card}\n")
         else:

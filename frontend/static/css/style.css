@@ -38,7 +38,18 @@ body {
 .app-header h1 { font-size: 1.3rem; margin: 0; }
 .app-header .subtitle { opacity: 0.85; font-size: 0.9rem; }
 
-main { max-width: 1000px; margin: 0 auto; padding: 20px; }
+main { margin: 0 auto; padding: 20px; }
+/* Only the setup form is capped to a comfortable reading width -- the
+   table/play view (#table-view) needs the FULL available width, since
+   .compass's own centering (margin:0 auto -- see its own comment) only
+   has room to actually center instead of falling back to left-alignment
+   when its container is wide enough to hold it. Capping the whole page
+   at 1000px (as this used to do) meant the compass overflowed that cap,
+   and therefore fell back to left-aligned instead of centered, for any
+   hand whose dynamically-sized West/East columns needed much more than
+   ~400px a side -- not a rare "small monitor" edge case, just a
+   moderately uneven hand, which is common. */
+#setup-view { max-width: 1000px; margin: 0 auto; }
 
 /* --- Setup form --- */
 
@@ -354,6 +365,35 @@ input[type="text"], input[type="number"], select, textarea {
 .card .badge-tricks { left: 3px; bottom: 3px; background: var(--muted); }
 .card .badge-pct { right: 3px; top: 3px; }
 
+/* Hover a playable card to see the full tricks-if-played breakdown behind
+   its avg_tricks/make_pct badges (e.g. "8 tricks: 10%, 9 tricks: 30%") --
+   same CSS-only :hover-reveal pattern used elsewhere (trick history,
+   expected-cards-remaining), including pointer-events:none on the
+   popover so hovering into it (it can overlap an adjacent suit row)
+   doesn't get "stuck" instead of handing hover off to whatever's
+   actually underneath. */
+.card .card-trick-popover {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  z-index: 15;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--ink);
+  text-align: left;
+}
+.card:hover .card-trick-popover { display: block; }
+
 /* Trick number a defender's already-played card was played on -- useful
    for reading signals/discards, since order matters there. */
 .card .trick-num {
@@ -513,6 +553,19 @@ input[type="text"], input[type="number"], select, textarea {
    with a real browser: centered on a wide viewport, and West's box
    landing at a positive x (not negative) on a narrow one. */
 .compass {
+  /* width:auto on a grid container (used as a normal block box) fills its
+     parent's width regardless of its own grid tracks' actual needs -- if
+     the tracks (fixed-px West/East columns + the center column) need MORE
+     than that, they simply overflow the box rather than growing it, so
+     margin:auto centering the box had no effect on the overflowing,
+     left-pinned content (verified directly: the box measured its
+     parent's width while North/South rendered off-center within it).
+     width:max-content makes the box size itself to what its content
+     actually needs FIRST, so margin:auto then has a correctly-sized box
+     to center -- and, via the same over-constrained-auto-margins rule as
+     any block element, safely falls back to left alignment (never
+     negative overflow) on a viewport too narrow to fit it. */
+  width: max-content;
   margin: 0 auto;
   display: grid;
   /* West/East are sized explicitly (via --seat-column-width, computed in
@@ -766,37 +819,26 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .card.trick-leader { border: 2px solid var(--accent); }
 
-/* --- Expected cards remaining per suit (hover a number for the full
+/* --- Expected cards remaining, inline right after each suit symbol in
+   West/East's "cards remaining" summary (hover the number for the full
    count -> % breakdown) --- */
 
-.suit-length-panel {
-  margin-top: 16px;
-  text-align: center;
-}
-.suit-length-title {
+.suit-expected-count {
+  position: relative;
+  margin-left: 4px;
   font-size: 0.75rem;
   color: var(--muted);
-  margin-bottom: 6px;
-}
-.suit-length-table {
-  margin: 0 auto;
-  border-collapse: collapse;
-}
-.suit-length-table th {
-  font-size: 0.8rem;
-  color: var(--muted);
-  font-weight: 600;
-  padding: 2px 14px;
-}
-.suit-length-suit-cell { font-weight: 700; font-size: 1.05rem; padding: 4px 10px; }
-.suit-length-cell {
-  position: relative;
-  padding: 4px 14px;
   font-variant-numeric: tabular-nums;
   cursor: default;
 }
-.suit-length-popover {
+.suit-expected-popover {
   display: none;
+  /* pointer-events:none: this floats above whatever suit row is above it
+     in the summary panel, and without this, moving the mouse onto the
+     (visually overlapping) popover kept THIS row's :hover active instead
+     of letting hover pass through to the row underneath -- reported as
+     "the popup doesn't disappear when moving to a different row." */
+  pointer-events: none;
   position: absolute;
   bottom: 100%;
   left: 50%;
@@ -811,8 +853,8 @@ input[type="text"], input[type="number"], select, textarea {
   font-size: 0.8rem;
   text-align: left;
 }
-.suit-length-cell:hover { background: var(--bg); border-radius: 6px; }
-.suit-length-cell:hover .suit-length-popover { display: block; }
+.suit-expected-count:hover { color: var(--ink); }
+.suit-expected-count:hover .suit-expected-popover { display: block; }
 
 /* --- Mid-hand info editing and the record-a-card panel: live in the same
    compass column as the seat they belong to (which auto-sizes to fit them),

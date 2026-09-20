@@ -81,6 +81,7 @@ function renderSuitRows(container, cards, decorate, { square = false } = {}) {
   SUIT_ORDER.forEach((suit) => {
     const row = document.createElement("div");
     row.className = "suit-row" + (square ? " suit-row-square" : "");
+    row.dataset.suit = suit;
     const label = document.createElement("span");
     label.className = "suit-row-label";
     label.textContent = SUIT_SYMBOL[suit];
@@ -391,66 +392,49 @@ function hideOddsPanels() {
   document.getElementById("odds-east").hidden = true;
 }
 
-// Builds one expected-cards cell: the mean shown at rest, the full
-// count -> % breakdown in a hover popover (same CSS-only :hover-reveal
-// pattern as .trick-chip's history popover -- no JS show/hide needed).
-function buildSuitLengthCell(expected, distribution) {
-  const td = document.createElement("td");
-  td.className = "suit-length-cell";
-  td.textContent = expected.toFixed(2);
+// Injects an expected-remaining-count badge right after each suit's
+// symbol in a hand-summary panel (#summary-west/#summary-east), once
+// simulation results are available -- sideKey picks which half of each
+// SuitLengthStatsModel entry applies ("west" or "east"). Badges are
+// cleared and rebuilt each call; renderSummary's own renderSuitRows call
+// already clears them on every fresh render (it rebuilds the row
+// structure from scratch), so this only needs to add them back once
+// fresh stats arrive from fetchSuggestions -- no separate cleanup here
+// needed for the "position changed, stats are now stale" case.
+function updateSuitExpectedCounts(containerId, suitStats, sideKey) {
+  const container = document.getElementById(containerId);
+  const bySuit = new Map(suitStats.map((s) => [s.suit, s]));
+  container.querySelectorAll(".suit-row[data-suit]").forEach((row) => {
+    const stat = bySuit.get(row.dataset.suit);
+    if (!stat) return;
+    const expected = sideKey === "west" ? stat.west_expected : stat.east_expected;
+    const distribution = sideKey === "west" ? stat.west_distribution : stat.east_distribution;
 
-  const popover = document.createElement("div");
-  popover.className = "suit-length-popover";
-  Object.keys(distribution)
-    .map(Number)
-    .sort((a, b) => a - b)
-    .forEach((length) => {
-      const line = document.createElement("div");
-      line.textContent = `${length} card${length === 1 ? "" : "s"}: ${distribution[length].toFixed(1)}%`;
-      popover.appendChild(line);
-    });
-  td.appendChild(popover);
-  return td;
-}
+    const badge = document.createElement("span");
+    badge.className = "suit-expected-count";
+    badge.textContent = expected.toFixed(2);
 
-function renderSuitLengthTable(stats) {
-  const panel = document.getElementById("suit-length-panel");
-  const table = document.getElementById("suit-length-table");
-  table.innerHTML = "";
-  if (!stats.length) {
-    panel.hidden = true;
-    return;
-  }
-  panel.hidden = false;
+    // Same CSS-only :hover-reveal pattern as .trick-chip's history
+    // popover, but with pointer-events:none on the popover itself: it's
+    // stacked directly above other suit rows, and without this, moving
+    // the mouse onto the (visually overlapping) popover kept it
+    // "hovered" instead of letting hover pass through to whatever row is
+    // actually underneath -- confirmed directly, this was reported as
+    // "the popup doesn't disappear when moving to a different row."
+    const popover = document.createElement("div");
+    popover.className = "suit-expected-popover";
+    Object.keys(distribution)
+      .map(Number)
+      .sort((a, b) => a - b)
+      .forEach((length) => {
+        const line = document.createElement("div");
+        line.textContent = `${length} card${length === 1 ? "" : "s"}: ${distribution[length].toFixed(1)}%`;
+        popover.appendChild(line);
+      });
+    badge.appendChild(popover);
 
-  const thead = document.createElement("thead");
-  const headRow = document.createElement("tr");
-  headRow.innerHTML = "<th></th><th>West</th><th>East</th>";
-  thead.appendChild(headRow);
-  table.appendChild(thead);
-
-  const tbody = document.createElement("tbody");
-  const byStatsSuit = new Map(stats.map((s) => [s.suit, s]));
-  SUIT_ORDER.forEach((suit) => {
-    const s = byStatsSuit.get(suit);
-    if (!s) return;
-    const row = document.createElement("tr");
-
-    const suitCell = document.createElement("td");
-    suitCell.className = "suit-length-suit-cell";
-    suitCell.textContent = SUIT_SYMBOL[suit];
-    suitCell.style.color = SUIT_COLOR_VAR[suit];
-    row.appendChild(suitCell);
-
-    row.appendChild(buildSuitLengthCell(s.west_expected, s.west_distribution));
-    row.appendChild(buildSuitLengthCell(s.east_expected, s.east_distribution));
-    tbody.appendChild(row);
+    row.querySelector(".suit-row-label").after(badge);
   });
-  table.appendChild(tbody);
-}
-
-function hideSuitLengthPanel() {
-  document.getElementById("suit-length-panel").hidden = true;
 }
 
 // Sizes the compass's West/East columns to the widest suit row actually on
@@ -500,7 +484,6 @@ function renderAll(state) {
     trickNumbersForSeat(state.play_history, "W")
   );
   hideOddsPanels(); // re-populated by fetchSuggestions when it's N/S's turn
-  hideSuitLengthPanel();
   lastSuggestions = [];
   lastHandContainerId = null;
   renderCenterTrick(state);
@@ -532,7 +515,8 @@ function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
       showSampleWarning(warning);
       renderHoldingProbabilities("odds-west", holdingProbabilities || [], "west_pct");
       renderHoldingProbabilities("odds-east", holdingProbabilities || [], "east_pct");
-      renderSuitLengthTable(suitLengthStats || []);
+      updateSuitExpectedCounts("summary-west", suitLengthStats || [], "west");
+      updateSuitExpectedCounts("summary-east", suitLengthStats || [], "east");
       showSimulationInfo(sampleCount, () => fetchSuggestions(handContainerId, BOOSTED_MAX_ATTEMPTS, true));
       updateCompassColumnWidth(); // the odds panels just appeared/changed, possibly widening the widest row
     },

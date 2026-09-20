@@ -17,28 +17,52 @@ than silently trading one regression for another.
    in table.js) from actual on-screen content specifically so this never
    needs a cap or a scrollbar.
 
-2. **North and South must always be centered**, in every viewport size,
-   including one narrower than the compass itself. Center via `margin: 0
-   auto` on `.compass` — a plain block-level element's margin:auto
-   naturally falls back to left-alignment (never negative overflow) when
-   the element is wider than its container, so this handles the
-   too-narrow case for free.
-   - Do **not** use flexbox `justify-content: center` on a wrapper for
-     this. It centers by pushing overflow equally in both directions,
-     and on a viewport narrower than the compass this pushes the left
-     side into negative page coordinates — a page can never scroll to
-     negative X, so that content becomes permanently unreachable. This
-     was the root cause of "West is cut off on my second monitor."
-   - Do **not** use `justify-content: safe center` either, even though
-     it looks like the fix (`safe` falls back to start-alignment exactly
-     when centering would overflow inaccessibly). Flexbox support for
-     `safe`/`unsafe` alignment keywords is not reliably universal, and
-     it caused a real regression of "North/South aren't centered" on a
-     normal-width screen.
-   - Verify any change here at both a normal/wide viewport (compass
-     should be centered) **and** a narrow one, e.g. 1024×700 (every
-     seat's box should render at a non-negative x). See "Verification"
-     below.
+2. **North and South must always be centered relative to West/East/the
+   compass itself**, and the whole table should additionally be centered
+   on the page whenever it fits. Two things have to both be true, and two
+   different bugs came from getting only one right:
+   - `.compass` needs `width: max-content` **before** `margin: 0 auto`.
+     A grid container's `width: auto` fills its parent's available width
+     regardless of what its own tracks need — if the tracks (fixed-px
+     West/East columns + center) need more than that, they simply
+     overflow the box rather than growing it, so `margin: auto` on a
+     wrong-sized box centers a box that doesn't reflect where the
+     content actually renders (verified directly: North measured
+     off-center even though the box itself was centered on the page).
+     `width: max-content` makes the box size itself to what the grid
+     tracks actually need first, so `margin: auto` then has a correctly-
+     sized box to center — and, via the ordinary over-constrained-auto-
+     margins rule any block element already follows, safely falls back
+     to left alignment (never negative overflow) when the viewport is
+     narrower than that.
+   - `main`'s width must not be capped tighter than the compass typically
+     needs. This used to be `max-width: 1000px` on `main` itself, which
+     made the compass overflow (and therefore fall back to left-aligned
+     instead of page-centered) for any hand whose dynamically-sized
+     columns needed much more than ~400px a side — not a rare "small
+     monitor" case, just a moderately uneven hand, which is common. The
+     1000px cap now applies to `#setup-view` only; `#table-view` gets the
+     page's full available width, so the compass only needs to fall back
+     to left-alignment in a genuinely-too-narrow case, not routinely.
+   - On a viewport too narrow for the whole table (the safe-fallback
+     case), the compass will NOT be centered on the page — North/South
+     will still be correctly centered relative to West/East, which is
+     what actually matters, but the table as a block sits left-aligned
+     and reachable via normal rightward scroll instead. This is an
+     accepted trade-off, not a bug: you cannot center something wider
+     than its container without hiding half of it.
+   - Do **not** use flexbox `justify-content: center` (or `safe center`)
+     on a wrapper around `.compass` for this. A flex item's own size
+     already reflects its content (so this class of bug doesn't apply to
+     it), but plain `center` still pushes overflow into negative page
+     coordinates on a too-narrow viewport, and `safe center`'s cross-
+     browser flexbox support is not reliably universal — both were tried
+     and reverted.
+   - Verify any change here at both a normal/wide viewport (compass and
+     North/South should be page-centered) **and** a narrow one, e.g.
+     1024×700 (every seat's box should render at a non-negative x, and
+     North should still be centered relative to West/East even if the
+     whole table isn't centered on the page). See "Verification" below.
 
 3. **North/South suit rows are left-aligned as a straight column**, not
    each row independently centered — independent centering made rows of

@@ -25,6 +25,22 @@ def test_solve_known_all_spade_trump_hand_wins_every_trick():
     for s in suggestions:
         assert s.avg_tricks == 13.0
         assert s.make_pct == 100.0
+        assert s.trick_distribution == {13: 100.0}
+
+
+def test_solve_trick_distribution_sums_to_100_across_samples():
+    deal = Deal(KNOWN_DEAL_PBN)
+    suggestions = DDSolver().solve(
+        sampled_deals=[deal, deal, deal],
+        play_history=[],
+        trump=Denom.spades,
+        first=Player.north,
+        ns_tricks_won=0,
+        tricks_needed=13,
+    )
+    for s in suggestions:
+        assert s.trick_distribution == {13: 100.0}
+        assert sum(s.trick_distribution.values()) == 100.0
 
 
 def test_solve_replays_play_history_before_solving():

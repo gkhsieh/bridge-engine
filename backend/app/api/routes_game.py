@@ -152,6 +152,26 @@ def _merge_suit_length_stats(
     return merged, total
 
 
+def _merge_trick_distributions(
+    prev_items: list[dict], prev_count: int, new_items: list[dict], new_count: int
+) -> dict[str, dict[str, float]]:
+    """Merges each card's trick_distribution (tricks -> %) across two
+    batches, sample-count-weighted. Returns {card: {tricks: pct}}, meant to
+    be stitched back onto the _merge_weighted-computed avg_tricks/make_pct
+    for the same cards -- kept separate from _merge_weighted since that
+    helper only handles flat scalar fields, not a nested distribution."""
+    total = prev_count + new_count
+    if total == 0:
+        return {}
+    sums: dict[str, dict[str, float]] = {}
+    for items, count in ((prev_items, prev_count), (new_items, new_count)):
+        for item in items:
+            entry = sums.setdefault(item["card"], {})
+            for tricks, pct in item.get("trick_distribution", {}).items():
+                entry[tricks] = entry.get(tricks, 0.0) + pct * count
+    return {card: {t: v / total for t, v in dist.items()} for card, dist in sums.items()}
+
+
 def _get_game(game_id: str) -> Game:
     game = _games.get(game_id)
     if game is None:
@@ -286,7 +306,12 @@ def get_suggestions(game_id: str) -> SuggestionsResponse:
 
     return SuggestionsResponse(
         suggestions=[
-            CardSuggestionModel(card=card_to_str(s.card), avg_tricks=s.avg_tricks, make_pct=s.make_pct)
+            CardSuggestionModel(
+                card=card_to_str(s.card),
+                avg_tricks=s.avg_tricks,
+                make_pct=s.make_pct,
+                trick_distribution={str(k): v for k, v in s.trick_distribution.items()},
+            )
             for s in result.suggestions
         ],
         warning=result.warning,
@@ -327,7 +352,12 @@ def _run_suggestions_job(job_id, request, sampler, solver, cancel_event, game_id
                     job["status"] = "cancelled"
                 else:
                     new_suggestions = [
-                        {"card": card_to_str(s.card), "avg_tricks": s.avg_tricks, "make_pct": s.make_pct}
+                        {
+                            "card": card_to_str(s.card),
+                            "avg_tricks": s.avg_tricks,
+                            "make_pct": s.make_pct,
+                            "trick_distribution": {str(k): v for k, v in s.trick_distribution.items()},
+                        }
                         for s in payload.suggestions
                     ]
                     new_holdings = [
@@ -352,6 +382,11 @@ def _run_suggestions_job(job_id, request, sampler, solver, cancel_event, game_id
                             prev["suggestions"], prev["sample_count"], new_suggestions, new_count,
                             ("avg_tricks", "make_pct"),
                         )
+                        merged_dist = _merge_trick_distributions(
+                            prev["suggestions"], prev["sample_count"], new_suggestions, new_count,
+                        )
+                        for s in suggestions:
+                            s["trick_distribution"] = merged_dist.get(s["card"], {})
                         holdings, _ = _merge_weighted(
                             prev["holding_probabilities"], prev["sample_count"], new_holdings, new_count,
                             ("west_pct", "east_pct"),

@@ -224,6 +224,9 @@ class CardSuggestionModel(BaseModel):
     card: str
     avg_tricks: float
     make_pct: float
+    # Tricks (0-13) -> % of samples, keyed as a string since JSON object
+    # keys always are; the frontend parses them back to int for sorting.
+    trick_distribution: dict[str, float] = Field(default_factory=dict)
 
 
 class CardHoldingModel(BaseModel):

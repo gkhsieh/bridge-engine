@@ -7,7 +7,8 @@ Only meaningful when curplayer is on declarer's side (North/South), since
 that's the only time solve_board's reported tricks directly represent
 declarer's-side future tricks without a perspective flip.
 """
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from typing import Iterator, Sequence, Union
 
 import endplay.dds as dds
@@ -30,6 +31,10 @@ class CardSuggestion:
     card: Card
     avg_tricks: float
     make_pct: float
+    # Total-tricks-if-played -> % of samples landing on exactly that many,
+    # behind avg_tricks/make_pct -- shown on hover so a tight, confident
+    # estimate can be told apart from an average of wildly different lines.
+    trick_distribution: dict[int, float] = field(default_factory=dict)
 
 
 class DDSolver:
@@ -90,14 +95,14 @@ class DDSolver:
 
         suggestions = []
         for card, card_totals in totals.items():
-            avg_tricks = sum(card_totals) / len(card_totals)
-            make_pct = (
-                100.0
-                * sum(1 for t in card_totals if t >= tricks_needed)
-                / len(card_totals)
-            )
+            n = len(card_totals)
+            avg_tricks = sum(card_totals) / n
+            make_pct = 100.0 * sum(1 for t in card_totals if t >= tricks_needed) / n
+            trick_distribution = {tricks: 100.0 * count / n for tricks, count in Counter(card_totals).items()}
             suggestions.append(
-                CardSuggestion(card=card, avg_tricks=avg_tricks, make_pct=make_pct)
+                CardSuggestion(
+                    card=card, avg_tricks=avg_tricks, make_pct=make_pct, trick_distribution=trick_distribution
+                )
             )
 
         suggestions.sort(key=lambda s: (-s.avg_tricks, str(s.card)))

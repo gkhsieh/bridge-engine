@@ -19,7 +19,7 @@ const Suggestions = (() => {
   // "recommended" highlight: "make" for highest make chance, anything else
   // (including omitted) for highest expected tricks, the original default.
   function applyBadges(handContainer, suggestions, criterion) {
-    handContainer.querySelectorAll(".badge-tricks, .badge-pct").forEach((el) => el.remove());
+    handContainer.querySelectorAll(".badge-tricks, .badge-pct, .card-trick-popover").forEach((el) => el.remove());
     handContainer.querySelectorAll(".card.recommended").forEach((el) => el.classList.remove("recommended"));
     if (!suggestions.length) return;
     const byCard = new Map(suggestions.map((s) => [s.card, s]));
@@ -41,6 +41,21 @@ const Suggestions = (() => {
       pctBadge.style.background = colorForMakePct(s.make_pct);
       pctBadge.textContent = `${Math.round(s.make_pct)}%`;
       el.appendChild(pctBadge);
+
+      if (s.trick_distribution) {
+        const popover = document.createElement("div");
+        popover.className = "card-trick-popover";
+        Object.keys(s.trick_distribution)
+          .map(Number)
+          .sort((a, b) => b - a)
+          .forEach((tricks) => {
+            const pct = s.trick_distribution[tricks];
+            const line = document.createElement("div");
+            line.textContent = `${tricks} trick${tricks === 1 ? "" : "s"}: ${pct.toFixed(1)}%`;
+            popover.appendChild(line);
+          });
+        el.appendChild(popover);
+      }
 
       if (s[key] >= bestValue - EPS) {
         el.classList.add("recommended");

@@ -137,27 +137,33 @@ function renderSummary(containerId, knownUnplayedCards, playedCards, remaining, 
   countLine.textContent = `${remaining} card${remaining === 1 ? "" : "s"} remaining`;
   container.appendChild(countLine);
 
+  // Always rendered, even with nothing known/played yet (an empty
+  // renderSuitRows call still produces all 4 void suit-label rows) --
+  // otherwise this seat's box was shorter than one that DOES have
+  // known/played cards, and since the odds-of-holding panel below is
+  // positioned at top:100% of this seat specifically (see .seat-west/
+  // .seat-east's position:relative comment in style.css), a height
+  // mismatch between West's and East's boxes misaligned their two odds
+  // panels against each other.
   const allKnown = [...playedCards, ...knownUnplayedCards];
-  if (allKnown.length) {
-    const playedSet = new Set(playedCards);
-    const wrap = document.createElement("div");
-    wrap.className = "summary-cards";
-    renderSuitRows(wrap, allKnown, (el, cardStr) => {
-      if (playedSet.has(cardStr)) {
-        el.classList.add("disabled");
-        const trickNum = trickNumbers.get(cardStr);
-        if (trickNum) {
-          const label = document.createElement("div");
-          label.className = "trick-num";
-          label.textContent = `(${trickNum})`;
-          el.appendChild(label);
-        }
-      } else {
-        el.classList.add("pending");
+  const playedSet = new Set(playedCards);
+  const wrap = document.createElement("div");
+  wrap.className = "summary-cards";
+  renderSuitRows(wrap, allKnown, (el, cardStr) => {
+    if (playedSet.has(cardStr)) {
+      el.classList.add("disabled");
+      const trickNum = trickNumbers.get(cardStr);
+      if (trickNum) {
+        const label = document.createElement("div");
+        label.className = "trick-num";
+        label.textContent = `(${trickNum})`;
+        el.appendChild(label);
       }
-    });
-    container.appendChild(wrap);
-  }
+    } else {
+      el.classList.add("pending");
+    }
+  });
+  container.appendChild(wrap);
 }
 
 function renderCenterTrick(state) {

@@ -1,6 +1,6 @@
 from endplay.types import Card, Deal, Denom, Player, Rank
 
-from backend.app.domain.solver import DDSolver
+from backend.app.domain.solver import SOLVE_BATCH_SIZE, DDSolver
 
 # North holds every spade (trump), so whenever spades are led North's card is
 # unbeatable and NS wins all 13 tricks no matter what anyone else plays.
@@ -51,7 +51,32 @@ def test_solve_replays_play_history_before_solving():
         assert s.make_pct == 100.0
 
 
-def test_iter_solve_yields_progress_then_final_suggestions():
+def test_iter_solve_yields_progress_per_batch_then_final_suggestions():
+    # Solving now goes through DDS's own batched, multi-threaded
+    # solve_all_boards (up to SOLVE_BATCH_SIZE boards per native call)
+    # instead of one solve_board call per deal, so progress advances once
+    # per batch rather than once per deal -- more deals than one batch
+    # holds should yield more than one progress tick.
+    total = SOLVE_BATCH_SIZE + 3
+    deals = [Deal(KNOWN_DEAL_PBN) for _ in range(total)]
+    items = list(
+        DDSolver().iter_solve(
+            sampled_deals=deals,
+            play_history=[],
+            trump=Denom.spades,
+            first=Player.north,
+            ns_tricks_won=0,
+            tricks_needed=13,
+        )
+    )
+    progress_items, final = items[:-1], items[-1]
+    assert progress_items == [(SOLVE_BATCH_SIZE, total), (total, total)]
+    assert isinstance(final, list)
+    assert len(final) == 13
+    assert all(s.avg_tricks == 13.0 for s in final)
+
+
+def test_iter_solve_single_batch_yields_one_progress_tick():
     deals = [Deal(KNOWN_DEAL_PBN), Deal(KNOWN_DEAL_PBN), Deal(KNOWN_DEAL_PBN)]
     items = list(
         DDSolver().iter_solve(
@@ -64,7 +89,7 @@ def test_iter_solve_yields_progress_then_final_suggestions():
         )
     )
     progress_items, final = items[:-1], items[-1]
-    assert progress_items == [(1, 3), (2, 3), (3, 3)]
+    assert progress_items == [(3, 3)]
     assert isinstance(final, list)
     assert len(final) == 13
     assert all(s.avg_tricks == 13.0 for s in final)

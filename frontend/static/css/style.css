@@ -113,6 +113,14 @@ legend { font-weight: 600; padding: 0 6px; }
   background: var(--bg);
 }
 
+/* Level and opening lead have no per-option color coding (unlike strain's
+   suit colors), so their list matches the trigger's own gray fill and
+   plain dark text instead of defaulting to a white list on gray trigger. */
+#contract-level-list, #on-lead-list {
+  background: var(--select-bg);
+  color: var(--ink);
+}
+
 label {
   display: block;
   margin: 8px 0 4px;

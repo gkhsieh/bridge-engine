@@ -16,6 +16,14 @@ from endplay.types import Card, Deal, Denom, Player
 from .errors import DomainError
 from .native_lock import dds_native_lock
 
+# DDS's own SolveAllBoardsBin call uses the native library's internal
+# multi-threading to solve a whole batch of boards in parallel across CPU
+# cores, instead of the single-threaded search solve_board runs per call --
+# looping solve_board once per sampled deal left most cores idle and was
+# measured at ~7-8x slower than batching through solve_all_boards for the
+# same deals. 200 is DDS's own hard per-call limit (_dds.MAXNOOFBOARDS).
+SOLVE_BATCH_SIZE = 200
+
 
 @dataclass(frozen=True)
 class CardSuggestion:
@@ -59,16 +67,26 @@ class DDSolver:
 
         total = len(sampled_deals)
         totals: dict[Card, list[int]] = {}
-        for i, deal in enumerate(sampled_deals, start=1):
+
+        positions = []
+        for deal in sampled_deals:
             position = deal.copy()
             position.trump = trump
             position.first = first
             for card in play_history:
                 position.play(card)
+            positions.append(position)
+
+        completed = 0
+        for start in range(0, total, SOLVE_BATCH_SIZE):
+            batch = positions[start : start + SOLVE_BATCH_SIZE]
             with dds_native_lock:
-                for card, future_tricks in dds.solve_board(position):
+                solved_batch = dds.solve_all_boards(batch)
+            for solved_board in solved_batch:
+                for card, future_tricks in solved_board:
                     totals.setdefault(card, []).append(ns_tricks_won + future_tricks)
-            yield (i, total)
+            completed += len(batch)
+            yield (completed, total)
 
         suggestions = []
         for card, card_totals in totals.items():

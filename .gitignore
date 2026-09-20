@@ -3,4 +3,5 @@
 *.pyc
 .pytest_cache/
 .claude/settings.local.json
+dump.txt
 

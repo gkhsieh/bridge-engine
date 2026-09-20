@@ -1,0 +1,174 @@
+"""Owns the single source of truth for an in-progress hand: the master Deal,
+the append-only play history (Deal itself clears curtrick each trick and
+doesn't retain history), the running NS/EW trick tally, and the East/West
+known-card ledger.
+
+The master Deal only ever holds North/South's real known hands; East/West
+are left empty since their real hands are exactly what we don't know. Every
+seat's play still goes through endplay's Deal.play() uniformly: North/South
+plays pass from_hand=True (their tracked hand shrinks and legal_moves()/
+curhand reflect reality), while East/West plays pass from_hand=False (we
+record what was observed at the real table without needing to know their
+hand — Deal.play() accepts and tracks the card in curtrick regardless, and
+still advances curplayer and resolves trick winners correctly either way).
+
+The East/West ledger accumulates both cards pinned before play starts (e.g.
+a known opening lead) and every card either seat is later observed playing
+— once played, a card is proven to have started there. `predeal()` turns
+this ledger straight into the predeal the sampler needs, which is how
+"known cards learned during play" narrows future sampling with no separate
+mechanism.
+"""
+from dataclasses import dataclass, field
+
+from endplay.types import Card, Deal, Denom, Player, Rank
+
+from .contract import Contract
+from .errors import IllegalPlayError
+
+_KNOWN_HAND_SEATS = (Player.north, Player.south)
+_SUITS = (Denom.spades, Denom.hearts, Denom.diamonds, Denom.clubs)
+_ALL_CARDS = [Card(rank=r, suit=s) for s in _SUITS for r in Rank]
+
+
+def _hand_string(cards: set[Card]) -> str:
+    """Renders a set of cards as a PBN-style partial-hand string, e.g. a
+    hand holding only the 5 and 2 of clubs becomes "...52"."""
+    by_suit: dict[Denom, list[Rank]] = {s: [] for s in _SUITS}
+    for card in cards:
+        by_suit[card.suit].append(card.rank)
+    suit_strings = (
+        "".join(rank.name[1:] for rank in sorted(by_suit[suit], key=lambda r: r.value, reverse=True))
+        for suit in _SUITS
+    )
+    return ".".join(suit_strings)
+
+
+@dataclass
+class TrickState:
+    contract: Contract
+    deal: Deal  # master deal: N/S real hands set, E/W left empty
+    opening_leader: Player  # trick-1 leader; deal.first mutates as tricks complete, this doesn't
+    original_north_hand: str  # deal.north shrinks as North actually plays; predeal() needs the full hand
+    original_south_hand: str
+    play_history: list[Card] = field(default_factory=list)
+    ns_tricks_won: int = 0
+    ew_tricks_won: int = 0
+    known_east: set[Card] = field(default_factory=set)
+    known_west: set[Card] = field(default_factory=set)
+
+    @classmethod
+    def new(
+        cls,
+        contract: Contract,
+        north_hand: str,
+        south_hand: str,
+        on_lead: Player,
+    ) -> "TrickState":
+        deal = Deal()
+        deal.north = north_hand
+        deal.south = south_hand
+        deal.trump = contract.denom
+        deal.first = on_lead
+        return cls(
+            contract=contract,
+            deal=deal,
+            opening_leader=on_lead,
+            original_north_hand=str(deal.north),
+            original_south_hand=str(deal.south),
+        )
+
+    @property
+    def curplayer(self) -> Player:
+        return self.deal.curplayer
+
+    @property
+    def is_complete(self) -> bool:
+        return len(self.play_history) == 52
+
+    def legal_options(self) -> list[Card]:
+        """Real legal moves for North/South; the pool of cards not yet
+        accounted for anywhere, for East/West (whose real hand we don't
+        track, so we can't check follow-suit legality for them).
+
+        Follow-suit legality is checked directly rather than via endplay's
+        Deal.legal_moves(), which calls into the DDS engine and requires a
+        complete 52-card deal — the master deal here deliberately leaves
+        East/West empty, so that call would fail."""
+        if self.curplayer in _KNOWN_HAND_SEATS:
+            return self._known_seat_legal_moves(self.curplayer)
+        return self._unaccounted_cards()
+
+    def _known_seat_legal_moves(self, seat: Player) -> list[Card]:
+        hand = self.deal.north if seat is Player.north else self.deal.south
+        curtrick = self.deal.curtrick
+        if not curtrick:
+            return list(hand)
+        led_suit = curtrick[0].suit
+        same_suit = [c for c in hand if c.suit == led_suit]
+        return same_suit if same_suit else list(hand)
+
+    def _unaccounted_cards(self) -> list[Card]:
+        accounted = (
+            set(self.play_history)
+            | set(self.deal.north)
+            | set(self.deal.south)
+            | self.known_east
+            | self.known_west
+        )
+        return [c for c in _ALL_CARDS if c not in accounted]
+
+    def add_known_card(self, seat: Player, card: Card) -> None:
+        """Pins a card to East/West before it's actually been played, e.g.
+        a known opening lead or a card revealed by a bidding convention."""
+        if seat not in (Player.east, Player.west):
+            raise IllegalPlayError("only East/West cards can be pinned to the ledger")
+        if card in self.deal.north or card in self.deal.south:
+            raise IllegalPlayError(f"{card} is already known to be in North/South's hand")
+        other_ledger = self.known_west if seat is Player.east else self.known_east
+        if card in other_ledger:
+            raise IllegalPlayError(f"{card} is already known to belong to a different seat")
+        ledger = self.known_east if seat is Player.east else self.known_west
+        ledger.add(card)
+
+    def predeal(self) -> Deal:
+        """North/South's full real hands plus everything known/observed for
+        East/West so far — what the sampler builds its samples on top of.
+
+        Uses the original full hands, not self.deal.north/south, which
+        shrink as North/South actually play their cards (from_hand=True)."""
+        predeal = Deal()
+        predeal.north = self.original_north_hand
+        predeal.south = self.original_south_hand
+        predeal.east = _hand_string(self.known_east)
+        predeal.west = _hand_string(self.known_west)
+        return predeal
+
+    def play(self, seat: Player, card: Card) -> None:
+        if seat != self.curplayer:
+            raise IllegalPlayError(f"it is {self.curplayer.name}'s turn, not {seat.name}'s")
+        if card in self.play_history:
+            raise IllegalPlayError(f"{card} has already been played")
+
+        is_known_seat = seat in _KNOWN_HAND_SEATS
+        if is_known_seat:
+            if card not in self._known_seat_legal_moves(seat):
+                raise IllegalPlayError(f"{card} is not a legal play for {seat.name}")
+        else:
+            other_ledger = self.known_west if seat is Player.east else self.known_east
+            if card in other_ledger:
+                raise IllegalPlayError(f"{card} is already known to belong to a different seat")
+
+        trick_completes = len(self.deal.curtrick) == 3
+        self.deal.play(card, from_hand=is_known_seat)
+        self.play_history.append(card)
+
+        if not is_known_seat:
+            ledger = self.known_east if seat is Player.east else self.known_west
+            ledger.add(card)
+
+        if trick_completes:
+            if self.deal.first in _KNOWN_HAND_SEATS:
+                self.ns_tricks_won += 1
+            else:
+                self.ew_tricks_won += 1

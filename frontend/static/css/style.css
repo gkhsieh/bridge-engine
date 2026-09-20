@@ -826,7 +826,14 @@ input[type="text"], input[type="number"], select, textarea {
 .suit-expected-count {
   position: relative;
   margin-left: 4px;
-  font-size: 0.75rem;
+  /* Match .suit-row-label's own size and vertical centering -- .suit-row
+     aligns its children to flex-start by default (the label overrides
+     that with align-self:center), so without matching that override
+     here too, this badge's smaller default font sat flush with the row's
+     top edge next to the label's vertically-centered, larger text,
+     looking like a superscript instead of normal inline text. */
+  align-self: center;
+  font-size: 0.85rem;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   cursor: default;
@@ -860,6 +867,22 @@ input[type="text"], input[type="number"], select, textarea {
    compass column as the seat they belong to (which auto-sizes to fit them),
    so they naturally sit "under West"/"under East" and grow as wide as a
    full 13-card suit row needs without squeezing anything else. --- */
+
+/* Positioned below the odds-panel/record-panel space (per feedback: "Edit
+   info" should appear after "odds of holding", not before it) -- odds-
+   panel and record-panel are themselves position:absolute (see their own
+   comments) so they don't shift South's row, which means this can't just
+   rely on normal-flow DOM order either. 270px is comfortably more than
+   odds-panel's own measured height (258px, and bounded -- it always
+   renders exactly 4 fixed-60px suit rows regardless of card count, so
+   this doesn't grow with a wider/longer suit). record-panel is shorter,
+   so the same offset clears it too. */
+.edit-info-wrap {
+  position: absolute;
+  top: calc(100% + 270px);
+  left: 0;
+  right: 0;
+}
 
 .edit-info-button {
   margin-top: 6px;

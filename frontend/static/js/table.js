@@ -403,6 +403,10 @@ function hideOddsPanels() {
 // needed for the "position changed, stats are now stale" case.
 function updateSuitExpectedCounts(containerId, suitStats, sideKey) {
   const container = document.getElementById(containerId);
+  // Without this, calling this again (e.g. after "Simulate more") appended
+  // a second badge right after the label instead of replacing the first --
+  // reported as "gets reposted instead of updated."
+  container.querySelectorAll(".suit-expected-count").forEach((el) => el.remove());
   const bySuit = new Map(suitStats.map((s) => [s.suit, s]));
   container.querySelectorAll(".suit-row[data-suit]").forEach((row) => {
     const stat = bySuit.get(row.dataset.suit);

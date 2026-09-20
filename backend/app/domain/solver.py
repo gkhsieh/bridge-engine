@@ -14,6 +14,7 @@ import endplay.dds as dds
 from endplay.types import Card, Deal, Denom, Player
 
 from .errors import DomainError
+from .native_lock import dds_native_lock
 
 
 @dataclass(frozen=True)
@@ -64,8 +65,9 @@ class DDSolver:
             position.first = first
             for card in play_history:
                 position.play(card)
-            for card, future_tricks in dds.solve_board(position):
-                totals.setdefault(card, []).append(ns_tricks_won + future_tricks)
+            with dds_native_lock:
+                for card, future_tricks in dds.solve_board(position):
+                    totals.setdefault(card, []).append(ns_tricks_won + future_tricks)
             yield (i, total)
 
         suggestions = []

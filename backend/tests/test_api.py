@@ -55,6 +55,87 @@ def test_validate_constraint_endpoint_rejects_broken_syntax():
     assert body["error"]
 
 
+def test_generate_examples_returns_hands_matching_constraints():
+    resp = client.post(
+        "/api/constraints/examples",
+        json={"seat": "W", "constraints": {"hcp": {"min": 20, "max": 37}, "shapes": ["any 5xxx"]}},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["hands"]
+    assert len(body["hands"]) <= 10
+    from endplay.evaluate import hcp as hcp_eval
+    from endplay.types import Hand
+
+    for hand_str in body["hands"]:
+        hand = Hand(hand_str)
+        assert hcp_eval(hand) >= 20
+        assert max(len(hand.spades), len(hand.hearts), len(hand.diamonds), len(hand.clubs)) >= 5
+
+
+def test_generate_examples_respects_known_cards():
+    resp = client.post(
+        "/api/constraints/examples",
+        json={"seat": "W", "constraints": {}, "known_cards": ["CQ"]},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["hands"]
+    for hand_str in body["hands"]:
+        clubs = hand_str.split(".")[3]
+        assert "Q" in clubs, hand_str
+
+
+def test_generate_examples_excludes_north_south_cards():
+    resp = client.post(
+        "/api/constraints/examples",
+        json={
+            "seat": "W",
+            "constraints": {},
+            "north_cards": ["SA", "SK"],
+            "south_cards": ["SQ"],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["hands"]
+    for hand_str in body["hands"]:
+        spades = hand_str.split(".")[0]
+        assert "A" not in spades and "K" not in spades and "Q" not in spades, hand_str
+
+
+def test_generate_examples_rejects_known_card_already_in_north_south():
+    resp = client.post(
+        "/api/constraints/examples",
+        json={
+            "seat": "W",
+            "constraints": {},
+            "known_cards": ["SA"],
+            "north_cards": ["SA"],
+        },
+    )
+    assert resp.status_code == 422, resp.text
+
+
+def test_generate_examples_warns_when_none_found():
+    resp = client.post(
+        "/api/constraints/examples",
+        json={
+            "seat": "E",
+            "constraints": {"suit_lengths": {"C": {"min": 13, "max": 13}, "D": {"min": 13, "max": 13}}},
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["hands"] == []
+    assert body["warning"] is not None
+
+
+def test_generate_examples_rejects_north_south():
+    resp = client.post("/api/constraints/examples", json={"seat": "N", "constraints": {}})
+    assert resp.status_code == 422
+
+
 def test_setup_rejects_invalid_free_text_with_422():
     resp = client.post(
         "/api/game/setup",
@@ -93,6 +174,12 @@ def test_play_out_of_turn_returns_409():
     assert resp.status_code == 409
 
 
+def _seat_cards(play_history):
+    """play_history entries also carry a node_id (for jumping); tests that
+    only care about what was played strip it for a simpler comparison."""
+    return [{"seat": e["seat"], "card": e["card"]} for e in play_history]
+
+
 def test_undo_and_redo_over_http():
     resp = client.post(
         "/api/game/setup",
@@ -108,7 +195,7 @@ def test_undo_and_redo_over_http():
 
     resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
     assert resp.status_code == 200
-    assert resp.json()["play_history"] == [{"seat": "N", "card": "SA"}]
+    assert _seat_cards(resp.json()["play_history"]) == [{"seat": "N", "card": "SA"}]
 
     resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "card"})
     assert resp.status_code == 200, resp.text
@@ -117,11 +204,76 @@ def test_undo_and_redo_over_http():
 
     resp = client.post(f"/api/game/{game_id}/redo", json={"scope": "card"})
     assert resp.status_code == 200, resp.text
-    assert resp.json()["play_history"] == [{"seat": "N", "card": "SA"}]
+    assert _seat_cards(resp.json()["play_history"]) == [{"seat": "N", "card": "SA"}]
 
     # nothing left to redo
     resp = client.post(f"/api/game/{game_id}/redo", json={"scope": "card"})
     assert resp.status_code == 409
+
+
+def test_jump_to_node_navigates_and_preserves_old_branch():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
+    ace_node_id = resp.json()["play_history"][0]["node_id"]
+
+    resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "card"})
+    assert resp.status_code == 200, resp.text
+
+    resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SK"})
+    assert resp.status_code == 200, resp.text
+    assert _seat_cards(resp.json()["play_history"]) == [{"seat": "N", "card": "SK"}]
+
+    # The ace branch (overwritten by playing the king instead) is still
+    # reachable by jumping straight back to it.
+    resp = client.post(f"/api/game/{game_id}/jump", json={"node_id": ace_node_id})
+    assert resp.status_code == 200, resp.text
+    assert _seat_cards(resp.json()["play_history"]) == [{"seat": "N", "card": "SA"}]
+
+    resp = client.post(f"/api/game/{game_id}/jump", json={"node_id": "not-a-real-id"})
+    assert resp.status_code == 409
+
+    resp = client.post(f"/api/game/{game_id}/jump", json={"node_id": None})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["play_history"] == []
+
+
+def test_future_path_previews_the_undone_continuation():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"}).status_code == 200
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "E", "card": "D2"}).status_code == 200
+
+    resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "trick"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["play_history"] == []
+    assert _seat_cards(body["future_path"]) == [{"seat": "N", "card": "SA"}, {"seat": "E", "card": "D2"}]
+
+    # Replaying the same first card doesn't disturb the rest of the preview.
+    resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
+    assert resp.status_code == 200, resp.text
+    assert _seat_cards(resp.json()["future_path"]) == [{"seat": "E", "card": "D2"}]
 
 
 def test_undo_rejects_invalid_scope():
@@ -138,6 +290,66 @@ def test_undo_rejects_invalid_scope():
     game_id = resp.json()["game_id"]
     resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "banana"})
     assert resp.status_code == 422
+
+
+def test_undo_during_in_flight_suggestions_does_not_corrupt_state():
+    # Regression test for a real race: undoing while a background
+    # suggestions computation for the previous position was still running
+    # used to corrupt shared state and crash DDS with a native "Sum X is
+    # not four" error. Start a real (sizeable) simulation, immediately undo
+    # without waiting (racing the background thread on purpose), then
+    # confirm both the undo and the original job complete cleanly (either
+    # "done", if it finished before the cancel signal reached it, or
+    # "cancelled", now that undo actively cancels the superseded job to
+    # avoid two simulations ever calling the non-thread-safe DDS library at
+    # once) and the game is still fully usable afterward.
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+            "num_samples": 2000,
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"}).status_code == 200
+    # A diamond, not a heart: North holds all spades and South holds all
+    # hearts in this fixture, so East's only possible discard suits are
+    # diamonds/clubs.
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "E", "card": "D2"}).status_code == 200
+
+    resp = client.post(f"/api/game/{game_id}/suggestions/start")
+    assert resp.status_code == 200, resp.text
+    job_id = resp.json()["job_id"]
+
+    resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "card"})
+    assert resp.status_code == 200, resp.text
+
+    body = None
+    for _ in range(500):
+        resp = client.get(f"/api/game/{game_id}/suggestions/poll/{job_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        if body["status"] not in ("sampling", "running"):
+            break
+        time.sleep(0.01)
+    assert body is not None and body["status"] in ("done", "cancelled"), body
+
+    resp = client.get(f"/api/game/{game_id}/state")
+    assert resp.status_code == 200
+    state = resp.json()
+    assert state["curplayer"] == "E"
+    assert state["current_turn_options"]
+
+    resp = client.post(
+        f"/api/game/{game_id}/play",
+        json={"seat": "E", "card": state["current_turn_options"][0]},
+    )
+    assert resp.status_code == 200, resp.text
 
 
 def test_suggestions_job_polls_to_completion():
@@ -172,6 +384,50 @@ def test_suggestions_job_polls_to_completion():
     for s in body["suggestions"]:
         assert 0 <= s["avg_tricks"] <= 13
         assert 0 <= s["make_pct"] <= 100
+
+
+def test_accumulate_merges_sample_counts_across_batches():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "north_hand": "AKQJT98765432...",
+            "south_hand": ".AKQJT98765432..",
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+            "num_samples": 5,
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    def run(accumulate):
+        resp = client.post(f"/api/game/{game_id}/suggestions/start", json={"accumulate": accumulate})
+        assert resp.status_code == 200, resp.text
+        job_id = resp.json()["job_id"]
+        body = None
+        for _ in range(200):
+            resp = client.get(f"/api/game/{game_id}/suggestions/poll/{job_id}")
+            body = resp.json()
+            if body["status"] not in ("sampling", "running"):
+                break
+            time.sleep(0.01)
+        assert body is not None and body["status"] == "done", body
+        return body
+
+    first = run(accumulate=False)
+    assert first["sample_count"] == 5
+
+    second = run(accumulate=True)
+    assert second["sample_count"] == 10  # merged with the first batch, not replaced
+    for s in second["suggestions"]:
+        assert 0 <= s["avg_tricks"] <= 13
+        assert 0 <= s["make_pct"] <= 100
+
+    # A mutation resets accumulation for the new position.
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"}).status_code == 200
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "E", "card": "D2"}).status_code == 200
+    third = run(accumulate=True)  # nothing to accumulate from -- fresh position
+    assert third["sample_count"] == 5
 
 
 def test_suggestions_start_returns_409_on_defender_turn():

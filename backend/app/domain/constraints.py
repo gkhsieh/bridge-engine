@@ -1,13 +1,35 @@
 """Bidding-derived constraints on the East/West hands.
 
-Structured constraints (suit length, HCP, HCP-within-a-suit) are compiled
-into endplay's dealer constraint syntax. A free-text box is also supported
-per defender seat; since endplay's grammar requires bare suit terms and
-`hcp()` calls to be scoped to a seat (`hearts(west)`, `hcp(west,hearts)`)
-but the seat is implicit for a per-defender box, `_substitute_seat` rewrites
-seat-less forms (`hearts`, `hcp(hearts)`) into their seat-qualified
-equivalents before handing the text to endplay's parser. Already-qualified
-expressions (`hearts(west)`, `hcp(east,hearts)`) are left untouched.
+Structured constraints (suit length, HCP, HCP-within-a-suit, exact shape,
+balanced) are compiled into endplay's dealer constraint syntax. A free-text
+box is also supported per defender seat; since endplay's grammar requires
+bare suit terms and `hcp()` calls to be scoped to a seat (`hearts(west)`,
+`hcp(west,hearts)`) but the seat is implicit for a per-defender box,
+`_substitute_seat` rewrites seat-less forms (`hearts`, `hcp(hearts)`) into
+their seat-qualified equivalents before handing the text to endplay's
+parser. Already-qualified expressions (`hearts(west)`, `hcp(east,hearts)`)
+are left untouched. The same seat-insertion treatment is extended to
+`aces`/`kings`/`queens`/`jacks`/`tens` (all real endplay builtins, just
+seat-scoped) and to `hascard(...)`.
+
+endplay's own grammar has no `balanced`, `unbalanced`, `hcp_in_range` or
+`keycards` builtins, and no way to define new named functions from within a
+constraint string (its function table is a fixed set hard-coded into the
+parser). `_expand_macros` adds these as a textual preprocessing step,
+expanding them into endplay's real syntax before it ever reaches the
+parser -- e.g. `balanced` becomes
+`shape(seat, any 4333 + any 4432 + any 5332 + any 5422)`,
+`balanced(15, 17)` additionally ANDs in an HCP range, `hcp_in_range(15, 17)`
+becomes `hcp(seat) >= 15 and hcp(seat) <= 17`, and `keycards` becomes
+`aces(seat)` plus `hascard(seat, K<trump suit>)` if there's an actual trump
+suit (aces only, for notrump). This runs before substitute_seat's own
+hcp()/hascard()/suit-token rewriting, and since its output is already
+seat-qualified, that later pass leaves it untouched.
+
+endplay's own `hascard(seat, card)` only accepts rank-then-suit card tokens
+("KS", not "SK") and errors on the other order; `_rewrite_hascard_call`
+normalizes either order before handing it to the real parser, and also
+seat-qualifies a bare `hascard(card)`.
 """
 import re
 from dataclasses import dataclass, field
@@ -33,43 +55,219 @@ _SEAT_NAMES = {
 _SUITS = frozenset(_SUIT_NAMES.values())
 _SEATS = frozenset(_SEAT_NAMES.values())
 
-_HCP_CALL_RE = re.compile(r"hcp\(([^)]*)\)", re.IGNORECASE)
+# Rank-then-suit, matching endplay's own card-token order (e.g. "KS", "AT"
+# is invalid but "TC" -- ten of clubs -- is valid: rank char then suit char).
+_RANK_CHARS = frozenset("AKQJT98765432")
+_SUIT_CHARS = frozenset("SHDC")
+_TRUMP_SUIT_LETTER = {Denom.spades: "S", Denom.hearts: "H", Denom.diamonds: "D", Denom.clubs: "C"}
+
+# The four balanced shapes (any suit order): 4-3-3-3, 4-4-3-2, 5-3-3-2,
+# 5-4-2-2. Shared between the free-text `balanced` macro and the
+# SeatConstraints.balanced checkbox so both mean exactly the same thing.
+BALANCED_SHAPE_FRAGMENT = "any 4333 + any 4432 + any 5332 + any 5422"
+
+# Seat-scoped functions that already exist in endplay's grammar, all
+# accepting either just a seat or a seat+suit ("hcp(west)"/"hcp(west,
+# spades)"), and, like hcp(), more convenient typed bare ("control >= 6")
+# or seat-less-with-suit ("control(spades) >= 6") than fully qualified.
+_SEAT_SUIT_FUNC_NAMES = frozenset(
+    {
+        "hcp",
+        "control",
+        "controls",
+        "loser",
+        "losers",
+        "aces",
+        "kings",
+        "queens",
+        "jacks",
+        "tens",
+        "top2",
+        "top3",
+        "top4",
+        "top5",
+    }
+)
+# trick()/tricks() is deliberately excluded from every convenience mechanism
+# and outright blocked in validate_free_text -- it runs a full double-dummy
+# solve per candidate deal, which would make sampling extremely slow if used
+# as a filter, unlike every other function here.
+_BLOCKED_FUNCTIONS_RE = re.compile(r"\b(trick|tricks)\s*\(", re.IGNORECASE)
+
+_HASCARD_CALL_RE = re.compile(r"hascard\(([^)]*)\)", re.IGNORECASE)
+_SEAT_SUIT_CALL_RE = re.compile(
+    r"\b(" + "|".join(_SEAT_SUIT_FUNC_NAMES) + r")\(([^)]*)\)", re.IGNORECASE
+)
+_SEAT_SUIT_BARE_RE = re.compile(
+    r"\b(" + "|".join(_SEAT_SUIT_FUNC_NAMES) + r")\b(?!\s*\()", re.IGNORECASE
+)
 _SUIT_TOKEN_RE = re.compile(r"\b(" + "|".join(_SUITS) + r")\b(?!\s*\()", re.IGNORECASE)
+_HCP_IN_RANGE_RE = re.compile(
+    r"hcp_in_range\(\s*(?:(" + "|".join(_SUITS) + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
+    re.IGNORECASE,
+)
+_BALANCED_RE = re.compile(
+    r"balanced\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)"  # balanced(15, 17)
+    r"|balanced\s*\(\s*\)"  # balanced()
+    r"|\bbalanced\b(?!\s*\()",  # bare balanced
+    re.IGNORECASE,
+)
+_UNBALANCED_RE = re.compile(r"\bunbalanced\b(?!\s*\()", re.IGNORECASE)
+_KEYCARDS_RE = re.compile(r"\bkeycards\b(?!\s*\()", re.IGNORECASE)
+_SUIT_WORD_TO_LETTER = {"spades": "S", "hearts": "H", "diamonds": "D", "clubs": "C"}
+_STOPPER_RE = re.compile(
+    r"stopper\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(" + "|".join(_SUITS) + r")\s*\)",
+    re.IGNORECASE,
+)
 
 
-def _rewrite_hcp_call(match: "re.Match[str]", seat_name: str) -> str:
-    args = [a.strip() for a in match.group(1).split(",") if a.strip()]
+def _rewrite_seat_suit_call(match: "re.Match[str]", seat_name: str) -> str:
+    func_name = match.group(1)
+    args = [a.strip() for a in match.group(2).split(",") if a.strip()]
     if any(a.lower() in _SEATS for a in args):
         return match.group(0)  # already seat-qualified
     if not args:
-        return f"hcp({seat_name})"
+        return f"{func_name}({seat_name})"
     if len(args) == 1 and args[0].lower() in _SUITS:
-        return f"hcp({seat_name},{args[0]})"
+        return f"{func_name}({seat_name},{args[0]})"
     return match.group(0)  # unrecognized shape; let the parser raise on it
 
 
-def substitute_seat(text: str, seat: Player) -> str:
-    """Rewrites seat-less hcp()/suit-length terms in free text to be
-    scoped to `seat`, leaving already seat-qualified terms untouched."""
+def _normalize_card_token(token: str) -> str:
+    """Accepts a 2-char card token in either rank-then-suit ("KS") or
+    suit-then-rank ("SK") order and returns it in the rank-then-suit order
+    endplay's hascard() actually expects; anything else is passed through
+    unchanged and left for the real parser to reject."""
+    t = token.strip().upper()
+    if len(t) == 2 and t[0] in _SUIT_CHARS and t[1] in _RANK_CHARS:
+        return t[1] + t[0]  # was suit-then-rank; swap to rank-then-suit
+    return t
+
+
+def _rewrite_hascard_call(match: "re.Match[str]", seat_name: str) -> str:
+    raw_args = [a.strip() for a in match.group(1).split(",") if a.strip()]
+    args = [_normalize_card_token(a) if len(a) == 2 else a for a in raw_args]
+    if any(a.lower() in _SEATS for a in args):
+        return f"hascard({','.join(args)})"  # already seat-qualified; card order may still need fixing
+    if len(args) == 1:
+        return f"hascard({seat_name},{args[0]})"
+    return match.group(0)  # unrecognized shape; let the parser raise on it
+
+
+def _expand_hcp_in_range(match: "re.Match[str]", seat_name: str) -> str:
+    suit, lo, hi = match.group(1), match.group(2), match.group(3)
+    if suit:
+        suit = suit.lower()
+        return f"(hcp({seat_name},{suit}) >= {lo} and hcp({seat_name},{suit}) <= {hi})"
+    return f"(hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi})"
+
+
+def _expand_balanced(match: "re.Match[str]", seat_name: str) -> str:
+    shape_expr = f"(shape({seat_name}, {BALANCED_SHAPE_FRAGMENT}))"
+    if match.group(1) is not None:
+        lo, hi = match.group(1), match.group(2)
+        return f"({shape_expr} and (hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi}))"
+    return shape_expr
+
+
+def _expand_keycards(seat_name: str, trump: Optional[Denom]) -> str:
+    if trump is None or trump == Denom.nt:
+        return f"aces({seat_name})"
+    letter = _TRUMP_SUIT_LETTER[trump]
+    return f"(aces({seat_name}) + hascard({seat_name},K{letter}))"
+
+
+def _expand_stopper(match: "re.Match[str]", default_seat_name: str) -> str:
+    """A+ (any length), Kx+ (K plus >=2 total), Qxx+ (Q plus >=3 total), or
+    JTxx+ (both J and T plus >=4 total) -- the classic NT-stopper ladder.
+    Not a real endplay builtin (there's no notion of "stopper" in the DSL at
+    all), so this is expanded entirely to hascard()/suit-length checks."""
+    explicit_seat, suit = match.group(1), match.group(2)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
+    suit = suit.lower()
+    letter = _SUIT_WORD_TO_LETTER[suit]
+    ace, king, queen, jack, ten = (f"{r}{letter}" for r in "AKQJT")
+    return (
+        f"(hascard({seat_name},{ace})"
+        f" or (hascard({seat_name},{king}) and {suit}({seat_name})>=2)"
+        f" or (hascard({seat_name},{queen}) and {suit}({seat_name})>=3)"
+        f" or (hascard({seat_name},{jack}) and hascard({seat_name},{ten})"
+        f" and {suit}({seat_name})>=4))"
+    )
+
+
+def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
+    """Expands the `balanced`/`unbalanced`/`hcp_in_range`/`keycards`/
+    `stopper` macros into endplay's real dealer syntax. Must run before
+    substitute_seat's own hcp()/hascard()/suit-token rewriting -- its output
+    is already seat-qualified, so that later pass is a no-op on it, rather
+    than double-processing it."""
+    text = _HCP_IN_RANGE_RE.sub(lambda m: _expand_hcp_in_range(m, seat_name), text)
+    text = _BALANCED_RE.sub(lambda m: _expand_balanced(m, seat_name), text)
+    text = _UNBALANCED_RE.sub(f"(not(shape({seat_name}, {BALANCED_SHAPE_FRAGMENT})))", text)
+    text = _KEYCARDS_RE.sub(_expand_keycards(seat_name, trump), text)
+    text = _STOPPER_RE.sub(lambda m: _expand_stopper(m, seat_name), text)
+    return text
+
+
+def substitute_seat(text: str, seat: Player, trump: Optional[Denom] = None) -> str:
+    """Expands the balanced/unbalanced/hcp_in_range/keycards/stopper macros,
+    then rewrites seat-less hcp()/control()/loser()/aces-family/topN/
+    hascard()/suit-length terms in free text to be scoped to `seat` (and
+    normalizes hascard's card-token order), leaving already seat-qualified
+    terms untouched. `trump` (the contract's trump suit, if any) only
+    affects the `keycards` macro."""
     seat_name = _SEAT_NAMES[seat]
+    text = _expand_macros(text, seat_name, trump)
     placeholders: list[str] = []
 
-    def stash_hcp(m: "re.Match[str]") -> str:
-        placeholders.append(_rewrite_hcp_call(m, seat_name))
+    def stash(rewritten: str) -> str:
+        placeholders.append(rewritten)
         return f"\0{len(placeholders) - 1}\0"
 
-    masked = _HCP_CALL_RE.sub(stash_hcp, text)
+    masked = _SEAT_SUIT_CALL_RE.sub(lambda m: stash(_rewrite_seat_suit_call(m, seat_name)), text)
+    masked = _HASCARD_CALL_RE.sub(lambda m: stash(_rewrite_hascard_call(m, seat_name)), masked)
+    masked = _SEAT_SUIT_BARE_RE.sub(lambda m: f"{m.group(1)}({seat_name})", masked)
     masked = _SUIT_TOKEN_RE.sub(lambda m: f"{m.group(1)}({seat_name})", masked)
     return re.sub(r"\0(\d+)\0", lambda m: placeholders[int(m.group(1))], masked)
 
 
-def validate_free_text(text: str, seat: Player) -> Optional[str]:
+def validate_shape_pattern(pattern: str) -> Optional[str]:
+    """Returns None if `pattern` (e.g. "4432", "any 1xxx") parses as a
+    dealer shape pattern, else an error message suitable for display. Seat
+    doesn't affect whether a shape pattern is syntactically valid, so this
+    always checks against a fixed placeholder seat."""
+    try:
+        ConstraintInterpreter().parse(f"shape(north, {pattern})")
+    except Exception as e:
+        return str(e)
+    return None
+
+
+def _validate_fragment(fragment: str) -> None:
+    """Raises ConstraintError if `fragment` (already seat-qualified dealer
+    syntax, e.g. a compiled shape() call) doesn't parse -- used for
+    structured fields built from raw user text (shape patterns), which,
+    unlike the other structured fields, aren't otherwise guaranteed valid
+    just by construction."""
+    try:
+        ConstraintInterpreter().parse(fragment)
+    except Exception as e:  # pyparsing raises plain ParseException/ValueError
+        raise ConstraintError(f"invalid shape constraint: {e}")
+
+
+def validate_free_text(text: str, seat: Player, trump: Optional[Denom] = None) -> Optional[str]:
     """Returns None if `text` parses (after seat substitution), else an
     error message suitable for display to the user."""
     if not text.strip():
         return None
+    if _BLOCKED_FUNCTIONS_RE.search(text):
+        return (
+            "trick()/tricks() can't be used in constraints -- it re-solves double-dummy for "
+            "every candidate deal during sampling, which would make deal generation extremely slow"
+        )
     try:
-        ConstraintInterpreter().parse(substitute_seat(text, seat))
+        ConstraintInterpreter().parse(substitute_seat(text, seat, trump))
     except Exception as e:  # pyparsing raises plain ParseException/ValueError
         return str(e)
     return None
@@ -111,12 +309,27 @@ class SeatConstraints:
     suit_lengths: dict[Denom, SuitLengthRange] = field(default_factory=dict)
     hcp: HcpRange = field(default_factory=HcpRange)
     hcp_in_suit: list[HcpInSuitRange] = field(default_factory=list)
+    # Each entry is a raw dealer shape pattern, e.g. "4432" (exact suit
+    # order: spades-hearts-diamonds-clubs), "any 4432" (any suit order), or
+    # "any 1xxx" (a singleton in some suit, rest unconstrained). Multiple
+    # entries are OR'd together, same as endplay's own "pat1 + pat2" syntax.
+    shapes: list[str] = field(default_factory=list)
+    # Same pattern syntax as `shapes`, but subtracted from the match set
+    # instead of OR'd in (endplay's own "pat1 - pat2" syntax) -- "shapes
+    # matching any of `shapes` but none of `exclude_shapes`".
+    exclude_shapes: list[str] = field(default_factory=list)
+    balanced: bool = False  # shorthand for shape(seat, BALANCED_SHAPE_FRAGMENT)
+    unbalanced: bool = False  # shorthand for not(shape(seat, BALANCED_SHAPE_FRAGMENT))
     free_text: str = ""
 
-    def compile(self, seat: Player) -> list[str]:
+    def compile(self, seat: Player, trump: Optional[Denom] = None) -> list[str]:
         """Returns dealer-syntax fragments; the caller ANDs them together
         (via generate_deals' variadic *constraints, confirmed AND-combined
-        in the Phase 0 spike)."""
+        in the Phase 0 spike). `trump` (the contract's trump suit, if any)
+        only affects the free-text `keycards` macro."""
+        if self.balanced and self.unbalanced:
+            raise ConstraintError("a seat can't be both balanced and unbalanced")
+
         seat_name = _SEAT_NAMES[seat]
         fragments: list[str] = []
 
@@ -148,10 +361,24 @@ class SeatConstraints:
             if rng.max < 10:
                 fragments.append(f"hcp({seat_name},{suit_name}) <= {rng.max}")
 
+        shape_patterns = [s.strip() for s in self.shapes if s.strip()]
+        exclude_patterns = [s.strip() for s in self.exclude_shapes if s.strip()]
+        if shape_patterns or exclude_patterns:
+            base = " + ".join(shape_patterns) if shape_patterns else "xxxx"
+            combined = base + "".join(f" - {p}" for p in exclude_patterns)
+            fragment = f"shape({seat_name}, {combined})"
+            _validate_fragment(fragment)
+            fragments.append(fragment)
+
+        if self.balanced:
+            fragments.append(f"shape({seat_name}, {BALANCED_SHAPE_FRAGMENT})")
+        if self.unbalanced:
+            fragments.append(f"not(shape({seat_name}, {BALANCED_SHAPE_FRAGMENT}))")
+
         if self.free_text.strip():
-            error = validate_free_text(self.free_text, seat)
+            error = validate_free_text(self.free_text, seat, trump)
             if error is not None:
                 raise ConstraintError(f"invalid constraint for {seat_name}: {error}")
-            fragments.append(substitute_seat(self.free_text, seat))
+            fragments.append(substitute_seat(self.free_text, seat, trump))
 
         return fragments

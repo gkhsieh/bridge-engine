@@ -40,14 +40,32 @@ def test_sample_respects_hcp_constraint():
         assert hcp(deal.west) >= 10
 
 
-def test_sample_raises_when_constraints_are_unsatisfiable():
+def test_sample_falls_back_to_predeal_only_when_constraints_are_unsatisfiable():
+    # clubs(east)==13 and diamonds(east)==13 can't both hold (26 cards for
+    # one 13-card hand) -- genuinely unsatisfiable, so this should fall back
+    # to random deals consistent with just the predeal (N/S fixed hands),
+    # with a warning, rather than raising.
+    result = DealSampler().sample(
+        make_predeal(),
+        ["clubs(east) == 13", "diamonds(east) == 13"],
+        num_samples=5,
+        max_attempts=500,
+    )
+    assert len(result.deals) == 5
+    assert result.warning is not None
+    assert "known cards" in result.warning
+    for deal in result.deals:
+        assert str(deal.north) == "AKQJT98765432..."
+        assert str(deal.south) == ".AKQJT98765432.."
+
+
+def test_sample_raises_if_even_predeal_only_generation_fails(monkeypatch):
+    # Defensive-fallback-also-fails path -- essentially unreachable with a
+    # real (non-contradictory) predeal, so forced via monkeypatch.
+    sampler = DealSampler()
+    monkeypatch.setattr(sampler, "_generate", lambda *a, **k: [])
     with pytest.raises(DealGenerationError):
-        DealSampler().sample(
-            make_predeal(),
-            ["clubs(east) == 13", "diamonds(east) == 13"],
-            num_samples=5,
-            max_attempts=500,
-        )
+        sampler.sample(make_predeal(), ["clubs(east) == 13"], num_samples=5)
 
 
 def test_sample_warns_when_fewer_than_requested_are_found():

@@ -1,10 +1,12 @@
+import threading
+
 import pytest
 from endplay.types import Card, Denom, Player, Rank
 
 from backend.app.domain.constraints import SeatConstraints
 from backend.app.domain.contract import Contract
 from backend.app.domain.errors import DomainError
-from backend.app.domain.game import Game
+from backend.app.domain.game import Game, run_suggestions
 
 NORTH_HAND = "AKQJ.T987.654.32"
 SOUTH_HAND = "32.654.T987.AKQJ"
@@ -94,6 +96,69 @@ def test_new_play_after_undo_clears_redo_stack():
         game.redo_card()
 
 
+def test_diverging_after_undo_preserves_the_old_branch_for_jump_back():
+    game = new_game()
+    ace = card(Rank.RA, Denom.spades)
+    king = card(Rank.RK, Denom.spades)
+    game.play_card(Player.north, ace)
+    ace_node_id = game.current_path()[-1].id
+    game.undo_card()
+    game.play_card(Player.north, king)  # diverges -- but shouldn't destroy the ace branch
+    assert game.trick_state.play_history == [(Player.north, king)]
+
+    game.jump_to_node(ace_node_id)  # the old branch is still reachable
+    assert game.trick_state.play_history == [(Player.north, ace)]
+
+
+def test_replaying_the_same_card_does_not_disturb_the_existing_future():
+    game = new_game()
+    plays = [
+        (Player.north, card(Rank.RA, Denom.spades)),
+        (Player.east, card(Rank.R2, Denom.hearts)),
+        (Player.south, card(Rank.R2, Denom.spades)),
+        (Player.west, card(Rank.R2, Denom.diamonds)),
+    ]
+    for seat, c in plays:
+        game.play_card(seat, c)
+    game.undo_trick()  # back to before the trick; the trick is now the "future"
+    assert len(game.future_preview()) == 4
+
+    # Replaying the exact same first card of the trick should just walk back
+    # into the existing branch, not create a sibling that discards the rest.
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    assert len(game.trick_state.play_history) == 1
+    assert len(game.future_preview()) == 3  # the remaining 3 cards of the trick are still there
+    game.redo_trick()
+    assert len(game.trick_state.play_history) == 4
+    assert game.trick_state.ns_tricks_won == 1
+
+
+def test_jump_to_node_none_returns_to_the_very_start():
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    game.jump_to_node(None)
+    assert len(game.trick_state.play_history) == 0
+    assert not game.can_undo
+    assert len(game.future_preview()) == 1  # the ace play is still there to redo/jump into
+
+
+def test_jump_to_node_rejects_unknown_id():
+    game = new_game()
+    with pytest.raises(DomainError):
+        game.jump_to_node("not-a-real-node-id")
+
+
+def test_current_path_and_future_preview_reflect_pins_correctly():
+    # Pins share the tree but current_path()/future_preview() include them
+    # (kind == "pin") -- routes_game.py filters those out for the API's
+    # play_history/future_path, which only show actual card plays.
+    game = new_game()
+    game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    kinds = [n.kind for n in game.current_path()]
+    assert kinds == ["pin", "play"]
+
+
 def test_redo_trick_reapplies_up_to_next_boundary():
     game = new_game()
     plays = [
@@ -111,6 +176,55 @@ def test_redo_trick_reapplies_up_to_next_boundary():
     assert game.trick_state.ns_tricks_won == 1
 
 
+def test_pinned_card_can_be_undone_with_no_plays_yet():
+    # Regression test: add_known_card previously fell entirely outside the
+    # undo/redo history, so a pin made before any card was played couldn't
+    # be undone at all (undo_card's old guard was "current play count == 0
+    # -> nothing to undo", which ignored pins sitting in _history).
+    game = new_game()
+    game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
+    assert card(Rank.R5, Denom.clubs) in game.trick_state.known_west
+    assert game.can_undo
+    game.undo_card()
+    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_west
+    assert not game.can_undo
+
+
+def test_undo_card_after_a_pin_reverts_just_the_pin_not_the_play():
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
+    game.undo_card()
+    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_west
+    assert len(game.trick_state.play_history) == 1  # the play itself survives
+    assert game.trick_state.play_history[0] == (Player.north, card(Rank.RA, Denom.spades))
+
+
+def test_redo_card_reapplies_an_undone_pin():
+    game = new_game()
+    game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
+    game.undo_card()
+    game.redo_card()
+    assert card(Rank.R5, Denom.clubs) in game.trick_state.known_west
+
+
+def test_undo_trick_with_only_a_pin_and_no_plays_falls_back_to_undo_card():
+    game = new_game()
+    game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
+    game.undo_trick()
+    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_west
+    assert not game.can_undo
+
+
+def test_pinning_an_already_known_card_twice_does_not_break_redo_stack():
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    game.undo_card()
+    game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))  # a new action after an undo
+    with pytest.raises(DomainError):
+        game.redo_card()  # the old redo (re-playing SA) must have been cleared
+
+
 def test_undo_after_get_suggestions_still_works():
     # Ensures history/redo bookkeeping isn't disturbed by unrelated reads.
     game = new_game()
@@ -119,3 +233,66 @@ def test_undo_after_get_suggestions_still_works():
     game.get_suggestions()
     game.undo_card()
     assert len(game.trick_state.play_history) == 1
+
+
+def test_suggestions_request_is_immune_to_later_mutation():
+    # Regression test for a real bug: build_suggestions_request() snapshots
+    # everything a background thread needs (predeal, play history, etc.).
+    # If that snapshot were instead a live reference into Game, later plays/
+    # undo/redo on the main thread could mutate it mid-computation and hand
+    # DDS a self-inconsistent deal (this surfaced for real as a native
+    # "Sum X is not four" DDS error after undoing while a simulation was
+    # still starting up). Prove the snapshot is a true point-in-time copy:
+    # take it, then heavily mutate the live game, then confirm the snapshot
+    # still solves correctly and independently.
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    game.play_card(Player.east, card(Rank.R2, Denom.hearts))
+    request = game.build_suggestions_request()
+
+    # Heavily mutate the live game after the snapshot was taken.
+    game.play_card(Player.south, card(Rank.R2, Denom.spades))
+    game.play_card(Player.west, card(Rank.R2, Denom.diamonds))
+    game.undo_trick()
+    game.play_card(Player.north, card(Rank.RK, Denom.spades))
+
+    items = list(run_suggestions(request, game.sampler, game.solver))
+    kind, result = items[-1]
+    assert kind == "done"
+    assert result.suggestions
+    for s in result.suggestions:
+        assert 0 <= s.avg_tricks <= 13
+        assert 0 <= s.make_pct <= 100
+
+
+def test_run_suggestions_stops_immediately_if_already_cancelled():
+    game = new_game()
+    request = game.build_suggestions_request()
+    cancel_event = threading.Event()
+    cancel_event.set()
+    items = list(run_suggestions(request, game.sampler, game.solver, cancel_event))
+    assert items == [("cancelled", None)]
+
+
+def test_run_suggestions_stops_after_cancel_event_set_mid_run():
+    # Regression test: two suggestion jobs running at once used to both call
+    # into the (not thread-safe) native DDS library concurrently, corrupting
+    # its state -- surfacing as a native "Sum X is not four" error, and
+    # sometimes making one job appear to hang behind the other. A superseded
+    # job must stop promptly once told to, rather than running to completion.
+    game = new_game()
+    game.num_samples = 50  # enough samples that cancelling after the first is a real early-out
+    request = game.build_suggestions_request()
+    cancel_event = threading.Event()
+
+    seen_progress = 0
+    kind = None
+    for kind, payload in run_suggestions(request, game.sampler, game.solver, cancel_event):
+        if kind == "progress":
+            seen_progress += 1
+            cancel_event.set()  # cancel after the very first sample is solved
+        else:
+            break
+
+    assert kind == "cancelled"
+    assert seen_progress == 1  # stopped right after the first sample, not all 50

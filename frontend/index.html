@@ -37,17 +37,28 @@
           <legend>Contract</legend>
           <label>Level
             <select id="contract-level">
-              <option>1</option><option>2</option><option>3</option>
-              <option selected>4</option><option>5</option><option>6</option><option>7</option>
+              <option>1</option><option>2</option>
+              <option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option>
             </select>
           </label>
           <label>Strain
-            <select id="contract-strain">
-              <option value="C">Clubs</option>
-              <option value="D">Diamonds</option>
+            <div class="custom-select" id="contract-strain-select">
+              <button type="button" class="custom-select-trigger" id="contract-strain-trigger"
+                      aria-haspopup="listbox" aria-expanded="false">No Trump</button>
+              <ul class="custom-select-list" id="contract-strain-list" role="listbox" hidden>
+                <li role="option" data-value="NT" style="color:#1f2430" aria-selected="true">No Trump</li>
+                <li role="option" data-value="S" style="color:#1a5fb4">&spades; Spades</li>
+                <li role="option" data-value="H" style="color:#b3261e">&hearts; Hearts</li>
+                <li role="option" data-value="D" style="color:#d9720c">&diams; Diamonds</li>
+                <li role="option" data-value="C" style="color:#2f8f4e">&clubs; Clubs</li>
+              </ul>
+            </div>
+            <select id="contract-strain" hidden tabindex="-1" aria-hidden="true">
+              <option value="NT" selected>No Trump</option>
+              <option value="S">Spades</option>
               <option value="H">Hearts</option>
-              <option value="S" selected>Spades</option>
-              <option value="NT">No Trump</option>
+              <option value="D">Diamonds</option>
+              <option value="C">Clubs</option>
             </select>
           </label>
           <label>Opening lead
@@ -73,13 +84,54 @@
 
       </div>
 
+      <details class="constraint-reference">
+        <summary>Custom constraint syntax reference</summary>
+        <div class="constraint-reference-body">
+          <p><strong>Basics</strong> (bare word or seat-qualified; bare fills in the current seat):</p>
+          <ul>
+            <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
+            <li><code>spades</code> / <code>hearts</code> / <code>diamonds</code> / <code>clubs</code> &mdash; suit length</li>
+            <li><code>aces</code> / <code>kings</code> / <code>queens</code> / <code>jacks</code> / <code>tens</code> &mdash; count of that rank held</li>
+            <li><code>control</code> / <code>controls</code> (A=2, K=1), <code>loser</code> / <code>losers</code> (Losing Trick Count), <code>top2</code>&ndash;<code>top5</code> (count among the top 2&ndash;5 ranks) &mdash; all take an optional suit too, e.g. <code>control(hearts)</code></li>
+            <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere), combine with <code>+</code> (or) / <code>-</code> (exclude)</li>
+            <li><code>hascard(card)</code> &mdash; either card order works, e.g. <code>hascard(SK)</code> or <code>hascard(KS)</code></li>
+          </ul>
+          <p><strong>Our own shortcuts</strong> (not native to the underlying engine):</p>
+          <ul>
+            <li><code>balanced</code> / <code>balanced(min, max)</code> &mdash; 4333/4432/5332/5422 in any order, optionally ANDed with an HCP range</li>
+            <li><code>unbalanced</code> &mdash; the opposite of <code>balanced</code></li>
+            <li><code>hcp_in_range(min, max)</code> / <code>hcp_in_range(suit, min, max)</code></li>
+            <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
+            <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
+          </ul>
+          <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
+          <p><strong>Not available</strong>: <code>trick()</code>/<code>tricks()</code> are blocked (they'd re-run a full double-dummy solve for every candidate deal, making sampling extremely slow). <code>quality()</code> and <code>imp()</code> exist in name only and always error if used.</p>
+          <p>Example: <code>not(balanced and hcp_in_range(15, 17))</code></p>
+        </div>
+      </details>
+
       <div class="setup-error" id="setup-error"></div>
       <button type="submit" id="start-button">Start hand</button>
     </form>
   </section>
 
   <section id="table-view" hidden>
-    <div class="contract-banner" id="contract-banner"></div>
+    <div class="top-bar">
+      <button type="button" id="back-button" class="back-button">&larr; Back</button>
+      <div class="contract-banner" id="contract-banner"></div>
+    </div>
+
+    <div class="tricks-needed-control">
+      <label for="tricks-needed-input">Desired tricks</label>
+      <input type="number" id="tricks-needed-input" min="0" max="13">
+    </div>
+
+    <div class="autoplay-control">
+      <label>
+        <input type="checkbox" id="autoplay-singletons-checkbox" checked>
+        Autoplay singletons
+      </label>
+    </div>
 
     <div class="history-controls">
       <button type="button" class="history-button" id="undo-card-button">Undo card</button>
@@ -88,6 +140,7 @@
       <button type="button" class="history-button" id="redo-trick-button">Redo trick</button>
     </div>
 
+    <div class="compass-wrapper">
     <div class="compass">
       <div class="seat seat-north" id="seat-north">
         <div class="seat-label">North (dummy)</div>
@@ -96,6 +149,7 @@
       <div class="seat seat-west" id="seat-west">
         <div class="seat-label">West</div>
         <div class="hand-summary" id="summary-west"></div>
+        <div class="odds-panel" id="odds-west" hidden></div>
         <button type="button" class="edit-info-button" id="edit-info-toggle-west">Edit info</button>
         <div class="edit-info-panel" id="edit-info-panel-west" hidden></div>
         <div class="record-panel" id="record-panel-west" hidden>
@@ -107,6 +161,7 @@
       <div class="seat seat-east" id="seat-east">
         <div class="seat-label">East</div>
         <div class="hand-summary" id="summary-east"></div>
+        <div class="odds-panel" id="odds-east" hidden></div>
         <button type="button" class="edit-info-button" id="edit-info-toggle-east">Edit info</button>
         <div class="edit-info-panel" id="edit-info-panel-east" hidden></div>
         <div class="record-panel" id="record-panel-east" hidden>
@@ -119,6 +174,7 @@
         <div class="hand" id="hand-south"></div>
       </div>
     </div>
+    </div>
 
     <div class="tricks-row" id="tricks-row"></div>
 
@@ -129,9 +185,12 @@
 
     <div class="warning-banner" id="sample-warning" hidden></div>
 
-    <div class="result-banner" id="result-banner" hidden></div>
+    <div class="simulation-info" id="simulation-info" hidden>
+      <span id="simulation-count-label"></span>
+      <button type="button" id="simulate-more-button">Simulate more</button>
+    </div>
 
-    <button type="button" id="new-hand-button" hidden>New hand</button>
+    <div class="result-banner" id="result-banner" hidden></div>
   </section>
 </main>
 

@@ -1,10 +1,26 @@
+from endplay.types import Deal
 from fastapi import APIRouter, HTTPException
 
 from backend.app.domain.constraints import validate_free_text
+from backend.app.domain.errors import DealGenerationError
+from backend.app.domain.sampler import DealSampler
+from backend.app.domain.trick_state import hand_string
 
-from .schemas import ConstraintValidateRequest, ConstraintValidateResponse, str_to_seat
+from .constraint_building import build_seat_constraints
+from .schemas import (
+    ConstraintValidateRequest,
+    ConstraintValidateResponse,
+    GenerateExamplesRequest,
+    GenerateExamplesResponse,
+    str_to_card,
+    str_to_seat,
+    str_to_strain,
+)
 
 router = APIRouter(prefix="/api/constraints", tags=["constraints"])
+
+NUM_EXAMPLE_HANDS = 10
+EXAMPLES_MAX_ATTEMPTS = 500
 
 
 @router.post("/validate", response_model=ConstraintValidateResponse)
@@ -16,5 +32,74 @@ def validate_constraint(request: ConstraintValidateRequest) -> ConstraintValidat
     if seat.name not in ("east", "west"):
         raise HTTPException(status_code=422, detail="constraints can only be validated for East/West")
 
-    error = validate_free_text(request.text, seat)
+    trump = None
+    if request.strain:
+        try:
+            trump = str_to_strain(request.strain)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    error = validate_free_text(request.text, seat, trump)
     return ConstraintValidateResponse(valid=error is None, error=error)
+
+
+@router.post("/examples", response_model=GenerateExamplesResponse)
+def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesResponse:
+    """Previews up to NUM_EXAMPLE_HANDS random hands satisfying the given
+    seat's constraints -- no game/predeal involved, just a fully random deal
+    (all 4 hands) filtered by that seat's fragments, so the user can sanity
+    -check a constraint before starting a real hand with it. Never falls
+    back to ignoring the constraints on failure (unlike in-game sampling) --
+    that would misleadingly show hands that don't actually satisfy what was
+    typed, so an outright "not found" warning is used instead."""
+    try:
+        seat = str_to_seat(request.seat)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if seat.name not in ("east", "west"):
+        raise HTTPException(status_code=422, detail="examples can only be generated for East/West")
+
+    trump = None
+    if request.strain:
+        try:
+            trump = str_to_strain(request.strain)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+    constraints = build_seat_constraints(request.constraints, seat, "constraints", trump)
+    fragments = constraints.compile(seat, trump)
+
+    try:
+        known_cards = {str_to_card(c) for c in request.known_cards}
+        north_cards = {str_to_card(c) for c in request.north_cards}
+        south_cards = {str_to_card(c) for c in request.south_cards}
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    overlap = known_cards & (north_cards | south_cards)
+    if overlap:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{', '.join(str(c) for c in overlap)} already in North/South's hand",
+        )
+
+    predeal = Deal()
+    if known_cards:
+        setattr(predeal, seat.name, hand_string(known_cards))
+    if north_cards:
+        predeal.north = hand_string(north_cards)
+    if south_cards:
+        predeal.south = hand_string(south_cards)
+
+    try:
+        result = DealSampler().sample_without_fallback(
+            predeal, fragments, num_samples=NUM_EXAMPLE_HANDS, max_attempts=EXAMPLES_MAX_ATTEMPTS
+        )
+    except DealGenerationError:
+        return GenerateExamplesResponse(
+            hands=[],
+            warning=f"no deals satisfying these constraints were found in {EXAMPLES_MAX_ATTEMPTS} attempts",
+        )
+
+    hands = [str(deal.west if seat.name == "west" else deal.east) for deal in result.deals]
+    return GenerateExamplesResponse(hands=hands, warning=result.warning)

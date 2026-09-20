@@ -64,6 +64,10 @@ def str_to_suit(s: str) -> Denom:
     return _SUIT_TO_DENOM[s]
 
 
+def suit_to_str(denom: Denom) -> str:
+    return _DENOM_TO_SUIT[denom]
+
+
 # --- Request models ---
 
 
@@ -87,6 +91,13 @@ class SeatConstraintsModel(BaseModel):
     suit_lengths: dict[str, SuitLengthRangeModel] = Field(default_factory=dict)
     hcp: HcpRangeModel = Field(default_factory=HcpRangeModel)
     hcp_in_suit: list[HcpInSuitRangeModel] = Field(default_factory=list)
+    # Raw dealer shape patterns, e.g. "4432", "any 4432", "any 1xxx"; OR'd
+    # together. See constraints.SeatConstraints.shapes.
+    shapes: list[str] = Field(default_factory=list)
+    # Same pattern syntax, subtracted from the match set instead of OR'd in.
+    exclude_shapes: list[str] = Field(default_factory=list)
+    balanced: bool = False
+    unbalanced: bool = False
     free_text: str = ""
 
 
@@ -112,14 +123,59 @@ class UndoRedoRequest(BaseModel):
     scope: str = "card"  # "card" or "trick"
 
 
+class JumpRequest(BaseModel):
+    node_id: Optional[str] = None  # None jumps back to the very start of the hand
+
+
 class SeatInfoUpdateRequest(BaseModel):
     constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
     known_cards: list[str] = Field(default_factory=list)  # additional cards to pin
 
 
+class TricksNeededRequest(BaseModel):
+    tricks_needed: Optional[int] = Field(None, ge=0, le=13)  # None resets to level+6
+
+
+class StartSuggestionsRequest(BaseModel):
+    # None uses the sampler's normal default; set higher for a "simulate
+    # more" retry after a previous attempt under tight constraints only
+    # found some of the requested samples.
+    max_attempts: Optional[int] = Field(None, ge=1_000, le=5_000_000)
+    # True merges this batch's results into the previous batch for the same
+    # position (weighted by sample count) instead of replacing them --
+    # "simulate more" to get a bigger, more accurate combined sample.
+    accumulate: bool = False
+
+
 class ConstraintValidateRequest(BaseModel):
     seat: str
     text: str
+    # Optional: the contract strain currently selected in the setup form, so
+    # a `keycards` macro in the text can be resolved against the real trump
+    # suit rather than defaulting to "no trump" (aces only) during live
+    # validation. S/H/D/C/NT, same as GameSetupRequest.strain.
+    strain: Optional[str] = None
+
+
+class GenerateExamplesRequest(BaseModel):
+    seat: str
+    constraints: SeatConstraintsModel
+    # Optional, same reasoning as ConstraintValidateRequest.strain.
+    strain: Optional[str] = None
+    # Cards already pinned to this seat (the setup form's "known cards"
+    # field) -- fixed into the preview's predeal, same as a real game does.
+    known_cards: list[str] = Field(default_factory=list)
+    # Whatever's currently entered in the setup form's North/South hand
+    # fields (possibly partial, mid-edit) -- pinned into the preview's
+    # predeal too, so a generated example can never show this seat holding
+    # a card North or South already has.
+    north_cards: list[str] = Field(default_factory=list)
+    south_cards: list[str] = Field(default_factory=list)
+
+
+class GenerateExamplesResponse(BaseModel):
+    hands: list[str] = Field(default_factory=list)  # PBN shorthand, e.g. "AKQJ.T987.654.32"
+    warning: Optional[str] = None
 
 
 # --- Response models ---
@@ -136,6 +192,7 @@ class GameStateResponse(BaseModel):
     strain: str
     declarer: str
     on_lead: str
+    tricks_needed: int
     north_hand: list[str]
     south_hand: list[str]
     east_known: list[str]
@@ -146,9 +203,16 @@ class GameStateResponse(BaseModel):
     current_trick: list[dict]
     ns_tricks_won: int
     ew_tricks_won: int
-    play_history: list[dict]
+    play_history: list[dict]  # each {"node_id", "seat", "card"} -- node_id targets POST .../jump
+    # Preview of the continuation that's still available on a plain redo
+    # (the most-recently-active branch from here forward), shown grayed out
+    # ahead of the current position; same shape as play_history. Empty once
+    # you've diverged past wherever you last explored.
+    future_path: list[dict] = Field(default_factory=list)
     is_complete: bool
     current_turn_options: list[str]
+    can_undo: bool
+    can_redo: bool
 
 
 class CardSuggestionModel(BaseModel):
@@ -157,6 +221,14 @@ class CardSuggestionModel(BaseModel):
     make_pct: float
 
 
+class CardHoldingModel(BaseModel):
+    card: str
+    west_pct: float
+    east_pct: float
+
+
 class SuggestionsResponse(BaseModel):
     suggestions: list[CardSuggestionModel]
     warning: Optional[str] = None
+    holding_probabilities: list[CardHoldingModel] = Field(default_factory=list)
+    sample_count: int = 0

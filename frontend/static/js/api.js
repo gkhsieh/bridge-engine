@@ -5,6 +5,12 @@ const SUIT_SYMBOL = { S: "♠", H: "♥", D: "♦", C: "♣" };
 const SUIT_ORDER = ["S", "H", "D", "C"];
 const RANK_ORDER = ["A", "K", "Q", "J", "T", "9", "8", "7", "6", "5", "4", "3", "2"];
 const SEAT_NAME = { N: "North", E: "East", S: "South", W: "West" };
+const SUIT_COLOR_VAR = {
+  S: "var(--suit-spades)",
+  H: "var(--suit-hearts)",
+  D: "var(--suit-diamonds)",
+  C: "var(--suit-clubs)",
+};
 
 // Parses a wire-format card like "SA" into { suit: "S", rank: "A" }.
 function parseCard(cardStr) {
@@ -19,6 +25,15 @@ function sortCards(cards) {
     if (sa !== sb) return sa - sb;
     return RANK_ORDER.indexOf(a[1]) - RANK_ORDER.indexOf(b[1]);
   });
+}
+
+// Splits a comma-separated text field (e.g. "4432, any 1xxx") into a list
+// of trimmed, non-empty entries.
+function parseCommaList(str) {
+  return str
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
 }
 
 // Normalizes a hand-shorthand string: trims each of the 4 dot-separated
@@ -63,6 +78,46 @@ function parseHandShorthand(str, requireFull) {
   return { cards };
 }
 
+// Inverse of parseHandShorthand: formats a list of wire-format cards back
+// into the same PBN-style shorthand string used for the hand/known-cards
+// input fields, e.g. ["C5", "S2"] -> "2...5".
+function cardsToShorthand(cards) {
+  const groups = groupBySuit(cards);
+  return SUIT_ORDER.map((s) => groups[s].map((c) => c[1]).join("")).join(".");
+}
+
+// Sums standard 4-3-2-1 HCP from a PBN-shorthand hand string.
+function computeHcp(handStr) {
+  const values = { A: 4, K: 3, Q: 2, J: 1 };
+  let total = 0;
+  for (const ch of handStr) {
+    total += values[ch] || 0;
+  }
+  return total;
+}
+
+// Renders a PBN-shorthand hand string (e.g. "AKQJ.T987.654.32") as 5 grid
+// cells appended to `container` -- one per suit (symbol + cards, "-" for a
+// void, colored per SUIT_COLOR_VAR) plus an HCP cell. `container` is
+// expected to be a `.examples-grid` (display:grid, 5 columns) so cells from
+// every hand line up into the same columns. Used for "generate examples"
+// previews, a different display style from the dotted shorthand used in
+// the actual input fields.
+function renderExampleHandCells(container, handStr) {
+  const parts = normalizeHandString(handStr).split(".");
+  SUIT_ORDER.forEach((suit, i) => {
+    const cell = document.createElement("span");
+    cell.className = "example-cell";
+    cell.style.color = SUIT_COLOR_VAR[suit];
+    cell.textContent = `${SUIT_SYMBOL[suit]}${parts[i] || "-"}`;
+    container.appendChild(cell);
+  });
+  const hcpCell = document.createElement("span");
+  hcpCell.className = "example-cell example-hcp";
+  hcpCell.textContent = `${computeHcp(handStr)} HCP`;
+  container.appendChild(hcpCell);
+}
+
 // Groups wire-format card strings by suit, each sorted high to low, e.g.
 // { S: ["SA","SK"], H: [...], D: [...], C: [...] }.
 function groupBySuit(cards) {
@@ -84,7 +139,7 @@ function chunk(arr, size) {
 function renderCardElement(cardStr, compact = false) {
   const { suit, rank } = parseCard(cardStr);
   const el = document.createElement("div");
-  el.className = "card " + (suit === "H" || suit === "D" ? "red" : "black");
+  el.className = "card suit-" + suit.toLowerCase();
   el.dataset.card = cardStr;
   const rankSpan = document.createElement("span");
   rankSpan.className = "rank";
@@ -97,6 +152,284 @@ function renderCardElement(cardStr, compact = false) {
     el.appendChild(suitSpan);
   }
   return el;
+}
+
+function suitName(suit) {
+  return { S: "spades", H: "hearts", D: "diamonds", C: "clubs" }[suit];
+}
+
+// Falls back to a sane default instead of sending NaN/null when a numeric
+// field is left blank or otherwise unparseable.
+function intOrDefault(value, fallback) {
+  const n = parseInt(value, 10);
+  return Number.isNaN(n) ? fallback : n;
+}
+
+// onChange (optional): called after this row is added AND after it's
+// removed, so a caller can e.g. re-enable an "add" button once a suit frees
+// up (there's only one row per suit -- see buildConstraintFields).
+function addHcpInSuitRow(container, initial, onChange) {
+  const row = document.createElement("div");
+  row.className = "hcp-in-suit-row";
+
+  const suitSelect = document.createElement("select");
+  SUIT_ORDER.forEach((s) => {
+    const opt = document.createElement("option");
+    opt.value = s;
+    opt.textContent = SUIT_SYMBOL[s];
+    suitSelect.appendChild(opt);
+  });
+  if (initial && initial.suit) suitSelect.value = initial.suit;
+
+  const minInput = document.createElement("input");
+  minInput.type = "number";
+  minInput.min = 0;
+  minInput.max = 10;
+  minInput.value = initial && initial.min !== undefined ? initial.min : "";
+  minInput.placeholder = "0";
+  minInput.title = "min HCP";
+
+  const maxInput = document.createElement("input");
+  maxInput.type = "number";
+  maxInput.min = 0;
+  maxInput.max = 10;
+  maxInput.value = initial && initial.max !== undefined ? initial.max : "";
+  maxInput.placeholder = "10";
+  maxInput.title = "max HCP";
+
+  const removeButton = document.createElement("button");
+  removeButton.type = "button";
+  removeButton.textContent = "✕";
+  removeButton.addEventListener("click", () => {
+    row.remove();
+    if (onChange) onChange();
+  });
+
+  row.appendChild(document.createTextNode("HCP in"));
+  row.appendChild(suitSelect);
+  row.appendChild(minInput);
+  row.appendChild(document.createTextNode("to"));
+  row.appendChild(maxInput);
+  row.appendChild(removeButton);
+  container.appendChild(row);
+  if (onChange) onChange();
+}
+
+// Builds the full set of structured constraint fields (suit-length grid,
+// HCP range, repeatable HCP-in-suit rows, free-text box with live
+// validation) into `container`, used identically by the setup form and the
+// mid-hand "Edit info" panel. `idPrefix` namespaces element ids so both can
+// exist on the page at once; `seat` ("E"/"W") is needed for the free-text
+// validate call; `initial` (optional) pre-populates from an existing
+// SeatConstraintsModel-shaped object instead of starting blank/default.
+function buildConstraintFields(container, idPrefix, seat, initial) {
+  const suitGrid = document.createElement("div");
+  suitGrid.className = "suit-length-grid";
+  SUIT_ORDER.forEach((suit) => {
+    const label = document.createElement("span");
+    label.className = "suit-symbol";
+    label.textContent = SUIT_SYMBOL[suit];
+    label.style.color = SUIT_COLOR_VAR[suit];
+
+    const rng = initial && initial.suit_lengths && initial.suit_lengths[suit];
+    const minInput = document.createElement("input");
+    minInput.type = "number";
+    minInput.min = 0;
+    minInput.max = 13;
+    minInput.value = rng ? rng.min : "";
+    minInput.placeholder = "0";
+    minInput.id = `${idPrefix}-suit-${suit}-min`;
+    minInput.title = `min ${suitName(suit)}`;
+
+    const maxInput = document.createElement("input");
+    maxInput.type = "number";
+    maxInput.min = 0;
+    maxInput.max = 13;
+    maxInput.value = rng ? rng.max : "";
+    maxInput.placeholder = "13";
+    maxInput.id = `${idPrefix}-suit-${suit}-max`;
+    maxInput.title = `max ${suitName(suit)}`;
+
+    suitGrid.appendChild(label);
+    suitGrid.appendChild(minInput);
+    suitGrid.appendChild(maxInput);
+  });
+  container.appendChild(suitGrid);
+
+  const hcpRow = document.createElement("div");
+  hcpRow.className = "hcp-range-row";
+  const hcpLabel = document.createElement("label");
+  hcpLabel.textContent = "HCP";
+  const hcpMin = document.createElement("input");
+  hcpMin.type = "number";
+  hcpMin.min = 0;
+  hcpMin.max = 37;
+  hcpMin.value = initial ? initial.hcp.min : "";
+  hcpMin.placeholder = "0";
+  hcpMin.id = `${idPrefix}-hcp-min`;
+  const hcpMax = document.createElement("input");
+  hcpMax.type = "number";
+  hcpMax.min = 0;
+  hcpMax.max = 37;
+  hcpMax.value = initial ? initial.hcp.max : "";
+  hcpMax.placeholder = "37";
+  hcpMax.id = `${idPrefix}-hcp-max`;
+  hcpRow.append(hcpLabel, hcpMin, document.createTextNode("to"), hcpMax);
+  container.appendChild(hcpRow);
+
+  const hcpInSuitContainer = document.createElement("div");
+  hcpInSuitContainer.id = `${idPrefix}-hcp-in-suit-rows`;
+  container.appendChild(hcpInSuitContainer);
+
+  const addRowButton = document.createElement("button");
+  addRowButton.type = "button";
+  addRowButton.className = "add-row-button";
+  addRowButton.textContent = "+ HCP in a suit";
+
+  // One row per suit, max -- there's no benefit to a 5th "HCP in a suit"
+  // row, and each new row defaults to a suit not already used instead of
+  // always defaulting to spades (which the user just has to change anyway).
+  function nextUnusedHcpSuit() {
+    const used = new Set(
+      Array.from(hcpInSuitContainer.querySelectorAll(".hcp-in-suit-row select")).map((s) => s.value)
+    );
+    return SUIT_ORDER.find((s) => !used.has(s)) || SUIT_ORDER[0];
+  }
+  function refreshHcpAddButton() {
+    addRowButton.disabled =
+      hcpInSuitContainer.querySelectorAll(".hcp-in-suit-row").length >= SUIT_ORDER.length;
+  }
+  addRowButton.addEventListener("click", () => {
+    addHcpInSuitRow(hcpInSuitContainer, { suit: nextUnusedHcpSuit() }, refreshHcpAddButton);
+  });
+
+  if (initial) {
+    initial.hcp_in_suit.forEach((rng) => addHcpInSuitRow(hcpInSuitContainer, rng, refreshHcpAddButton));
+  }
+  refreshHcpAddButton();
+  container.appendChild(addRowButton);
+
+  const shapeRow = document.createElement("div");
+  shapeRow.className = "shape-fields-row";
+  const shapeLabel = document.createElement("label");
+  shapeLabel.textContent = "Exact shape(s)";
+  const shapeInput = document.createElement("input");
+  shapeInput.type = "text";
+  shapeInput.id = `${idPrefix}-shapes`;
+  shapeInput.autocomplete = "off";
+  shapeInput.placeholder = "e.g. 4432, any 1xxx";
+  if (initial && initial.shapes) shapeInput.value = initial.shapes.join(", ");
+  shapeRow.append(shapeLabel, shapeInput);
+  container.appendChild(shapeRow);
+
+  const excludeShapeRow = document.createElement("div");
+  excludeShapeRow.className = "shape-fields-row";
+  const excludeShapeLabel = document.createElement("label");
+  excludeShapeLabel.textContent = "Exclude shape(s)";
+  const excludeShapeInput = document.createElement("input");
+  excludeShapeInput.type = "text";
+  excludeShapeInput.id = `${idPrefix}-exclude-shapes`;
+  excludeShapeInput.autocomplete = "off";
+  excludeShapeInput.placeholder = "e.g. any 4333";
+  if (initial && initial.exclude_shapes) excludeShapeInput.value = initial.exclude_shapes.join(", ");
+  excludeShapeRow.append(excludeShapeLabel, excludeShapeInput);
+  container.appendChild(excludeShapeRow);
+
+  const balancedRow = document.createElement("div");
+  balancedRow.className = "balanced-row";
+  const balancedCheckbox = document.createElement("input");
+  balancedCheckbox.type = "checkbox";
+  balancedCheckbox.id = `${idPrefix}-balanced`;
+  balancedCheckbox.checked = initial ? !!initial.balanced : false;
+  const balancedLabel = document.createElement("label");
+  balancedLabel.htmlFor = `${idPrefix}-balanced`;
+  balancedLabel.textContent = "Balanced (4333/4432/5332/5422, any suit order)";
+  balancedRow.append(balancedCheckbox, balancedLabel);
+
+  const unbalancedCheckbox = document.createElement("input");
+  unbalancedCheckbox.type = "checkbox";
+  unbalancedCheckbox.id = `${idPrefix}-unbalanced`;
+  unbalancedCheckbox.checked = initial ? !!initial.unbalanced : false;
+  const unbalancedLabel = document.createElement("label");
+  unbalancedLabel.htmlFor = `${idPrefix}-unbalanced`;
+  unbalancedLabel.textContent = "Unbalanced";
+  balancedRow.append(unbalancedCheckbox, unbalancedLabel);
+
+  // Mutually exclusive -- checking one unchecks the other.
+  balancedCheckbox.addEventListener("change", () => {
+    if (balancedCheckbox.checked) unbalancedCheckbox.checked = false;
+  });
+  unbalancedCheckbox.addEventListener("change", () => {
+    if (unbalancedCheckbox.checked) balancedCheckbox.checked = false;
+  });
+
+  container.appendChild(balancedRow);
+
+  const freeTextRow = document.createElement("div");
+  freeTextRow.className = "free-text-row";
+  const freeTextArea = document.createElement("textarea");
+  freeTextArea.id = `${idPrefix}-freetext`;
+  freeTextArea.placeholder =
+    "e.g. hearts==1, balanced(15,17), keycards>=3, hascard(SK), aces+kings>=3";
+  if (initial) freeTextArea.value = initial.free_text;
+  const validateButton = document.createElement("button");
+  validateButton.type = "button";
+  validateButton.className = "validate-button";
+  validateButton.textContent = "Validate";
+  const msgEl = document.createElement("div");
+  msgEl.className = "field-error";
+  msgEl.id = `${idPrefix}-freetext-msg`;
+  validateButton.addEventListener("click", () => {
+    const text = freeTextArea.value.trim();
+    if (!text) {
+      msgEl.textContent = "";
+      return;
+    }
+    Api.validateConstraint(seat, text)
+      .then((resp) => {
+        msgEl.style.color = resp.valid ? "var(--make-high)" : "var(--red-suit)";
+        msgEl.textContent = resp.valid ? "✓ valid" : resp.error;
+      })
+      .catch((err) => {
+        msgEl.style.color = "var(--red-suit)";
+        msgEl.textContent = `couldn't validate: ${err.message}`;
+      });
+  });
+  freeTextRow.append(freeTextArea, validateButton, msgEl);
+  container.appendChild(freeTextRow);
+}
+
+// Reads back the fields built by buildConstraintFields() into a
+// SeatConstraintsModel-shaped object.
+function readConstraintFields(idPrefix) {
+  const suit_lengths = {};
+  SUIT_ORDER.forEach((s) => {
+    const min = intOrDefault(document.getElementById(`${idPrefix}-suit-${s}-min`).value, 0);
+    const max = intOrDefault(document.getElementById(`${idPrefix}-suit-${s}-max`).value, 13);
+    if (min !== 0 || max !== 13) {
+      suit_lengths[s] = { min, max };
+    }
+  });
+  const hcp = {
+    min: intOrDefault(document.getElementById(`${idPrefix}-hcp-min`).value, 0),
+    max: intOrDefault(document.getElementById(`${idPrefix}-hcp-max`).value, 37),
+  };
+  const hcp_in_suit = [];
+  document.querySelectorAll(`#${idPrefix}-hcp-in-suit-rows .hcp-in-suit-row`).forEach((row) => {
+    const select = row.querySelector("select");
+    const inputs = row.querySelectorAll("input");
+    hcp_in_suit.push({
+      suit: select.value,
+      min: intOrDefault(inputs[0].value, 0),
+      max: intOrDefault(inputs[1].value, 10),
+    });
+  });
+  const shapes = parseCommaList(document.getElementById(`${idPrefix}-shapes`).value);
+  const exclude_shapes = parseCommaList(document.getElementById(`${idPrefix}-exclude-shapes`).value);
+  const balanced = document.getElementById(`${idPrefix}-balanced`).checked;
+  const unbalanced = document.getElementById(`${idPrefix}-unbalanced`).checked;
+  const free_text = document.getElementById(`${idPrefix}-freetext`).value.trim();
+  return { suit_lengths, hcp, hcp_in_suit, shapes, exclude_shapes, balanced, unbalanced, free_text };
 }
 
 const Api = (() => {
@@ -125,13 +458,22 @@ const Api = (() => {
   // Starts the simulation job and polls it to completion using plain JSON
   // fetches (the same proven request pattern as every other endpoint,
   // rather than a streamed response body). Calls onProgress(completed,
-  // total) as the background job reports progress and onDone(suggestions,
-  // warning) once finished. shouldContinue() is checked before each poll so
-  // a stale request (e.g. after a new card was played) stops cleanly
-  // instead of polling forever.
-  async function pollSuggestions(gameId, onProgress, onDone, onError, shouldContinue) {
+  // total) as the background job reports progress and
+  // onDone(suggestions, warning, holdingProbabilities, sampleCount) once
+  // finished. shouldContinue() is checked before each poll so a stale
+  // request (e.g. after a new card was played) stops cleanly instead of
+  // polling forever. maxAttempts (optional) raises the deal-search budget
+  // above the server's default. accumulate (optional) merges this batch's
+  // results into the previous batch for the same position (weighted by
+  // sample count) instead of replacing them -- "simulate more".
+  async function pollSuggestions(gameId, onProgress, onDone, onError, shouldContinue, maxAttempts, accumulate) {
     try {
-      const startResp = await fetch(`/api/game/${gameId}/suggestions/start`, { method: "POST" });
+      const startOpts = { method: "POST" };
+      if (maxAttempts || accumulate) {
+        startOpts.headers = { "Content-Type": "application/json" };
+        startOpts.body = JSON.stringify({ max_attempts: maxAttempts || null, accumulate: !!accumulate });
+      }
+      const startResp = await fetch(`/api/game/${gameId}/suggestions/start`, startOpts);
       if (!startResp.ok) {
         const body = await startResp.json().catch(() => null);
         const detail = body && body.detail ? body.detail : `${startResp.status}`;
@@ -159,7 +501,12 @@ const Api = (() => {
           onProgress(body.completed, body.total);
           setTimeout(poll, 120);
         } else if (body.status === "done") {
-          onDone(body.suggestions, body.warning);
+          onDone(body.suggestions, body.warning, body.holding_probabilities || [], body.sample_count || 0);
+        } else if (body.status === "cancelled") {
+          // Superseded by a later play/undo/redo/tricks-needed change on
+          // the server before it finished -- shouldContinue() should
+          // already have caught this locally, but treat it as a quiet
+          // no-op rather than an error either way.
         } else {
           onError(new Error(body.message || "suggestions failed"));
         }
@@ -188,7 +535,27 @@ const Api = (() => {
     redoCard: (gameId) => request("POST", `/api/game/${gameId}/redo`, { scope: "card" }),
     redoTrick: (gameId) => request("POST", `/api/game/${gameId}/redo`, { scope: "trick" }),
 
+    // node_id from a play_history/future_path entry; null goes back to the
+    // very start of the hand. Jumps never discard anything -- any branch
+    // not on the path to the target stays reachable by jumping again.
+    jumpToNode: (gameId, nodeId) => request("POST", `/api/game/${gameId}/jump`, { node_id: nodeId }),
+
     updateSeatInfo: (gameId, seat, constraints, knownCards) =>
       request("POST", `/api/game/${gameId}/seats/${seat}/info`, { constraints, known_cards: knownCards }),
+
+    getSeatInfo: (gameId, seat) => request("GET", `/api/game/${gameId}/seats/${seat}/info`),
+
+    setTricksNeeded: (gameId, tricksNeeded) =>
+      request("POST", `/api/game/${gameId}/tricks-needed`, { tricks_needed: tricksNeeded }),
+
+    generateExamples: (seat, constraints, strain, knownCards, northCards, southCards) =>
+      request("POST", "/api/constraints/examples", {
+        seat,
+        constraints,
+        strain,
+        known_cards: knownCards,
+        north_cards: northCards,
+        south_cards: southCards,
+      }),
   };
 })();

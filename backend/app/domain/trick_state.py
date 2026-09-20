@@ -31,9 +31,11 @@ _SUITS = (Denom.spades, Denom.hearts, Denom.diamonds, Denom.clubs)
 _ALL_CARDS = [Card(rank=r, suit=s) for s in _SUITS for r in Rank]
 
 
-def _hand_string(cards: set[Card]) -> str:
+def hand_string(cards: set[Card]) -> str:
     """Renders a set of cards as a PBN-style partial-hand string, e.g. a
-    hand holding only the 5 and 2 of clubs becomes "...52"."""
+    hand holding only the 5 and 2 of clubs becomes "...52". Public so
+    routes_constraints.py's "generate examples" preview can pin known cards
+    into its own predeal the same way predeal() does here."""
     by_suit: dict[Denom, list[Rank]] = {s: [] for s in _SUITS}
     for card in cards:
         by_suit[card.suit].append(card.rank)
@@ -120,7 +122,34 @@ class TrickState:
         my_ledger = self.known_west if self.curplayer is Player.west else self.known_east
         already_played = {c for _, c in self.play_history}
         pool = set(self._unaccounted_cards()) | (my_ledger - already_played)
+
+        curtrick = self.deal.curtrick
+        if curtrick:
+            led_suit = curtrick[0].suit
+            pinned_of_led_suit = {c for c in my_ledger - already_played if c.suit == led_suit}
+            if pinned_of_led_suit:
+                # A card of the led suit is already pinned to this seat
+                # specifically (e.g. via a void inference from an earlier
+                # discard elsewhere in the trick), so they're proven to hold
+                # the suit and must follow it -- restrict to cards of that
+                # suit only. Without this, a defender known to be the only
+                # possible holder of a suit could still be offered an
+                # off-suit card here, which then corrupts predeal() (the
+                # same card ends up owed to two different seats) and DDS
+                # chokes on the resulting sample downstream.
+                pool = {c for c in pool if c.suit == led_suit}
         return list(pool)
+
+    def _is_north_south_card(self, card: Card) -> bool:
+        """True if `card` belongs to North or South, whether or not it's
+        already been played -- self.deal.north/south alone only reflects
+        what's still *remaining* in hand (from_hand=True removes a card the
+        moment it's played), so checking only those would miss an
+        already-played N/S card and let it be wrongly pinned to a
+        defender's ledger too."""
+        if card in self.deal.north or card in self.deal.south:
+            return True
+        return any(s in _KNOWN_HAND_SEATS and c == card for s, c in self.play_history)
 
     def _known_seat_legal_moves(self, seat: Player) -> list[Card]:
         hand = self.deal.north if seat is Player.north else self.deal.south
@@ -147,7 +176,7 @@ class TrickState:
         as the user infers more. Idempotent if already pinned to this seat."""
         if seat not in (Player.east, Player.west):
             raise IllegalPlayError("only East/West cards can be pinned to the ledger")
-        if card in self.deal.north or card in self.deal.south:
+        if self._is_north_south_card(card):
             raise IllegalPlayError(f"{card} is already known to be in North/South's hand")
         other_ledger = self.known_west if seat is Player.east else self.known_east
         if card in other_ledger:
@@ -169,8 +198,8 @@ class TrickState:
         predeal = Deal()
         predeal.north = self.original_north_hand
         predeal.south = self.original_south_hand
-        predeal.east = _hand_string(self.known_east)
-        predeal.west = _hand_string(self.known_west)
+        predeal.east = hand_string(self.known_east)
+        predeal.west = hand_string(self.known_west)
         return predeal
 
     def play(self, seat: Player, card: Card) -> None:
@@ -184,6 +213,8 @@ class TrickState:
             if card not in self._known_seat_legal_moves(seat):
                 raise IllegalPlayError(f"{card} is not a legal play for {seat.name}")
         else:
+            if self._is_north_south_card(card):
+                raise IllegalPlayError(f"{card} is already known to be in North/South's hand")
             other_ledger = self.known_west if seat is Player.east else self.known_east
             if card in other_ledger:
                 raise IllegalPlayError(f"{card} is already known to belong to a different seat")

@@ -8,9 +8,11 @@ from typing import Optional
 
 from endplay.types import Deal
 from endplay.dealer import generate_deals
-from endplay.dealer.generate import DealNotGeneratedWarning
 
 from .errors import DealGenerationError
+from .native_lock import dds_native_lock
+
+DEFAULT_MAX_ATTEMPTS = 200_000
 
 
 @dataclass
@@ -29,22 +31,30 @@ class DealSampler:
         predeal: Deal,
         constraint_fragments: list[str],
         num_samples: int,
-        max_attempts: int = 200_000,
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     ) -> SampleResult:
         if num_samples <= 0:
             raise ValueError("num_samples must be positive")
 
-        with warnings.catch_warnings(record=True):
-            warnings.simplefilter("ignore")
-            deals = list(
-                generate_deals(
-                    *constraint_fragments,
-                    predeal=predeal,
-                    produce=num_samples,
-                    max_attempts=max_attempts,
-                    strict=False,
+        deals = self._generate(predeal, constraint_fragments, num_samples, max_attempts)
+
+        if not deals and constraint_fragments:
+            # The bidding-derived constraints couldn't be satisfied at all --
+            # rather than blocking the user from seeing any suggestion,
+            # fall back to random deals consistent with just what's actually
+            # known (the predeal: North/South's real hands plus whatever's
+            # pinned/played for East/West), ignoring the constraints.
+            deals = self._generate(predeal, [], num_samples, max_attempts)
+            if not deals:
+                raise DealGenerationError(
+                    "no deals could be generated even ignoring constraints -- "
+                    "check the known/pinned cards for a contradiction"
                 )
+            warning = (
+                "no deals satisfied the given constraints -- showing results for random deals "
+                "consistent only with the known cards instead"
             )
+            return SampleResult(deals=deals, requested=num_samples, warning=warning)
 
         if not deals:
             raise DealGenerationError(
@@ -55,3 +65,44 @@ class DealSampler:
         if len(deals) < num_samples:
             warning = f"only found {len(deals)}/{num_samples} deals consistent with these constraints"
         return SampleResult(deals=deals, requested=num_samples, warning=warning)
+
+    def sample_without_fallback(
+        self,
+        predeal: Deal,
+        constraint_fragments: list[str],
+        num_samples: int,
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    ) -> SampleResult:
+        """Like sample(), but never falls back to ignoring the constraints
+        on failure -- used for previewing example hands during setup, where
+        silently substituting unconstrained hands would misleadingly show
+        hands that don't actually satisfy what the user typed."""
+        if num_samples <= 0:
+            raise ValueError("num_samples must be positive")
+
+        deals = self._generate(predeal, constraint_fragments, num_samples, max_attempts)
+        if not deals:
+            raise DealGenerationError(
+                "no deals could be generated consistent with these constraints"
+            )
+
+        warning = None
+        if len(deals) < num_samples:
+            warning = f"only found {len(deals)}/{num_samples} deals consistent with these constraints"
+        return SampleResult(deals=deals, requested=num_samples, warning=warning)
+
+    def _generate(
+        self, predeal: Deal, constraint_fragments: list[str], num_samples: int, max_attempts: int
+    ) -> list[Deal]:
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("ignore")
+            with dds_native_lock:
+                return list(
+                    generate_deals(
+                        *constraint_fragments,
+                        predeal=predeal,
+                        produce=num_samples,
+                        max_attempts=max_attempts,
+                        strict=False,
+                    )
+                )

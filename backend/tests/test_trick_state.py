@@ -82,6 +82,40 @@ def test_add_known_card_rejects_card_already_in_north_south_hand():
         state.add_known_card(Player.east, card(Rank.RA, Denom.spades))
 
 
+def test_play_rejects_east_west_card_actually_in_north_south_hand():
+    # Regression test: recording an E/W "observed" play of a card that's
+    # actually in a known N/S hand must be rejected immediately, not
+    # silently accepted -- otherwise predeal() ends up assigning the same
+    # physical card to two seats at once, which DDS only catches much
+    # later (as a native error) when solving a sample built from it.
+    state = new_state()
+    state.play(Player.north, card(Rank.RA, Denom.spades))  # leads spades
+    with pytest.raises(IllegalPlayError):
+        # South holds spades (3, 2); North's still-unplayed K/Q/J are also
+        # invalid, but this checks a card genuinely held by the OTHER known
+        # seat (South), not just North's own remaining hand.
+        state.play(Player.east, card(Rank.R3, Denom.spades))
+
+
+def test_play_rejects_east_west_card_already_played_by_north_south():
+    # A stricter version: the N/S card in question has ALREADY been played
+    # and removed from deal.north/south, so a naive "is it still in their
+    # hand" check would miss it.
+    state = new_state()
+    ace = card(Rank.RA, Denom.spades)
+    state.play(Player.north, ace)  # now played and gone from deal.north
+    with pytest.raises(IllegalPlayError):
+        state.play(Player.east, ace)  # already played by North
+
+
+def test_add_known_card_rejects_card_already_played_by_north_south():
+    state = new_state()
+    ace = card(Rank.RA, Denom.spades)
+    state.play(Player.north, ace)  # already played and gone from deal.north
+    with pytest.raises(IllegalPlayError):
+        state.add_known_card(Player.east, ace)
+
+
 def test_east_west_play_updates_ledger_automatically():
     state = new_state()
     state.play(Player.north, card(Rank.RA, Denom.spades))
@@ -107,7 +141,12 @@ def test_legal_options_for_unknown_seat_includes_own_pinned_unplayed_cards():
     pinned = card(Rank.R5, Denom.clubs)
     state.add_known_card(Player.west, pinned)
     state.play(Player.north, card(Rank.RA, Denom.spades))
-    state.play(Player.east, card(Rank.R2, Denom.hearts))
+    # East follows suit here (rather than discarding), specifically so this
+    # doesn't also trigger the void inference exercised by the test below --
+    # that would pin the remaining spades to West too and (correctly) force
+    # West to follow suit with one of those instead of this test's pinned
+    # club, which isn't what this test is about.
+    state.play(Player.east, card(Rank.R5, Denom.spades))
     state.play(Player.south, card(Rank.R2, Denom.spades))
     assert state.curplayer == Player.west
     assert pinned in state.legal_options()
@@ -133,6 +172,22 @@ def test_discard_infers_void_and_pins_remaining_suit_to_other_defender():
         for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
     }
     assert remaining_spades <= state.known_west
+
+
+def test_west_must_follow_suit_once_void_inference_pins_led_suit():
+    # Regression test: North leads a spade, East discards (inferring East is
+    # void and pinning every remaining spade to West), South follows suit.
+    # West is now proven to hold spades -- they must follow suit, not
+    # discard an off-suit card, even though other suits are still generally
+    # "unaccounted for" and would otherwise be offered as legal options.
+    state = new_state()
+    state.play(Player.north, card(Rank.RA, Denom.spades))  # leads spades
+    state.play(Player.east, card(Rank.R2, Denom.hearts))  # discards -> pins remaining spades to west
+    state.play(Player.south, card(Rank.R2, Denom.spades))  # follows suit
+    assert state.curplayer == Player.west
+    options = state.legal_options()
+    assert options
+    assert all(c.suit == Denom.spades for c in options)
 
 
 def test_add_known_card_rejects_a_14th_card_for_one_seat():

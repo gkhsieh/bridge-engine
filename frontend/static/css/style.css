@@ -7,6 +7,11 @@
   --accent: #2f6f4f;
   --red-suit: #b3261e;
   --black-suit: #1f2430;
+  --suit-spades: #1a5fb4;
+  --suit-hearts: #b3261e;
+  --suit-diamonds: #d9720c;
+  --suit-clubs: #2f8f4e;
+  --strain-nt: #1f2430;
   --make-high: #2f9e44;
   --make-mid: #e8a33d;
   --make-low: #c0392b;
@@ -53,6 +58,53 @@ legend { font-weight: 600; padding: 0 6px; }
 
 .hands-fieldset, .contract-fieldset { grid-column: span 1; }
 
+/* A native <select>'s open dropdown is drawn by the OS on Windows
+   Chrome/Edge, which ignores page CSS for hover/selected-option colors
+   entirely -- no amount of :hover/:checked styling on <option> fixes that.
+   Replaced with a small custom listbox (plain elements, fully stylable) --
+   see .custom-select below -- built from #contract-strain-trigger/-list;
+   the real <select id="contract-strain"> is kept but hidden, as the single
+   source of truth for .value that the rest of the app already reads. */
+#contract-strain { display: none; }
+
+.custom-select { position: relative; }
+.custom-select-trigger {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  background: var(--panel);
+  text-align: left;
+  cursor: pointer;
+}
+.custom-select-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.custom-select-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 2px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+.custom-select-list li {
+  padding: 6px 10px;
+  cursor: pointer;
+}
+/* Hover/focus only ever changes the background -- never the text color,
+   which stays each option's own suit color at all times. */
+.custom-select-list li:hover,
+.custom-select-list li.is-focused {
+  background: var(--bg);
+}
+
 label {
   display: block;
   margin: 8px 0 4px;
@@ -70,6 +122,34 @@ input[type="text"], input[type="number"], select, textarea {
 }
 
 .hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+
+.constraint-reference {
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.constraint-reference summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.constraint-reference-body {
+  margin-top: 8px;
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+.constraint-reference-body p { margin: 8px 0 4px; }
+.constraint-reference-body ul { margin: 0 0 4px; padding-left: 20px; }
+.constraint-reference-body li { margin-bottom: 3px; }
+.constraint-reference-body code {
+  background: var(--bg);
+  border-radius: 3px;
+  padding: 0 3px;
+  font-size: 0.82em;
+}
 .field-error, .setup-error {
   color: var(--red-suit);
   font-size: 0.85rem;
@@ -88,16 +168,19 @@ input[type="text"], input[type="number"], select, textarea {
 .suit-length-grid .suit-symbol { font-weight: 600; width: 1.2em; }
 .suit-length-grid input { width: 100%; }
 
-.hcp-range-row, .hcp-in-suit-row {
+.hcp-range-row, .hcp-in-suit-row, .shape-fields-row, .balanced-row {
   display: flex;
   gap: 8px;
   align-items: center;
   margin-bottom: 6px;
 }
-.hcp-range-row label, .hcp-in-suit-row label { margin: 0; white-space: nowrap; }
+.hcp-range-row label, .hcp-in-suit-row label, .balanced-row label { margin: 0; white-space: nowrap; }
 .hcp-in-suit-row select { flex: 0 0 90px; }
 .hcp-in-suit-row input { flex: 0 0 60px; }
 .hcp-in-suit-row button { flex: 0 0 auto; }
+.shape-fields-row label { flex: 0 0 110px; font-size: 0.85rem; }
+.shape-fields-row input { flex: 1 1 auto; min-width: 0; }
+.balanced-row { margin-top: 2px; }
 
 .add-row-button {
   background: none;
@@ -108,6 +191,32 @@ input[type="text"], input[type="number"], select, textarea {
   color: var(--muted);
   font-size: 0.85rem;
 }
+.add-row-button:disabled { opacity: 0.4; cursor: default; }
+
+.examples-button {
+  margin-top: 12px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+.examples-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.examples-button:disabled { opacity: 0.6; cursor: default; }
+.examples-result {
+  margin-top: 8px;
+  font-size: 0.85rem;
+  font-family: "Consolas", "Courier New", monospace;
+}
+.examples-grid {
+  display: grid;
+  grid-template-columns: repeat(4, auto) auto;
+  gap: 4px 16px;
+  align-items: center;
+}
+.example-cell { white-space: nowrap; font-weight: 700; }
+.example-hcp { color: var(--muted); font-weight: 600; }
 
 .free-text-row { margin-top: 10px; }
 .free-text-row textarea { min-height: 48px; resize: vertical; }
@@ -139,6 +248,7 @@ input[type="text"], input[type="number"], select, textarea {
   justify-content: flex-start;
   width: 27px;
   min-height: 36px;
+  flex-shrink: 0; /* never let a flex row (.suit-row) squish a card to fit -- scroll instead */
   padding-top: 2px;
   border: 1px solid var(--border);
   border-radius: 5px;
@@ -149,8 +259,10 @@ input[type="text"], input[type="number"], select, textarea {
   user-select: none;
   position: relative;
 }
-.card.red { color: var(--red-suit); }
-.card.black { color: var(--black-suit); }
+.card.suit-s { color: var(--suit-spades); }
+.card.suit-h { color: var(--suit-hearts); }
+.card.suit-d { color: var(--suit-diamonds); }
+.card.suit-c { color: var(--suit-clubs); }
 .card .rank { font-size: 0.72rem; }
 .card .suit { font-size: 0.8rem; }
 
@@ -162,28 +274,70 @@ input[type="text"], input[type="number"], select, textarea {
    setup, mid-hand info editing, or inferred from a discard elsewhere). */
 .card.pending { background: #fff8e6; border-color: #d4a72c; cursor: default; }
 
-/* A card recommended by the simulation (tied for highest expected tricks). */
+/* A card recommended by the simulation (tied for highest expected tricks).
+   Thicker border + outer glow + a background tint, so it reads clearly at
+   a glance rather than blending in with a thin gold outline alone. */
 .card.recommended {
-  border: 2px solid #d4a72c;
-  box-shadow: 0 0 0 1px #d4a72c;
+  border: 3px solid #d4a72c;
+  box-shadow: 0 0 0 2px #d4a72c, 0 0 10px 2px rgba(212, 167, 44, 0.65);
+  background: #fff6d9;
 }
 
-/* Suggestion badge lives inside the card's own box (a third flex line under
-   rank/suit) rather than floating below it, so it can never visually
-   overlap unrelated content like a neighboring row or a seat label. */
-.card .badge {
-  margin-top: 2px;
-  font-size: 0.5rem;
+/* North/South's own hand cards: bigger squares so the suggestion numbers
+   are legible, with the denomination (rank only -- suit-row cards never
+   show their own suit symbol, see renderSuitRows) pinned to the top-left
+   corner. */
+.card.card-square {
+  width: 60px;
+  height: 60px;
+  min-height: 60px;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: 5px 6px;
+}
+.card.card-square .rank { font-size: 1.15rem; }
+
+/* Suggestion badges, one per corner not already used by the rank: expected
+   tricks bottom-left, make % top-right. Top-right (not bottom-right, as
+   originally) keeps them from colliding in the middle of the card now that
+   both numbers can be 3-4 characters wide. */
+.card .badge-tricks,
+.card .badge-pct {
+  position: absolute;
+  font-size: 0.7rem;
   font-weight: 700;
   white-space: nowrap;
-  padding: 1px 3px;
+  padding: 1px 4px;
   border-radius: 3px;
   color: white;
+}
+.card .badge-tricks { left: 3px; bottom: 3px; background: var(--muted); }
+.card .badge-pct { right: 3px; top: 3px; }
+
+/* Trick number a defender's already-played card was played on -- useful
+   for reading signals/discards, since order matters there. */
+.card .trick-num {
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
 }
 
 .hand {
   display: flex;
   flex-direction: column;
+  /* Rows stay left-aligned to each other (a straight column of suit
+     symbols), not each individually centered (which made shorter rows
+     drift to different horizontal positions than longer ones). The block
+     as a whole is still centered within its compass column via
+     .compass's justify-items: center, which sizes .seat-north/.seat-south
+     to fit their content instead of stretching -- so this needs no
+     separate centering rule of its own. */
   align-items: flex-start;
   gap: 4px;
 }
@@ -194,8 +348,16 @@ input[type="text"], input[type="number"], select, textarea {
   gap: 3px;
   align-items: flex-start;
   justify-content: flex-start;
-  overflow-x: auto; /* safety net: a single suit can hold up to 13 cards */
+  /* No overflow-x here on purpose -- cards must never scroll (per the "no
+     scrolling ever" requirement) and, as a second-order effect, setting
+     overflow-x without overflow-y makes the latter compute to "auto" too,
+     which clipped a hovered card's top edge as it lifted via
+     .card.clickable:hover's translateY(-2px). Column width is already sized
+     to fit the widest row via updateCompassColumnWidth in table.js, so this
+     was a dead safety net, not a real constraint. */
+  min-height: 36px; /* a void suit still reserves a card's worth of space, matching a row that has one */
 }
+.suit-row-square { min-height: 60px; } /* same, but for card-square (60px) contexts: North/South's hand, odds panel */
 .suit-row-label {
   font-weight: 700;
   font-size: 0.85rem;
@@ -214,43 +376,166 @@ input[type="text"], input[type="number"], select, textarea {
 .hand-summary .summary-label { margin-top: 6px; font-size: 0.75rem; }
 .hand-summary .summary-cards { margin-top: 2px; }
 
+/* --- Odds of holding each unaccounted card (shown during N/S's turn) --- */
+
+/* Absolutely positioned (relative to .seat-west/.seat-east) so this panel
+   appearing/disappearing on every turn change doesn't change the seat's
+   flow height -- see the position:relative comment on .seat-west/.seat-east
+   for why. Deliberately no max-height/overflow here: cards must never
+   scroll or clip (same "no scrolling ever" rule as .suit-row), and setting
+   overflow-y alone would make overflow-x compute to "auto" too per the CSS
+   overflow spec, which is exactly what was clipping/scrolling wide suit
+   rows inside this panel. It's left to grow to its full natural height and
+   simply overlaps whatever is below on the rare occasion its content is
+   taller than the compass row it sits in. */
+.odds-panel {
+  text-align: left;
+  margin-top: 6px;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+.odds-title {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+/* Cards reuse .card-square (same size as the make-%/expected-tricks cards
+   on North/South's own hand); the badge is centered at the bottom since
+   there's only one number here, not two. */
+.card .odds-badge {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: white;
+}
+
 /* --- Table / compass layout --- */
 
+.top-bar {
+  display: flex;
+  align-items: stretch; /* back-button and contract-banner take the same height */
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.back-button {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: white;
+  cursor: pointer;
+}
+.back-button:hover { filter: brightness(1.1); }
+
 .contract-banner {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   font-size: 1.05rem;
-  margin-bottom: 14px;
   padding: 8px;
   background: var(--panel);
   border-radius: 8px;
   border: 1px solid var(--border);
 }
 
+/* Centers .compass on the page even when it's wider than the viewport --
+   plain block/grid layout would instead pin the grid's own left edge to
+   its container's and let the excess spill out only to the right, visibly
+   shifting the "centered" middle column (and North/South within it) off to
+   one side. No overflow-x here on purpose: cards must never be compacted
+   or forced into a per-element scrollbar, so on a genuinely too-narrow
+   viewport the *page* scrolls horizontally instead (a plain, unstyled
+   browser behavior, not a cramped widget). */
+.compass-wrapper {
+  display: flex;
+  justify-content: center;
+}
+
 .compass {
   display: grid;
-  /* west/east size to their own content (which grows a lot while their
-     record/edit panels are open) instead of a fixed fraction, so nothing
-     has to wrap -- the center column just yields the remaining space. */
-  grid-template-columns: auto 1fr auto;
+  /* West/East are sized explicitly (via --seat-column-width, computed in
+     JS from the widest suit row actually on screen -- see
+     updateCompassColumnWidth in table.js), uncapped, so a card is never
+     squished or forced to scroll to fit ("auto" sizing let a wide row grow
+     the column enough to encroach on the center square instead). */
+  grid-template-columns: var(--seat-column-width, 130px) 1fr var(--seat-column-width, 130px);
   grid-template-rows: auto auto auto;
   grid-template-areas:
     ".    north  ."
     "west center east"
     ".    south  .";
-  gap: 12px;
+  gap: 12px 32px;
   align-items: start;
   justify-items: center;
 }
 .seat-north { grid-area: north; }
 .seat-south { grid-area: south; }
-.seat-west  { grid-area: west; min-width: 120px; }
-.seat-east  { grid-area: east; min-width: 120px; }
+/* position:relative so odds-panel/record-panel (below) can be pulled out of
+   normal flow -- they're mutually exclusive (odds only shows on N/S's turn,
+   record-panel only on this seat's own turn) and toggle on every card
+   played/simulation run. Left in normal flow, their appearing/disappearing
+   changed this seat's height, which changed the compass grid's row-2
+   height, which shifted South's row up/down on every play -- exactly the
+   "cards keep shifting" complaint. Absolutely positioning them means this
+   seat's own flow height (label/summary/edit-info only) is what the grid
+   row sizes against, so it no longer moves as they toggle.
+
+   justify-self:stretch overrides .compass's justify-items:center (which
+   shrinks a grid item to fit only its in-flow content) so this box is the
+   FULL --seat-column-width, not just as wide as its label/summary/button.
+   Without this, odds-panel/record-panel's left:0;right:0 (100% of this,
+   their nearest positioned ancestor) squeezed them into whatever narrower
+   width the in-flow content alone needed, clipping/overlapping their own
+   suit rows -- the "east and west UIs are completely messed up" bug. */
+.seat-west  { grid-area: west; min-width: 120px; max-width: 100%; position: relative; justify-self: stretch; }
+.seat-east  { grid-area: east; min-width: 120px; max-width: 100%; position: relative; justify-self: stretch; }
 .center-trick { grid-area: center; min-height: 90px; align-self: center; }
 
 .seat { text-align: center; }
 .seat-label { font-weight: 600; margin-bottom: 6px; }
 .seat.on-turn .seat-label { color: var(--accent); }
 .seat.on-turn .seat-label::after { content: " \25c0"; }
+
+/* --- Tricks-needed override --- */
+
+.tricks-needed-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 0.85rem;
+}
+.tricks-needed-control input {
+  width: 48px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.autoplay-control {
+  text-align: center;
+  margin-bottom: 14px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.autoplay-control label { cursor: pointer; }
 
 /* --- Undo/redo controls --- */
 
@@ -309,22 +594,27 @@ input[type="text"], input[type="number"], select, textarea {
 }
 
 /* BBO-style trick layout: each card sits on the side closest to the seat
-   that played it, in the same N/E/S/W arrangement as the outer compass. */
+   that played it, in the same N/E/S/W arrangement as the outer compass.
+   Tracks are sized to exactly match .trick-slot's own dimensions (27x36)
+   rather than 1fr -- with 1fr, a row's fair share (~30px for a 112px box)
+   was smaller than the 36px-tall card it had to hold, so rows grew
+   unevenly depending on which slots actually had a card in them, visibly
+   pushing the south slot (last row) down. Fixed-size tracks plus a
+   naturally-sized container (no explicit width/height) removes that
+   mismatch entirely. */
 .center-trick {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  grid-template-rows: 1fr 1fr 1fr;
+  grid-template-columns: 27px 27px 27px;
+  grid-template-rows: 36px 36px 36px;
   grid-template-areas:
     ".  tn  ."
     "tw .   te"
     ".  ts  .";
-  gap: 3px;
+  gap: 6px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 8px;
-  width: 112px;
-  height: 112px;
+  padding: 10px;
   justify-items: center;
   align-items: center;
 }
@@ -355,7 +645,17 @@ input[type="text"], input[type="number"], select, textarea {
   justify-content: center;
   font-size: 0.75rem;
   color: var(--muted);
-  cursor: default;
+  cursor: pointer;
+}
+.trick-chip:hover { border-color: var(--accent); color: var(--accent); }
+
+/* A trick from the previously-active continuation, ahead of where you've
+   jumped/undone back to -- still real (clicking it jumps forward into that
+   branch, redoing everything up to it), just visually distinct from what's
+   actually been played on the current path. */
+.trick-chip-future {
+  opacity: 0.5;
+  border-style: dashed;
 }
 .trick-chip .trick-popover {
   display: none;
@@ -373,18 +673,17 @@ input[type="text"], input[type="number"], select, textarea {
 .trick-chip:hover { border-color: var(--accent); color: var(--accent); }
 .trick-chip:hover .trick-popover { display: block; }
 
-/* Same compass layout as the live center-trick, reused for history. */
+/* Same compass layout as the live center-trick, reused for history -- same
+   fixed-track-size fix as .center-trick, for the same reason. */
 .trick-popover-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  grid-template-rows: 1fr 1fr 1fr;
+  grid-template-columns: 27px 27px 27px;
+  grid-template-rows: 36px 36px 36px;
   grid-template-areas:
     ".  tn  ."
     "tw .   te"
     ".  ts  .";
-  gap: 4px;
-  width: 100px;
-  height: 100px;
+  gap: 6px;
   justify-items: center;
   align-items: center;
 }
@@ -433,6 +732,12 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .known-cards-row label { white-space: nowrap; font-size: 0.85rem; color: var(--muted); }
 
+/* Absolutely positioned for the same reason as .odds-panel above -- this
+   panel only shows on this seat's own turn, so leaving it in normal flow
+   made the seat (and therefore the whole compass row) grow/shrink on every
+   turn change. No max-height/overflow, for the same reason as .odds-panel:
+   cards must never scroll or clip, and overflow-y alone would silently
+   force overflow-x to "auto" too. */
 .record-panel {
   margin-top: 12px;
   background: var(--panel);
@@ -440,6 +745,12 @@ input[type="text"], input[type="number"], select, textarea {
   border-radius: 8px;
   padding: 10px;
   text-align: left;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
 }
 .record-panel h4 { margin: 0 0 8px; font-size: 0.85rem; }
 .record-grid {
@@ -455,7 +766,40 @@ input[type="text"], input[type="number"], select, textarea {
   border: 1px solid var(--make-mid);
   border-radius: 6px;
   font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
+.generate-more-button {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  border: 1px solid var(--make-mid);
+  border-radius: 6px;
+  background: white;
+  cursor: pointer;
+}
+.generate-more-button:hover { filter: brightness(0.95); }
+
+.simulation-info {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+#simulate-more-button {
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+#simulate-more-button:hover { border-color: var(--accent); color: var(--accent); }
 
 .result-banner {
   margin-top: 16px;

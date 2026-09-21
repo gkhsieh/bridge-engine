@@ -114,6 +114,28 @@ than silently trading one regression for another.
    boxes to their own content (`max-content`/`fit-content`) before
    measuring them, the same lesson as #2's compass-centering bug.
 
+9. **Setup-form "one box" fieldsets (hands, contract, seat constraints)
+   across all three tabs share one fixed width (`--seat-box-width`,
+   350px) — they are not `1fr`-flexible.** A `1fr` grid column doesn't
+   override its own implicit `min-width: auto`, so a column whose
+   content grows (a "Generate examples" result) gets forced wider than
+   its fair share, unevenly — confirmed directly: generating examples
+   in all three of Opening Lead's boxes left them at 337px/345px/322px
+   instead of equal, overflowing the row's own capped width by ~44px
+   (visibly, North's box expanded to the right). Fixed with a shared
+   fixed width plus `display: flex` (no min-content-vs-`fr` tension to
+   begin with) on the row, sized to its own content via
+   `width: max-content` + `margin: 0 auto` (same technique as #2's
+   `.compass`). Each row of boxes is its own flex container (hands+
+   contract in `.setup-grid`, seat-constraints boxes in a separate
+   `.constraints-row` below it) rather than one container holding a
+   whole tab's boxes together — needed specifically so a tab with 3
+   constraint boxes (Opening Lead) doesn't change how many boxes-per-
+   line a DIFFERENT tab's 2-box row gets, since `flex-wrap` breaks lines
+   by available width, not by which boxes were meant to be grouped.
+   `#setup-view`'s own cap was widened from 1000px to 1120px to fit
+   Opening Lead's 3-box row without wrapping early.
+
 ## CSS overflow gotcha (has caused 3 separate bugs so far)
 
 Setting **only** `overflow-x` or **only** `overflow-y` on an element that

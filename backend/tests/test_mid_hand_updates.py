@@ -17,8 +17,7 @@ def card(rank: Rank, suit: Denom) -> Card:
 def new_game() -> Game:
     return Game.setup(
         contract=Contract(level=1, denom=Denom.spades),
-        north_hand=NORTH_HAND,
-        south_hand=SOUTH_HAND,
+        hands={Player.north: NORTH_HAND, Player.south: SOUTH_HAND},
         on_lead=Player.north,
         num_samples=5,
     )
@@ -28,8 +27,8 @@ def test_update_constraints_replaces_east_or_west():
     game = new_game()
     new_constraints = SeatConstraints(hcp=HcpRange(min=10, max=15))
     game.update_constraints(Player.west, new_constraints)
-    assert game.west_constraints is new_constraints
-    assert game.east_constraints is not new_constraints
+    assert game.constraints_by_seat[Player.west] is new_constraints
+    assert game.constraints_by_seat.get(Player.east) is not new_constraints
 
 
 def test_update_constraints_rejects_north_south():
@@ -44,7 +43,7 @@ def test_add_known_card_mid_hand_after_some_plays():
     game.play_card(Player.east, card(Rank.R2, Denom.hearts))
     # user infers West must hold a specific card from the auction/discards
     game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
-    assert card(Rank.R5, Denom.clubs) in game.trick_state.known_west
+    assert card(Rank.R5, Denom.clubs) in game.trick_state.known_by_seat[Player.west]
 
 
 def test_add_known_card_conflicting_with_a_play_raises():

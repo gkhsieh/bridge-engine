@@ -1,4 +1,4 @@
-import threading
+﻿import threading
 
 import pytest
 from endplay.types import Card, Denom, Player, Rank
@@ -19,11 +19,9 @@ def card(rank: Rank, suit: Denom) -> Card:
 def new_game() -> Game:
     return Game.setup(
         contract=Contract(level=1, denom=Denom.spades),
-        north_hand=NORTH_HAND,
-        south_hand=SOUTH_HAND,
+        hands={Player.north: NORTH_HAND, Player.south: SOUTH_HAND},
         on_lead=Player.north,
-        east_constraints=SeatConstraints(),
-        west_constraints=SeatConstraints(),
+        constraints_by_seat={Player.east: SeatConstraints(), Player.west: SeatConstraints()},
         num_samples=5,
     )
 
@@ -183,10 +181,10 @@ def test_pinned_card_can_be_undone_with_no_plays_yet():
     # -> nothing to undo", which ignored pins sitting in _history).
     game = new_game()
     game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
-    assert card(Rank.R5, Denom.clubs) in game.trick_state.known_west
+    assert card(Rank.R5, Denom.clubs) in game.trick_state.known_by_seat[Player.west]
     assert game.can_undo
     game.undo_card()
-    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_west
+    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_by_seat[Player.west]
     assert not game.can_undo
 
 
@@ -195,7 +193,7 @@ def test_undo_card_after_a_pin_reverts_just_the_pin_not_the_play():
     game.play_card(Player.north, card(Rank.RA, Denom.spades))
     game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
     game.undo_card()
-    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_west
+    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_by_seat[Player.west]
     assert len(game.trick_state.play_history) == 1  # the play itself survives
     assert game.trick_state.play_history[0] == (Player.north, card(Rank.RA, Denom.spades))
 
@@ -205,14 +203,14 @@ def test_redo_card_reapplies_an_undone_pin():
     game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
     game.undo_card()
     game.redo_card()
-    assert card(Rank.R5, Denom.clubs) in game.trick_state.known_west
+    assert card(Rank.R5, Denom.clubs) in game.trick_state.known_by_seat[Player.west]
 
 
 def test_undo_trick_with_only_a_pin_and_no_plays_falls_back_to_undo_card():
     game = new_game()
     game.add_known_card(Player.west, card(Rank.R5, Denom.clubs))
     game.undo_trick()
-    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_west
+    assert card(Rank.R5, Denom.clubs) not in game.trick_state.known_by_seat[Player.west]
     assert not game.can_undo
 
 
@@ -296,3 +294,68 @@ def test_run_suggestions_stops_after_cancel_event_set_mid_run():
 
     assert kind == "cancelled"
     assert seen_progress == 1  # stopped right after the first sample, not all 50
+
+
+def test_branch_points_finds_no_branches_on_a_single_line():
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    assert game.branch_points() == []
+
+
+def test_branch_points_finds_an_abandoned_trick_after_diverging():
+    # Play a full trick, undo it entirely, then play a DIFFERENT first card
+    # -- the original trick is now an abandoned branch, still fully
+    # reachable, that branch_points() should surface.
+    game = new_game()
+    ace = card(Rank.RA, Denom.spades)
+    east_card = card(Rank.R2, Denom.hearts)
+    south_card = card(Rank.R2, Denom.spades)
+    west_card = card(Rank.R2, Denom.diamonds)
+    game.play_card(Player.north, ace)
+    game.play_card(Player.east, east_card)
+    game.play_card(Player.south, south_card)
+    game.play_card(Player.west, west_card)
+    west_node_id = game.current_path()[-1].id  # deepest point of the original branch
+
+    game.undo_trick()
+    king = card(Rank.RK, Denom.spades)
+    game.play_card(Player.north, king)  # diverges from the ace branch
+
+    branches = game.branch_points()
+    assert len(branches) == 1
+    branch = branches[0]
+    assert branch["trick_index"] == 0
+    assert branch["alt_cards"] == [
+        (Player.north, ace),
+        (Player.east, east_card),
+        (Player.south, south_card),
+        (Player.west, west_card),
+    ]
+    assert branch["jump_node_id"] == west_node_id  # deepest point down that old branch, not just its first card
+
+    # Jumping there resumes the old branch exactly where it left off.
+    game.jump_to_node(branch["jump_node_id"])
+    assert game.trick_state.play_history == [
+        (Player.north, ace),
+        (Player.east, east_card),
+        (Player.south, south_card),
+        (Player.west, west_card),
+    ]
+
+
+def test_branch_points_reflects_future_preview_too():
+    # Diverging further down the tree (past the current position) is also
+    # surfaced -- branch_points() looks at the future-preview, not just
+    # the realized play history.
+    game = new_game()
+    ace = card(Rank.RA, Denom.spades)
+    east_card = card(Rank.R2, Denom.hearts)
+    game.play_card(Player.north, ace)
+    game.play_card(Player.east, east_card)
+    game.undo_card()  # back to right after the ace; east_card is now the future-preview
+    other_east_card = card(Rank.R3, Denom.hearts)
+    game.play_card(Player.east, other_east_card)  # diverges from east_card's branch
+
+    branches = game.branch_points()
+    assert len(branches) == 1
+    assert branches[0]["alt_cards"] == [(Player.north, ace), (Player.east, east_card)]

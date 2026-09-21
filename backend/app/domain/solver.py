@@ -3,9 +3,11 @@ play history onto each sampled deal, solve the resulting mid-trick position,
 and aggregate per-card trick counts across all samples into the numbers
 shown to the user (expected tricks, % making the contract).
 
-Only meaningful when curplayer is on declarer's side (North/South), since
-that's the only time solve_board's reported tricks directly represent
-declarer's-side future tricks without a perspective flip.
+Only meaningful when curplayer is South or South's partner (North), since
+solve_board's reported tricks are always for curplayer's own side, and
+South is always physically seated North/South's real partnership -- so
+`ns_tricks_won` is always the right "curplayer's side tricks so far" value
+to add, whether South is declaring or defending this hand.
 """
 from collections import Counter
 from dataclasses import dataclass, field

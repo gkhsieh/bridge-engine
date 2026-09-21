@@ -1,13 +1,14 @@
 // Wires up the "Defense" tab's input page. Assumes the opening lead has
-// already been made (either via the Opening Lead tab, or because partner
-// led in real life) -- so dummy is already tabled, and the two hands the
-// user enters are South (their own) and dummy's. Declarer can be East or
-// West; since South is always the player and North is always their
+// already been made (either via the Opening Lead tab, or because it
+// happened in real life) -- so dummy is already tabled, and the two hands
+// the user enters are South (their own) and dummy's. Declarer can be East
+// or West; since South is always the player and North is always their
 // partner, choosing West as declarer flips who's "dummy" (East, not West)
-// and who the opening lead came from (North, not South -- South can't
-// have led when West is on their right), which is why swapping declarer
-// swaps labels and toggles the opening-lead field. "Start hand" is wired
-// but intentionally a no-op for now -- this round is just the input page.
+// and who leads trick 1 (North instead of South). Either way, if the
+// user already knows what the opening lead was, they can enter it and
+// "Start hand" auto-plays it (by North or by South, whichever actually
+// led) instead of making them re-enter it as the very first move --
+// see dfSyncOpeningLead.
 //
 // Shares normalizeHandString/parseHandShorthand/intOrDefault/
 // buildConstraintFields/readConstraintFields (api.js) and initCustomSelect
@@ -31,6 +32,9 @@ initCustomSelect(
   document.getElementById("df-declarer-list"),
   document.getElementById("df-declarer")
 );
+
+addClearHandButton(document.getElementById("df-south-hand"), "df-south-hand-error");
+addClearHandButton(document.getElementById("df-dummy-hand"), "df-dummy-hand-error");
 
 // The declarer's own constraint box always validates its free text as
 // seat "E" internally -- harmless, since a constraint string's syntax
@@ -125,11 +129,6 @@ document.querySelectorAll(".df-seat-constraints").forEach((fieldset) => {
   fieldset.appendChild(examplesResult);
 });
 
-// Remembers whatever was last typed in the opening-lead field so it can
-// reappear if the user swaps declarer away and back, instead of being
-// lost the moment the field is disabled.
-let dfRememberedOpeningLead = "";
-
 // Accepts a single card in either order ("DK" or "KD") and returns the
 // canonical suit-then-rank wire format ("DK") this app uses everywhere
 // else (renderCardElement, parseHandShorthand's own output, etc.), or an
@@ -155,13 +154,28 @@ function dfSetKnownCards(inputEl, cardsSet) {
 // Whichever card this function itself last added to North's known cards
 // (not anything the user typed there directly), so it can be cleanly
 // removed/replaced on the next call without disturbing a manually-entered
-// known-cards value.
+// known-cards value. Only relevant when declarer=W (North leads); when
+// declarer=E, South leads and South's hand is already fully known, so
+// there's nothing to pin to a ledger at all.
 let dfAutoAddedOpeningLeadCard = null;
 
-function dfSyncOpeningLeadToNorthKnownCards() {
+// The opening-lead field's current, VALIDATED card (regardless of which
+// seat actually leads) -- null if empty or invalid. This, not the raw
+// input value, is what "Start hand" auto-plays, since it's only ever set
+// once the card has already passed validation (declarer=E: must be one of
+// South's own cards; declarer=W: any card not already spoken for).
+let dfOpeningLeadCard = null;
+
+// The opening lead now applies whichever seat actually made it: North's
+// (declarer=W) is pinned to North's known-cards ledger, same as before,
+// since North's hand is otherwise unknown; South's (declarer=E) is just
+// validated against South's own already-fully-known hand and remembered
+// for "Start hand" to auto-play -- there's no ledger to pin it to.
+function dfSyncOpeningLead() {
   const openingLeadInput = document.getElementById("df-opening-lead");
   const openingLeadError = document.getElementById("df-opening-lead-error");
   const northKnownInput = document.getElementById("dfn-known-cards");
+  const declarer = document.getElementById("df-declarer").value;
   const current = parseHandShorthand(northKnownInput.value, false).cards || new Set();
 
   if (dfAutoAddedOpeningLeadCard) {
@@ -170,14 +184,23 @@ function dfSyncOpeningLeadToNorthKnownCards() {
   }
 
   openingLeadError.textContent = "";
+  dfOpeningLeadCard = null;
   const raw = openingLeadInput.value.trim();
   if (raw) {
     const parsed = dfParseSingleCard(raw);
     if (parsed.error) {
       openingLeadError.textContent = parsed.error;
-    } else {
+    } else if (declarer === "W") {
       current.add(parsed.card);
       dfAutoAddedOpeningLeadCard = parsed.card;
+      dfOpeningLeadCard = parsed.card;
+    } else {
+      const southCards = parseHandShorthand(document.getElementById("df-south-hand").value, false).cards || new Set();
+      if (southCards.size && !southCards.has(parsed.card)) {
+        openingLeadError.textContent = `${parsed.card} is not in South's hand`;
+      } else {
+        dfOpeningLeadCard = parsed.card;
+      }
     }
   }
 
@@ -187,30 +210,220 @@ function dfSyncOpeningLeadToNorthKnownCards() {
 function dfApplyDeclarer(declarer) {
   const dummyLabel = document.getElementById("df-dummy-label");
   const declarerLegend = document.getElementById("df-declarer-constraints-legend");
-  const openingLeadInput = document.getElementById("df-opening-lead");
 
   if (declarer === "W") {
     dummyLabel.textContent = "East (dummy)";
     declarerLegend.textContent = "West constraints (declarer)";
-    openingLeadInput.disabled = false;
-    if (!openingLeadInput.value) openingLeadInput.value = dfRememberedOpeningLead;
   } else {
     dummyLabel.textContent = "West (dummy)";
     declarerLegend.textContent = "East constraints (declarer)";
-    dfRememberedOpeningLead = openingLeadInput.value;
-    openingLeadInput.value = "";
-    openingLeadInput.disabled = true;
   }
-  dfSyncOpeningLeadToNorthKnownCards();
+  dfSyncOpeningLead();
 }
+
+// The Opening Lead tab only ever covers South-on-lead hands (its own
+// backend schema literally only supports declarer="E" -- see
+// OpeningLeadAnalyzeRequest), so copying its South hand/East/North boxes
+// into Defense mode only makes sense when Defense's own declarer is also
+// East -- otherwise "declarer" and "partner" here wouldn't line up with
+// what Opening Lead actually analyzed.
+function dfUpdateCopyButtonState() {
+  document.getElementById("df-copy-from-opening-lead-button").disabled =
+    document.getElementById("df-declarer").value !== "E";
+}
+dfUpdateCopyButtonState();
 
 document.getElementById("df-declarer").addEventListener("change", (e) => {
   dfApplyDeclarer(e.target.value);
+  dfUpdateCopyButtonState();
 });
 
-document.getElementById("df-opening-lead").addEventListener("change", dfSyncOpeningLeadToNorthKnownCards);
+document.getElementById("df-copy-from-opening-lead-button").addEventListener("click", () => {
+  document.getElementById("df-south-hand").value = document.getElementById("ol-south-hand").value;
+  document.getElementById("df-south-hand-error").textContent = "";
+  copyConstraintFields("ole", "dfd");
+  copyConstraintFields("oln", "dfn");
+  // The partner (North) box's known cards may have just changed, which
+  // feeds the opening-lead field's own known-cards ledger -- keep them in
+  // sync rather than leaving a stale auto-added entry behind.
+  dfSyncOpeningLead();
+});
 
+document.getElementById("df-opening-lead").addEventListener("change", dfSyncOpeningLead);
+// South's hand affects the declarer=E validation ("must be one of South's
+// own cards"), so re-check the opening lead if South's hand is edited
+// afterward too, not just when the opening-lead field itself changes.
+document.getElementById("df-south-hand").addEventListener("change", dfSyncOpeningLead);
+
+// Set by table.js's Back button so "Start hand" can resume the paused
+// defense game instead of starting a genuinely new one, if this form
+// wasn't actually touched in the meantime -- mirrors setup.js's own
+// pausedGameId/pausedSnapshot, kept as a separate pair (see the comment on
+// table.js's back-button handler for why: each tab must only ever resume
+// its own kind of game).
+let dfPausedGameId = null;
+let dfPausedSnapshot = null;
+
+// Captures every field's raw current value, same reasoning/shape as
+// setup.js's snapshotSetupFields() -- used purely for equality comparison
+// against a fresh snapshot to detect "did anything actually change since
+// Back was clicked".
+function dfSnapshotSetupFields() {
+  const snapshot = {
+    south_hand: document.getElementById("df-south-hand").value,
+    dummy_hand: document.getElementById("df-dummy-hand").value,
+    level: document.getElementById("df-contract-level").value,
+    strain: document.getElementById("df-contract-strain").value,
+    declarer: document.getElementById("df-declarer").value,
+    opening_lead: document.getElementById("df-opening-lead").value,
+    num_samples: document.getElementById("df-num-samples").value,
+  };
+  ["dfd", "dfn"].forEach((idPrefix) => {
+    snapshot[`${idPrefix}-known-cards`] = document.getElementById(`${idPrefix}-known-cards`).value;
+    SUIT_ORDER.forEach((s) => {
+      snapshot[`${idPrefix}-suit-${s}-min`] = document.getElementById(`${idPrefix}-suit-${s}-min`).value;
+      snapshot[`${idPrefix}-suit-${s}-max`] = document.getElementById(`${idPrefix}-suit-${s}-max`).value;
+    });
+    snapshot[`${idPrefix}-hcp-min`] = document.getElementById(`${idPrefix}-hcp-min`).value;
+    snapshot[`${idPrefix}-hcp-max`] = document.getElementById(`${idPrefix}-hcp-max`).value;
+    snapshot[`${idPrefix}-hcp-in-suit`] = Array.from(
+      document.querySelectorAll(`#${idPrefix}-hcp-in-suit-rows .hcp-in-suit-row`)
+    ).map((row) => {
+      const select = row.querySelector("select");
+      const inputs = row.querySelectorAll("input");
+      return [select.value, inputs[0].value, inputs[1].value];
+    });
+    snapshot[`${idPrefix}-shapes`] = document.getElementById(`${idPrefix}-shapes`).value;
+    snapshot[`${idPrefix}-exclude-shapes`] = document.getElementById(`${idPrefix}-exclude-shapes`).value;
+    snapshot[`${idPrefix}-freetext`] = document.getElementById(`${idPrefix}-freetext`).value;
+  });
+  return snapshot;
+}
+
+// Builds the Game.setup payload and starts a live defense-mode hand,
+// mirroring setup.js's declaring-mode submit handler. The declarer's own
+// constraint/known-cards fields are always namespaced "dfd" regardless of
+// whether declarer is actually East or West (see the comment on the
+// .df-seat-constraints loop above) -- mapped here to whichever seat char
+// is the real declarer. dfn's fields map straight to "N".
 document.getElementById("defense-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  // Not wired up yet -- this round is just the input page.
+  const setupError = document.getElementById("df-setup-error");
+
+  // Resume the paused game instead of starting a genuinely new one if
+  // nothing on this form has actually changed since "Back" was clicked --
+  // Back only leaves the play, it doesn't discard it.
+  if (dfPausedGameId && dfPausedSnapshot && JSON.stringify(dfSnapshotSetupFields()) === JSON.stringify(dfPausedSnapshot)) {
+    const resumeGameId = dfPausedGameId;
+    const startButton = document.getElementById("df-start-button");
+    startButton.disabled = true;
+    Api.getState(resumeGameId)
+      .then((state) => TableView.start(resumeGameId, state))
+      .catch((err) => {
+        const detail = err.body && err.body.detail;
+        setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail) || err.message;
+      })
+      .finally(() => {
+        startButton.disabled = false;
+      });
+    return;
+  }
+
+  const southError = document.getElementById("df-south-hand-error");
+  const dummyError = document.getElementById("df-dummy-hand-error");
+  setupError.textContent = "";
+  southError.textContent = "";
+  dummyError.textContent = "";
+
+  const declarer = document.getElementById("df-declarer").value; // "E" or "W"
+  const dummySeat = declarer === "E" ? "W" : "E";
+  const onLead = declarer === "E" ? "S" : "N"; // declarer's LHO leads trick 1
+
+  const southStr = normalizeHandString(document.getElementById("df-south-hand").value);
+  const dummyStr = normalizeHandString(document.getElementById("df-dummy-hand").value);
+  const southResult = parseHandShorthand(southStr, true);
+  const dummyResult = parseHandShorthand(dummyStr, true);
+
+  let hasError = false;
+  if (southResult.error) {
+    southError.textContent = southResult.error;
+    hasError = true;
+  }
+  if (dummyResult.error) {
+    dummyError.textContent = dummyResult.error;
+    hasError = true;
+  }
+  if (!hasError) {
+    const overlap = [...southResult.cards].filter((c) => dummyResult.cards.has(c));
+    if (overlap.length) {
+      setupError.textContent = `South and dummy can't both hold ${overlap.join(", ")}`;
+      hasError = true;
+    }
+  }
+
+  const declarerKnownError = document.getElementById("dfd-known-cards-error");
+  const northKnownError = document.getElementById("dfn-known-cards-error");
+  declarerKnownError.textContent = "";
+  northKnownError.textContent = "";
+  const declarerKnownResult = parseHandShorthand(document.getElementById("dfd-known-cards").value, false);
+  const northKnownResult = parseHandShorthand(document.getElementById("dfn-known-cards").value, false);
+  if (declarerKnownResult.error) {
+    declarerKnownError.textContent = declarerKnownResult.error;
+    hasError = true;
+  }
+  if (northKnownResult.error) {
+    northKnownError.textContent = northKnownResult.error;
+    hasError = true;
+  }
+  if (!hasError) {
+    const allKnown = [...declarerKnownResult.cards, ...northKnownResult.cards];
+    const clashesWithHand = allKnown.filter((c) => southResult.cards.has(c) || dummyResult.cards.has(c));
+    if (clashesWithHand.length) {
+      setupError.textContent = `${clashesWithHand.join(", ")} already in South/dummy's hand`;
+      hasError = true;
+    }
+    const clashBetweenUnknowns = [...declarerKnownResult.cards].filter((c) => northKnownResult.cards.has(c));
+    if (clashBetweenUnknowns.length) {
+      setupError.textContent = `Declarer and North can't both hold ${clashBetweenUnknowns.join(", ")}`;
+      hasError = true;
+    }
+  }
+  if (hasError) return;
+
+  const payload = {
+    declarer,
+    hands: { S: southStr, [dummySeat]: dummyStr },
+    level: intOrDefault(document.getElementById("df-contract-level").value, 3),
+    strain: document.getElementById("df-contract-strain").value,
+    on_lead: onLead,
+    num_samples: intOrDefault(document.getElementById("df-num-samples").value, 1000),
+    constraints: { [declarer]: readConstraintFields("dfd"), N: readConstraintFields("dfn") },
+    known_cards: { [declarer]: [...declarerKnownResult.cards], N: [...northKnownResult.cards] },
+  };
+
+  const startButton = document.getElementById("df-start-button");
+  startButton.disabled = true;
+  Api.setupGame(payload)
+    .then((state) => {
+      // The opening lead is already known (whoever actually made it), so
+      // play it automatically instead of making the user immediately
+      // re-enter it on the very first turn -- via North's record panel
+      // when West declares, or by re-clicking it in South's own hand when
+      // East declares. dfOpeningLeadCard (not the raw input field) is used
+      // since it's only ever set to a card that already passed validation
+      // (declarer=W: not already spoken for; declarer=E: one of South's
+      // own cards).
+      if (dfOpeningLeadCard && (onLead === "N" || onLead === "S")) {
+        return Api.playCard(state.game_id, onLead, dfOpeningLeadCard);
+      }
+      return state;
+    })
+    .then((state) => TableView.start(state.game_id, state))
+    .catch((err) => {
+      const detail = err.body && err.body.detail;
+      setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail);
+    })
+    .finally(() => {
+      startButton.disabled = false;
+    });
 });

@@ -49,6 +49,29 @@ def merge_trick_distributions(
     return {card: {t: v / total for t, v in dist.items()} for card, dist in sums.items()}
 
 
+def merge_weighted_nested_dict(
+    prev_items: list[dict],
+    prev_count: int,
+    new_items: list[dict],
+    new_count: int,
+    key_field: str,
+    nested_field: str,
+) -> tuple[list[dict], int]:
+    """Like merge_weighted, but for a field that's itself a per-seat dict
+    (e.g. holdings' pct_by_seat: {seat: pct}) instead of a flat scalar."""
+    total = prev_count + new_count
+    if total == 0:
+        return [], 0
+    sums: dict = {}
+    for items, count in ((prev_items, prev_count), (new_items, new_count)):
+        for item in items:
+            entry = sums.setdefault(item[key_field], {})
+            for k, v in item.get(nested_field, {}).items():
+                entry[k] = entry.get(k, 0.0) + v * count
+    merged = [{key_field: key, nested_field: {k: v / total for k, v in vals.items()}} for key, vals in sums.items()]
+    return merged, total
+
+
 def merge_weighted_by_key(
     prev_items: list[dict],
     prev_count: int,

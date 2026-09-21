@@ -26,6 +26,9 @@ initCustomSelect(
   document.getElementById("on-lead")
 );
 
+addClearHandButton(document.getElementById("north-hand"), "north-hand-error");
+addClearHandButton(document.getElementById("south-hand"), "south-hand-error");
+
 document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
   const seat = fieldset.dataset.seat; // "E" or "W"
   const idPrefix = seat.toLowerCase();
@@ -229,16 +232,14 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
   if (hasError) return;
 
   const payload = {
-    north_hand: northStr,
-    south_hand: southStr,
+    declarer: "S",
+    hands: { N: northStr, S: southStr },
     level: intOrDefault(document.getElementById("contract-level").value, 4),
     strain: document.getElementById("contract-strain").value,
     on_lead: document.getElementById("on-lead").value,
     num_samples: intOrDefault(document.getElementById("num-samples").value, 1000),
-    east_constraints: readConstraintFields("e"),
-    west_constraints: readConstraintFields("w"),
-    known_east_cards: [...eastKnownResult.cards],
-    known_west_cards: [...westKnownResult.cards],
+    constraints: { E: readConstraintFields("e"), W: readConstraintFields("w") },
+    known_cards: { E: [...eastKnownResult.cards], W: [...westKnownResult.cards] },
   };
 
   const startButton = document.getElementById("start-button");

@@ -1,4 +1,4 @@
-import time
+﻿import time
 
 from endplay.dealer import generate_deal
 from endplay.types import Card, Deal, Denom, Player
@@ -166,16 +166,16 @@ def test_setup_rejects_invalid_free_text_with_422():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "W",
-            "east_constraints": {"free_text": "not valid((("},
+            "constraints": {"E": {"free_text": "not valid((("}},
         },
     )
     assert resp.status_code == 422
-    assert "east_constraints.free_text" in str(resp.json()["detail"])
+    assert "constraints.E.free_text" in str(resp.json()["detail"])
 
 
 def test_state_and_play_return_404_for_unknown_game():
@@ -187,8 +187,8 @@ def test_play_out_of_turn_returns_409():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "W",
@@ -210,8 +210,8 @@ def test_undo_and_redo_over_http():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -241,8 +241,8 @@ def test_jump_to_node_navigates_and_preserves_old_branch():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -278,8 +278,8 @@ def test_future_path_previews_the_undone_continuation():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -306,8 +306,8 @@ def test_undo_rejects_invalid_scope():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -332,8 +332,8 @@ def test_undo_during_in_flight_suggestions_does_not_corrupt_state():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -382,8 +382,8 @@ def test_suggestions_job_polls_to_completion():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -416,8 +416,8 @@ def test_accumulate_merges_sample_counts_across_batches():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -460,8 +460,8 @@ def test_suggestions_start_returns_409_on_defender_turn():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "W",
@@ -476,8 +476,8 @@ def test_poll_unknown_job_returns_404():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -492,8 +492,8 @@ def test_update_seat_info_tightens_constraints_and_pins_known_card():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -509,15 +509,15 @@ def test_update_seat_info_tightens_constraints_and_pins_known_card():
         },
     )
     assert resp.status_code == 200, resp.text
-    assert "C2" in resp.json()["west_known"]
+    assert "C2" in resp.json()["unknown_known_cards"]["W"]
 
 
 def test_update_seat_info_rejects_north_south():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "N",
@@ -532,8 +532,8 @@ def test_suggestions_return_409_on_defender_turn():
     resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": "AKQJT98765432...",
-            "south_hand": ".AKQJT98765432..",
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
             "level": 1,
             "strain": "S",
             "on_lead": "W",
@@ -555,8 +555,8 @@ def test_full_hand_playthrough_over_http_matches_ground_truth():
     setup_resp = client.post(
         "/api/game/setup",
         json={
-            "north_hand": north_hand,
-            "south_hand": south_hand,
+            "declarer": "S",
+            "hands": {"N": north_hand, "S": south_hand},
             "level": 1,
             "strain": "S",
             "on_lead": "W",
@@ -584,6 +584,64 @@ def test_full_hand_playthrough_over_http_matches_ground_truth():
         assert play_resp.status_code == 200, play_resp.text
 
     assert suggestion_checks == 26
+    final = client.get(f"/api/game/{game_id}/state").json()
+    assert final["is_complete"]
+    assert final["ns_tricks_won"] == expected_ns
+    assert final["ew_tricks_won"] == expected_ew
+
+
+def test_defense_mode_full_hand_playthrough_over_http():
+    # Declarer=E, so dummy is West: South+West are known (South's own hand
+    # and dummy, both entered at setup), North+East are unknown -- and only
+    # South's turns should offer suggestions, since South never chooses
+    # dummy's card in real defense.
+    reference = generate_deal(seed=99002)
+    south_hand = str(reference.south)
+    west_hand = str(reference.west)
+    pbn = str(reference)
+
+    sequence, expected_ns, expected_ew = _build_reference_play(pbn, Denom.spades, Player.west)
+
+    setup_resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "E",
+            "hands": {"S": south_hand, "W": west_hand},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "W",
+            "num_samples": 20,
+        },
+    )
+    assert setup_resp.status_code == 200, setup_resp.text
+    game_id = setup_resp.json()["game_id"]
+    state = setup_resp.json()
+    assert state["dummy"] == "W"
+    assert set(state["known_hands"].keys()) == {"S", "W"}
+    assert set(state["unknown_known_cards"].keys()) == {"N", "E"}
+
+    suggestion_checks = 0
+    for seat, card in sequence:
+        state = client.get(f"/api/game/{game_id}/state").json()
+        if state["curplayer"] == "S":
+            sresp = client.get(f"/api/game/{game_id}/suggestions")
+            assert sresp.status_code == 200, sresp.text
+            body = sresp.json()
+            assert body["suggestions"]
+            assert card_to_str(card) in [s["card"] for s in body["suggestions"]]
+            suggestion_checks += 1
+        else:
+            # Not South's turn -- suggestions must be refused even for the
+            # other known seat (dummy/West), unlike declaring mode.
+            assert client.get(f"/api/game/{game_id}/suggestions").status_code == 409
+
+        play_resp = client.post(
+            f"/api/game/{game_id}/play",
+            json={"seat": seat_to_str(seat), "card": card_to_str(card)},
+        )
+        assert play_resp.status_code == 200, play_resp.text
+
+    assert suggestion_checks == 13
     final = client.get(f"/api/game/{game_id}/state").json()
     assert final["is_complete"]
     assert final["ns_tricks_won"] == expected_ns

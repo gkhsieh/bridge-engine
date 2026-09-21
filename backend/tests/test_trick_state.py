@@ -11,7 +11,9 @@ SOUTH_HAND = "32.654.T987.AKQJ"
 
 def new_state(on_lead: Player = Player.north) -> TrickState:
     contract = Contract(level=1, denom=Denom.spades)
-    return TrickState.new(contract, NORTH_HAND, SOUTH_HAND, on_lead)
+    return TrickState.new(
+        contract, (Player.north, Player.south), {Player.north: NORTH_HAND, Player.south: SOUTH_HAND}, on_lead
+    )
 
 
 def card(rank: Rank, suit: Denom) -> Card:
@@ -25,6 +27,11 @@ def test_new_sets_up_deal_correctly():
     assert state.deal.trump == Denom.spades
     assert str(state.deal.north) == NORTH_HAND
     assert str(state.deal.south) == SOUTH_HAND
+
+
+def test_unknown_seats_is_the_complement_of_known_seats():
+    state = new_state()
+    assert set(state.unknown_seats) == {Player.east, Player.west}
 
 
 def test_legal_options_for_known_seat_matches_hand():
@@ -121,7 +128,7 @@ def test_east_west_play_updates_ledger_automatically():
     state.play(Player.north, card(Rank.RA, Denom.spades))
     east_card = card(Rank.R2, Denom.hearts)
     state.play(Player.east, east_card)
-    assert east_card in state.known_east
+    assert east_card in state.known_by_seat[Player.east]
 
 
 def test_trick_completion_updates_tally_and_winner():
@@ -202,7 +209,7 @@ def test_pinning_a_defenders_full_hand_infers_the_other_defenders_hand():
     assert len(west_hand) == 13
     for c in west_hand[:-1]:
         state.add_known_card(Player.west, c)
-    assert len(state.known_east) == 0  # West's hand isn't fully known yet
+    assert len(state.known_by_seat[Player.east]) == 0  # West's hand isn't fully known yet
 
     state.add_known_card(Player.west, west_hand[-1])  # completes West's hand
     expected_east = {
@@ -210,7 +217,7 @@ def test_pinning_a_defenders_full_hand_infers_the_other_defenders_hand():
     } | {
         card(r, Denom.clubs) for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
     }
-    assert state.known_east == expected_east
+    assert state.known_by_seat[Player.east] == expected_east
 
 
 def test_playing_the_last_unknown_card_of_a_fully_known_hand_infers_other_defender():
@@ -225,7 +232,7 @@ def test_playing_the_last_unknown_card_of_a_fully_known_hand_infers_other_defend
     ]
     for c in west_hand[:-1]:  # pin all but one
         state.add_known_card(Player.west, c)
-    assert len(state.known_east) == 0
+    assert len(state.known_by_seat[Player.east]) == 0
 
     state.play(Player.west, west_hand[-1])  # leads the last, previously-unpinned card
     expected_east = {
@@ -233,7 +240,7 @@ def test_playing_the_last_unknown_card_of_a_fully_known_hand_infers_other_defend
     } | {
         card(r, Denom.clubs) for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
     }
-    assert state.known_east == expected_east
+    assert state.known_by_seat[Player.east] == expected_east
 
 
 def test_discard_infers_void_and_pins_remaining_suit_to_other_defender():
@@ -246,7 +253,7 @@ def test_discard_infers_void_and_pins_remaining_suit_to_other_defender():
         card(r, Denom.spades)
         for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
     }
-    assert remaining_spades <= state.known_west
+    assert remaining_spades <= state.known_by_seat[Player.west]
 
 
 def test_west_must_follow_suit_once_void_inference_pins_led_suit():
@@ -289,3 +296,33 @@ def test_predeal_reflects_ledger():
     assert len(predeal.west) == 1
     assert card(Rank.R5, Denom.clubs) in predeal.west
     assert len(predeal.east) == 0
+
+
+# --- Defense-mode-shaped construction: known_seats = (South, dummy), where
+# dummy is East or West (not a partnership with South) -- exercises the
+# generalization beyond declaring mode's fixed (north, south). ---
+
+
+def test_defense_mode_known_seats_south_and_west_dummy():
+    contract = Contract(level=1, denom=Denom.spades, declarer=Player.east)
+    state = TrickState.new(
+        contract,
+        (Player.south, Player.west),
+        {Player.south: SOUTH_HAND, Player.west: NORTH_HAND},
+        Player.north,
+    )
+    assert set(state.unknown_seats) == {Player.north, Player.east}
+    assert state.curplayer == Player.north
+
+    # North (unknown, real partner) leads; East (unknown, declarer) and
+    # South (known, hearts 6/5/4) follow; West (known, dummy, hearts
+    # T/9/8/7) plays last and wins with the highest heart -- a trick won
+    # by West (declaring side, since declarer=East) must NOT be tallied as
+    # ns_tricks_won just because West happens to be a "known" seat in this
+    # mode.
+    state.play(Player.north, card(Rank.R2, Denom.hearts))
+    state.play(Player.east, card(Rank.R3, Denom.hearts))
+    state.play(Player.south, card(Rank.R4, Denom.hearts))
+    state.play(Player.west, card(Rank.R7, Denom.hearts))
+    assert state.ew_tricks_won == 1
+    assert state.ns_tricks_won == 0

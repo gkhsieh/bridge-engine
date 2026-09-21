@@ -361,8 +361,8 @@
               <option value="W">West</option>
             </select>
           </div>
-          <label>Opening lead (only if partner is on lead)
-            <input type="text" id="df-opening-lead" placeholder="e.g. DK or KD" autocomplete="off" disabled>
+          <label>Opening lead (if already known)
+            <input type="text" id="df-opening-lead" placeholder="e.g. DK or KD" autocomplete="off">
           </label>
           <div class="field-error" id="df-opening-lead-error"></div>
           <label>Simulations
@@ -370,6 +370,11 @@
           </label>
         </fieldset>
 
+      </div>
+
+      <div class="copy-from-opening-lead-row">
+        <button type="button" id="df-copy-from-opening-lead-button" disabled>Copy info from Opening Lead</button>
+        <span class="hint">Copies South's hand and the East/North constraints from the Opening Lead tab. Only available when East declares (Opening Lead only covers South-on-lead hands).</span>
       </div>
 
       <div class="constraints-row">
@@ -439,7 +444,7 @@
       <span class="highlight-control-label">Highlight card with highest:</span>
       <div class="toggle-switch" id="highlight-toggle">
         <button type="button" class="toggle-option active" data-value="tricks">expected tricks</button>
-        <button type="button" class="toggle-option" data-value="make">make chance</button>
+        <button type="button" class="toggle-option" data-value="make" id="highlight-toggle-make">make chance</button>
       </div>
     </div>
 
@@ -453,17 +458,30 @@
     <div class="compass-wrapper">
     <div class="compass">
       <div class="seat seat-north" id="seat-north">
-        <div class="seat-label">North (dummy)</div>
+        <div class="seat-label-row">
+          <span class="seat-label" id="seat-label-north">North (dummy)</span>
+          <div class="edit-info-wrap" hidden>
+            <button type="button" class="edit-info-button" id="edit-info-toggle-north">Edit info</button>
+            <div class="edit-info-panel" id="edit-info-panel-north" hidden></div>
+          </div>
+        </div>
         <div class="hand" id="hand-north"></div>
+        <div class="hand-summary" id="summary-north" hidden></div>
+        <div class="odds-panel" id="odds-north" hidden></div>
+        <div class="record-panel" id="record-panel-north" hidden>
+          <h4>Record North's card</h4>
+          <div class="record-grid" id="record-grid-north"></div>
+        </div>
       </div>
       <div class="seat seat-west" id="seat-west">
         <div class="seat-label-row">
-          <span class="seat-label">West</span>
+          <span class="seat-label" id="seat-label-west">West</span>
           <div class="edit-info-wrap">
             <button type="button" class="edit-info-button" id="edit-info-toggle-west">Edit info</button>
             <div class="edit-info-panel" id="edit-info-panel-west" hidden></div>
           </div>
         </div>
+        <div class="hand" id="hand-west" hidden></div>
         <div class="hand-summary" id="summary-west"></div>
         <div class="odds-panel" id="odds-west" hidden></div>
         <div class="record-panel" id="record-panel-west" hidden>
@@ -474,12 +492,13 @@
       <div class="center-trick" id="center-trick"></div>
       <div class="seat seat-east" id="seat-east">
         <div class="seat-label-row">
-          <span class="seat-label">East</span>
+          <span class="seat-label" id="seat-label-east">East</span>
           <div class="edit-info-wrap">
             <button type="button" class="edit-info-button" id="edit-info-toggle-east">Edit info</button>
             <div class="edit-info-panel" id="edit-info-panel-east" hidden></div>
           </div>
         </div>
+        <div class="hand" id="hand-east" hidden></div>
         <div class="hand-summary" id="summary-east"></div>
         <div class="odds-panel" id="odds-east" hidden></div>
         <div class="record-panel" id="record-panel-east" hidden>
@@ -488,7 +507,7 @@
         </div>
       </div>
       <div class="seat seat-south" id="seat-south">
-        <div class="seat-label">South (you)</div>
+        <span class="seat-label" id="seat-label-south">South (you)</span>
         <div class="hand" id="hand-south"></div>
       </div>
     </div>

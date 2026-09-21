@@ -20,6 +20,8 @@ initCustomSelect(
   document.getElementById("ol-contract-level")
 );
 
+addClearHandButton(document.getElementById("ol-south-hand"), "ol-south-hand-error");
+
 // North/East/West each get their own idPrefix ("oln"/"ole"/"olw") so their
 // field ids never collide with the declaring tab's East/West boxes ("e"/
 // "w"), which sit hidden in the same DOM.

@@ -5,12 +5,13 @@ from fastapi import APIRouter, HTTPException
 from endplay.types import Player
 
 from backend.app.config import DEFAULT_NUM_SAMPLES
+from backend.app.domain.constraints import SeatConstraints
 from backend.app.domain.contract import Contract
 from backend.app.domain.errors import DomainError
 from backend.app.domain.game import Game, run_suggestions
 
 from .constraint_building import build_seat_constraints, seat_constraints_to_dict
-from .merge_utils import merge_trick_distributions, merge_weighted
+from .merge_utils import merge_trick_distributions, merge_weighted, merge_weighted_nested_dict
 from .schemas import (
     CardHoldingModel,
     CardSuggestionModel,
@@ -18,6 +19,7 @@ from .schemas import (
     GameStateResponse,
     JumpRequest,
     PlayCardRequest,
+    SeatConstraintsModel,
     SeatInfoUpdateRequest,
     StartSuggestionsRequest,
     SuggestionsResponse,
@@ -96,8 +98,8 @@ def _merge_suit_length_stats(
     prev_items: list[dict], prev_count: int, new_items: list[dict], new_count: int
 ) -> tuple[list[dict], int]:
     """Like _merge_weighted, but for suit-length stats: each item carries a
-    nested per-length distribution dict (count -> %) alongside the plain
-    expected-value fields, so the distributions need their own
+    nested per-length distribution dict (count -> %) per seat alongside the
+    plain expected-value fields, so the distributions need their own
     sample-count-weighted merge (keyed by count) rather than being treated
     as opaque scalars."""
     total = prev_count + new_count
@@ -106,24 +108,21 @@ def _merge_suit_length_stats(
     sums: dict[str, dict] = {}
     for items, count in ((prev_items, prev_count), (new_items, new_count)):
         for item in items:
-            entry = sums.setdefault(
-                item["suit"],
-                {"west_expected": 0.0, "east_expected": 0.0, "west_distribution": {}, "east_distribution": {}},
-            )
-            entry["west_expected"] += item["west_expected"] * count
-            entry["east_expected"] += item["east_expected"] * count
-            for length, pct in item["west_distribution"].items():
-                entry["west_distribution"][length] = entry["west_distribution"].get(length, 0.0) + pct * count
-            for length, pct in item["east_distribution"].items():
-                entry["east_distribution"][length] = entry["east_distribution"].get(length, 0.0) + pct * count
+            entry = sums.setdefault(item["suit"], {"expected_by_seat": {}, "distribution_by_seat": {}})
+            for seat, expected in item["expected_by_seat"].items():
+                entry["expected_by_seat"][seat] = entry["expected_by_seat"].get(seat, 0.0) + expected * count
+            for seat, distribution in item["distribution_by_seat"].items():
+                seat_dist = entry["distribution_by_seat"].setdefault(seat, {})
+                for length, pct in distribution.items():
+                    seat_dist[length] = seat_dist.get(length, 0.0) + pct * count
 
     merged = [
         {
             "suit": suit,
-            "west_expected": vals["west_expected"] / total,
-            "east_expected": vals["east_expected"] / total,
-            "west_distribution": {k: v / total for k, v in vals["west_distribution"].items()},
-            "east_distribution": {k: v / total for k, v in vals["east_distribution"].items()},
+            "expected_by_seat": {seat: v / total for seat, v in vals["expected_by_seat"].items()},
+            "distribution_by_seat": {
+                seat: {k: v / total for k, v in dist.items()} for seat, dist in vals["distribution_by_seat"].items()
+            },
         }
         for suit, vals in sums.items()
     ]
@@ -162,27 +161,41 @@ def _build_state_response(game_id: str, game: Game) -> GameStateResponse:
     # nodes do.
     play_history = [_node_entry(n) for n in game.current_path() if n.kind == "play"]
     future_path = [_node_entry(n) for n in game.future_preview() if n.kind == "play"]
-    played_east = {c for s, c in ts.play_history if s is Player.east}
-    played_west = {c for s, c in ts.play_history if s is Player.west}
+    branch_points = [
+        {
+            "trick_index": b["trick_index"],
+            "alt_cards": [{"seat": seat_to_str(s), "card": card_to_str(c)} for s, c in b["alt_cards"]],
+            "jump_node_id": b["jump_node_id"],
+        }
+        for b in game.branch_points()
+    ]
+    played_by_seat = {
+        seat: {c for s, c in ts.play_history if s is seat} for seat in ts.unknown_seats
+    }
+    known_hands = {seat_to_str(seat): [card_to_str(c) for c in getattr(ts.deal, seat.name)] for seat in ts.known_seats}
+    unknown_known_cards = {
+        seat_to_str(seat): [card_to_str(c) for c in ts.known_by_seat[seat] if c not in played_by_seat[seat]]
+        for seat in ts.unknown_seats
+    }
+    unknown_remaining = {seat_to_str(seat): 13 - len(played_by_seat[seat]) for seat in ts.unknown_seats}
     return GameStateResponse(
         game_id=game_id,
         level=ts.contract.level,
         strain=strain_to_str(ts.contract.denom),
         declarer=seat_to_str(ts.contract.declarer),
+        dummy=seat_to_str(ts.contract.declarer.partner),
         on_lead=seat_to_str(ts.opening_leader),
         tricks_needed=game.tricks_needed,
-        north_hand=[card_to_str(c) for c in ts.deal.north],
-        south_hand=[card_to_str(c) for c in ts.deal.south],
-        east_known=[card_to_str(c) for c in ts.known_east if c not in played_east],
-        west_known=[card_to_str(c) for c in ts.known_west if c not in played_west],
-        east_remaining=13 - len(played_east),
-        west_remaining=13 - len(played_west),
+        known_hands=known_hands,
+        unknown_known_cards=unknown_known_cards,
+        unknown_remaining=unknown_remaining,
         curplayer=seat_to_str(game.curplayer),
         current_trick=current_trick,
         ns_tricks_won=ts.ns_tricks_won,
         ew_tricks_won=ts.ew_tricks_won,
         play_history=play_history,
         future_path=future_path,
+        branch_points=branch_points,
         is_complete=game.is_complete,
         current_turn_options=[card_to_str(c) for c in game.legal_options()],
         can_undo=game.can_undo,
@@ -195,29 +208,48 @@ def setup_game(request: GameSetupRequest) -> GameStateResponse:
     try:
         strain = str_to_strain(request.strain)
         on_lead = str_to_seat(request.on_lead)
-        known_east_cards = [str_to_card(c) for c in request.known_east_cards]
-        known_west_cards = [str_to_card(c) for c in request.known_west_cards]
+        declarer = str_to_seat(request.declarer)
     except ValueError as e:
         raise HTTPException(status_code=422, detail={"errors": [{"field": "body", "message": str(e)}]})
 
-    east_constraints = build_seat_constraints(
-        request.east_constraints, Player.east, "east_constraints", strain
-    )
-    west_constraints = build_seat_constraints(
-        request.west_constraints, Player.west, "west_constraints", strain
-    )
+    dummy = declarer.partner
+    known_seats = (Player.south, dummy)
+    unknown_seats = tuple(s for s in Player if s not in known_seats)
 
     try:
-        contract = Contract(level=request.level, denom=strain)
+        hands = {seat: request.hands[seat_to_str(seat)] for seat in known_seats}
+    except KeyError as e:
+        raise HTTPException(
+            status_code=422,
+            detail={"errors": [{"field": "hands", "message": f"missing hand for seat {e}"}]},
+        )
+
+    constraints_by_seat = {
+        seat: build_seat_constraints(
+            request.constraints.get(seat_to_str(seat), SeatConstraintsModel()),
+            seat,
+            f"constraints.{seat_to_str(seat)}",
+            strain,
+        )
+        for seat in unknown_seats
+    }
+
+    try:
+        known_cards_by_seat = {
+            seat: [str_to_card(c) for c in request.known_cards.get(seat_to_str(seat), [])]
+            for seat in unknown_seats
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail={"errors": [{"field": "known_cards", "message": str(e)}]})
+
+    try:
+        contract = Contract(level=request.level, denom=strain, declarer=declarer)
         game = Game.setup(
             contract=contract,
-            north_hand=request.north_hand,
-            south_hand=request.south_hand,
+            hands=hands,
             on_lead=on_lead,
-            east_constraints=east_constraints,
-            west_constraints=west_constraints,
-            known_east_cards=known_east_cards,
-            known_west_cards=known_west_cards,
+            constraints_by_seat=constraints_by_seat,
+            known_cards_by_seat=known_cards_by_seat,
             num_samples=request.num_samples or DEFAULT_NUM_SAMPLES,
         )
     except DomainError as e:
@@ -274,16 +306,20 @@ def get_suggestions(game_id: str) -> SuggestionsResponse:
         ],
         warning=result.warning,
         holding_probabilities=[
-            CardHoldingModel(card=card_to_str(h.card), west_pct=h.west_pct, east_pct=h.east_pct)
+            CardHoldingModel(
+                card=card_to_str(h.card),
+                pct_by_seat={seat_to_str(seat): pct for seat, pct in h.pct_by_seat.items()},
+            )
             for h in result.holding_probabilities
         ],
         suit_length_stats=[
             SuitLengthStatsModel(
                 suit=suit_to_str(s.suit),
-                west_expected=s.west_expected,
-                east_expected=s.east_expected,
-                west_distribution={str(k): v for k, v in s.west_distribution.items()},
-                east_distribution={str(k): v for k, v in s.east_distribution.items()},
+                expected_by_seat={seat_to_str(seat): v for seat, v in s.expected_by_seat.items()},
+                distribution_by_seat={
+                    seat_to_str(seat): {str(k): v for k, v in dist.items()}
+                    for seat, dist in s.distribution_by_seat.items()
+                },
             )
             for s in result.suit_length_stats
         ],
@@ -319,16 +355,20 @@ def _run_suggestions_job(job_id, request, sampler, solver, cancel_event, game_id
                         for s in payload.suggestions
                     ]
                     new_holdings = [
-                        {"card": card_to_str(h.card), "west_pct": h.west_pct, "east_pct": h.east_pct}
+                        {
+                            "card": card_to_str(h.card),
+                            "pct_by_seat": {seat_to_str(seat): pct for seat, pct in h.pct_by_seat.items()},
+                        }
                         for h in payload.holding_probabilities
                     ]
                     new_suit_stats = [
                         {
                             "suit": suit_to_str(s.suit),
-                            "west_expected": s.west_expected,
-                            "east_expected": s.east_expected,
-                            "west_distribution": {str(k): v for k, v in s.west_distribution.items()},
-                            "east_distribution": {str(k): v for k, v in s.east_distribution.items()},
+                            "expected_by_seat": {seat_to_str(seat): v for seat, v in s.expected_by_seat.items()},
+                            "distribution_by_seat": {
+                                seat_to_str(seat): {str(k): v for k, v in dist.items()}
+                                for seat, dist in s.distribution_by_seat.items()
+                            },
                         }
                         for s in payload.suit_length_stats
                     ]
@@ -345,9 +385,9 @@ def _run_suggestions_job(job_id, request, sampler, solver, cancel_event, game_id
                         )
                         for s in suggestions:
                             s["trick_distribution"] = merged_dist.get(s["card"], {})
-                        holdings, _ = merge_weighted(
+                        holdings, _ = merge_weighted_nested_dict(
                             prev["holding_probabilities"], prev["sample_count"], new_holdings, new_count,
-                            ("west_pct", "east_pct"),
+                            "card", "pct_by_seat",
                         )
                         suit_stats, merged_count = _merge_suit_length_stats(
                             prev["suit_length_stats"], prev["sample_count"], new_suit_stats, new_count,
@@ -479,26 +519,26 @@ def jump(game_id: str, request: JumpRequest) -> GameStateResponse:
 
 @router.get("/{game_id}/seats/{seat}/info")
 def get_seat_info(game_id: str, seat: str) -> dict:
-    """The current structured constraints AND known-but-unplayed cards for a
-    defender, so the frontend's mid-hand info editor can pre-populate with
-    what's already set/pinned rather than always starting blank -- this is
-    also what keeps the setup form's "known cards" field and the mid-hand
-    "pin known card(s)" field in sync: both read/write the exact same
-    known_east/known_west ledger, so a card pinned mid-hand shows up here
-    the next time this panel is opened."""
+    """The current structured constraints AND known-but-unplayed cards for
+    an unknown seat, so the frontend's mid-hand info editor can pre-populate
+    with what's already set/pinned rather than always starting blank --
+    this is also what keeps the setup form's "known cards" field and the
+    mid-hand "pin known card(s)" field in sync: both read/write the exact
+    same known_by_seat ledger, so a card pinned mid-hand shows up here the
+    next time this panel is opened."""
     game = _get_game(game_id)
     try:
         seat_player = str_to_seat(seat)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    if seat_player not in (Player.east, Player.west):
-        raise HTTPException(status_code=422, detail="seat must be E or W")
+    if seat_player not in game.trick_state.unknown_seats:
+        raise HTTPException(status_code=422, detail="seat must be one of this game's two unknown seats")
 
     with _get_game_lock(game_id):
-        constraints = game.east_constraints if seat_player is Player.east else game.west_constraints
+        constraints = game.constraints_by_seat.get(seat_player, SeatConstraints())
         info = seat_constraints_to_dict(constraints)
         ts = game.trick_state
-        ledger = ts.known_east if seat_player is Player.east else ts.known_west
+        ledger = ts.known_by_seat[seat_player]
         played = {c for s, c in ts.play_history if s is seat_player}
         info["known_cards"] = [card_to_str(c) for c in ledger if c not in played]
         return info
@@ -506,15 +546,16 @@ def get_seat_info(game_id: str, seat: str) -> dict:
 
 @router.post("/{game_id}/seats/{seat}/info", response_model=GameStateResponse)
 def update_seat_info(game_id: str, seat: str, request: SeatInfoUpdateRequest) -> GameStateResponse:
-    """Lets the user tighten a defender's constraints or pin newly-inferred
-    known cards mid-hand, as they learn more from the cards played."""
+    """Lets the user tighten an unknown seat's constraints or pin
+    newly-inferred known cards mid-hand, as they learn more from the cards
+    played."""
     game = _get_game(game_id)
     try:
         seat_player = str_to_seat(seat)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    if seat_player not in (Player.east, Player.west):
-        raise HTTPException(status_code=422, detail="seat must be E or W")
+    if seat_player not in game.trick_state.unknown_seats:
+        raise HTTPException(status_code=422, detail="seat must be one of this game's two unknown seats")
 
     constraints = build_seat_constraints(
         request.constraints, seat_player, f"{seat.lower()}_constraints", game.trick_state.contract.denom

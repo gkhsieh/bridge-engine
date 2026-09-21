@@ -347,6 +347,28 @@ function addHcpInSuitRow(container, initial, onChange) {
   if (onChange) onChange();
 }
 
+// Appends a small "Clear" button right after `input` (or after its
+// enclosing <label>, if any -- these hand fields are all `<label>text
+// <input></label>`, and per the dropdown <label>-wrapping pitfall
+// elsewhere in this file, a button placed INSIDE a label is best avoided
+// even though the actual forwarding behavior that bites custom dropdowns
+// doesn't apply to a real nested <button>) that resets its value and
+// clears `errorId`'s error text -- used for the hand-entry fields across
+// all three tabs' setup forms.
+function addClearHandButton(input, errorId) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "clear-button clear-hand-button";
+  button.textContent = "Clear";
+  button.addEventListener("click", () => {
+    input.value = "";
+    const errorEl = document.getElementById(errorId);
+    if (errorEl) errorEl.textContent = "";
+  });
+  const label = input.closest("label");
+  (label || input).insertAdjacentElement("afterend", button);
+}
+
 // Builds the full set of structured constraint fields (suit-length grid,
 // HCP range, repeatable HCP-in-suit rows, free-text box with live
 // validation) into `container`, used identically by the setup form and the
@@ -428,6 +450,7 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
   const addRowButton = document.createElement("button");
   addRowButton.type = "button";
   addRowButton.className = "add-row-button";
+  addRowButton.id = `${idPrefix}-add-hcp-row`;
   addRowButton.textContent = "+ HCP in a suit";
 
   // One row per suit, max -- there's no benefit to a 5th "HCP in a suit"
@@ -515,6 +538,85 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
   });
   freeTextRow.append(freeTextArea, validateButton, msgEl);
   container.appendChild(freeTextRow);
+
+  const clearButton = document.createElement("button");
+  clearButton.type = "button";
+  clearButton.className = "clear-button";
+  clearButton.textContent = "Clear";
+  clearButton.addEventListener("click", () => clearConstraintFields(idPrefix));
+  container.appendChild(clearButton);
+}
+
+// Resets every field buildConstraintFields builds, plus the known-cards
+// row/error and "Generate examples" result each caller adds around it --
+// all three tabs name those with the same idPrefix convention, so this one
+// function works for all of them. Used by the "Clear" button above.
+function clearConstraintFields(idPrefix) {
+  SUIT_ORDER.forEach((s) => {
+    document.getElementById(`${idPrefix}-suit-${s}-min`).value = "";
+    document.getElementById(`${idPrefix}-suit-${s}-max`).value = "";
+  });
+  document.getElementById(`${idPrefix}-hcp-min`).value = "";
+  document.getElementById(`${idPrefix}-hcp-max`).value = "";
+  document.getElementById(`${idPrefix}-hcp-in-suit-rows`).innerHTML = "";
+  const addRowButton = document.getElementById(`${idPrefix}-add-hcp-row`);
+  if (addRowButton) addRowButton.disabled = false;
+  document.getElementById(`${idPrefix}-shapes`).value = "";
+  document.getElementById(`${idPrefix}-exclude-shapes`).value = "";
+  document.getElementById(`${idPrefix}-freetext`).value = "";
+  const freetextMsg = document.getElementById(`${idPrefix}-freetext-msg`);
+  if (freetextMsg) freetextMsg.textContent = "";
+  const knownInput = document.getElementById(`${idPrefix}-known-cards`);
+  if (knownInput) knownInput.value = "";
+  const knownError = document.getElementById(`${idPrefix}-known-cards-error`);
+  if (knownError) knownError.textContent = "";
+  const hcpRows = document.getElementById(`${idPrefix}-hcp-in-suit-rows`);
+  const fieldset = hcpRows.closest("fieldset");
+  const examplesResult = fieldset && fieldset.querySelector(".examples-result");
+  if (examplesResult) examplesResult.innerHTML = "";
+}
+
+// Copies every field buildConstraintFields builds (plus known-cards) from
+// one box to another, keyed by their idPrefix -- e.g. the Opening Lead
+// tab's East/North boxes into the Defense tab's declarer/partner boxes.
+// Both boxes must already exist (built by buildConstraintFields).
+function copyConstraintFields(fromPrefix, toPrefix) {
+  SUIT_ORDER.forEach((s) => {
+    document.getElementById(`${toPrefix}-suit-${s}-min`).value =
+      document.getElementById(`${fromPrefix}-suit-${s}-min`).value;
+    document.getElementById(`${toPrefix}-suit-${s}-max`).value =
+      document.getElementById(`${fromPrefix}-suit-${s}-max`).value;
+  });
+  document.getElementById(`${toPrefix}-hcp-min`).value = document.getElementById(`${fromPrefix}-hcp-min`).value;
+  document.getElementById(`${toPrefix}-hcp-max`).value = document.getElementById(`${fromPrefix}-hcp-max`).value;
+
+  const toContainer = document.getElementById(`${toPrefix}-hcp-in-suit-rows`);
+  toContainer.innerHTML = "";
+  const toAddButton = document.getElementById(`${toPrefix}-add-hcp-row`);
+  function refreshToAddButton() {
+    if (toAddButton) {
+      toAddButton.disabled = toContainer.querySelectorAll(".hcp-in-suit-row").length >= SUIT_ORDER.length;
+    }
+  }
+  document.querySelectorAll(`#${fromPrefix}-hcp-in-suit-rows .hcp-in-suit-row`).forEach((row) => {
+    const select = row.querySelector("select");
+    const inputs = row.querySelectorAll("input");
+    addHcpInSuitRow(toContainer, { suit: select.value, min: inputs[0].value, max: inputs[1].value }, refreshToAddButton);
+  });
+  refreshToAddButton();
+
+  document.getElementById(`${toPrefix}-shapes`).value = document.getElementById(`${fromPrefix}-shapes`).value;
+  document.getElementById(`${toPrefix}-exclude-shapes`).value =
+    document.getElementById(`${fromPrefix}-exclude-shapes`).value;
+  document.getElementById(`${toPrefix}-freetext`).value = document.getElementById(`${fromPrefix}-freetext`).value;
+  const toMsg = document.getElementById(`${toPrefix}-freetext-msg`);
+  if (toMsg) toMsg.textContent = "";
+
+  const toKnown = document.getElementById(`${toPrefix}-known-cards`);
+  const fromKnown = document.getElementById(`${fromPrefix}-known-cards`);
+  if (toKnown && fromKnown) toKnown.value = fromKnown.value;
+  const toKnownError = document.getElementById(`${toPrefix}-known-cards-error`);
+  if (toKnownError) toKnownError.textContent = "";
 }
 
 // Reads back the fields built by buildConstraintFields() into a

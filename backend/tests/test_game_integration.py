@@ -56,11 +56,9 @@ def test_full_hand_playthrough_matches_ground_truth():
 
     game = Game.setup(
         contract=Contract(level=1, denom=TRUMP),
-        north_hand=north_hand,
-        south_hand=south_hand,
+        hands={Player.north: north_hand, Player.south: south_hand},
         on_lead=ON_LEAD,
-        east_constraints=SeatConstraints(),
-        west_constraints=SeatConstraints(),
+        constraints_by_seat={Player.east: SeatConstraints(), Player.west: SeatConstraints()},
         num_samples=NUM_SAMPLES,
     )
 
@@ -84,3 +82,53 @@ def test_full_hand_playthrough_matches_ground_truth():
     assert game.trick_state.ns_tricks_won == expected_ns
     assert game.trick_state.ew_tricks_won == expected_ew
     assert game.trick_state.ns_tricks_won + game.trick_state.ew_tricks_won == 13
+
+
+def _defense_mode_playthrough(declarer: Player) -> None:
+    """Defense mode: South defends, `declarer`'s partner is dummy (known
+    along with South), North and declarer are the two unknown seats.
+    Unlike declaring mode, only South's turns get live suggestions --
+    declarer chooses dummy's cards, not South -- and the "tricks needed"
+    target is the DEFENSE's (13 - (level+6) + 1), not the contract's."""
+    dummy = declarer.partner
+    reference_deal = generate_deal(seed=20240115 if declarer is Player.east else 20240116)
+    hands = {Player.south: str(reference_deal.south), dummy: str(getattr(reference_deal, dummy.name))}
+    pbn = str(reference_deal)
+
+    sequence, expected_ns, expected_ew = _build_reference_play(pbn)
+
+    unknown_seats = tuple(s for s in Player if s not in (Player.south, dummy))
+    game = Game.setup(
+        contract=Contract(level=1, denom=TRUMP, declarer=declarer),
+        hands=hands,
+        on_lead=ON_LEAD,
+        constraints_by_seat={seat: SeatConstraints() for seat in unknown_seats},
+        num_samples=NUM_SAMPLES,
+    )
+    assert game.suggestible_seats == (Player.south,)
+    assert game.tricks_needed == 13 - (1 + 6) + 1  # defense needs 8 tricks to set a level-1 contract
+
+    suggestion_checks = 0
+    for seat, card in sequence:
+        if game.curplayer is Player.south:
+            suggestions = game.get_suggestions().suggestions
+            assert suggestions, "expected at least one suggested card"
+            for s in suggestions:
+                assert 0 <= s.avg_tricks <= 13
+                assert 0 <= s.make_pct <= 100
+            assert card in [s.card for s in suggestions]
+            suggestion_checks += 1
+        game.play_card(seat, card)
+
+    assert suggestion_checks == 13  # only South's own plays get suggestions in defense mode
+    assert game.is_complete
+    assert game.trick_state.ns_tricks_won == expected_ns
+    assert game.trick_state.ew_tricks_won == expected_ew
+
+
+def test_defense_mode_playthrough_declarer_east():
+    _defense_mode_playthrough(Player.east)
+
+
+def test_defense_mode_playthrough_declarer_west():
+    _defense_mode_playthrough(Player.west)

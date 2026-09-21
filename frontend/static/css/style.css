@@ -157,6 +157,28 @@ legend {
    below the row it follows is specific to this one. */
 .constraints-row { margin-top: 16px; }
 
+.copy-from-opening-lead-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: 100%;
+  margin: 16px auto 0;
+}
+.copy-from-opening-lead-row button {
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.copy-from-opening-lead-row button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.copy-from-opening-lead-row button:disabled { opacity: 0.5; cursor: default; }
+.copy-from-opening-lead-row .hint { margin: 0; }
+
 /* A native <select>'s open dropdown is drawn by the OS on Windows
    Chrome/Edge, which ignores page CSS for hover/selected-option colors
    entirely -- no amount of :hover/:checked styling on <option> fixes that
@@ -339,6 +361,30 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .examples-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .examples-button:disabled { opacity: 0.6; cursor: default; }
+
+/* The constraint-box "Clear" button (appended at the end of
+   buildConstraintFields) reuses .examples-button's own look but sits on
+   its own line below it, muted rather than accent-colored on hover since
+   it's a destructive-ish reset rather than a generating action. The
+   hand-field "Clear" button is the same small pill but sits inline right
+   after its input instead. */
+.clear-button {
+  margin-top: 8px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  cursor: pointer;
+}
+.clear-button:hover { border-color: var(--red-suit); color: var(--red-suit); }
+.clear-hand-button {
+  margin-top: 0;
+  margin-left: 8px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+}
 .examples-result {
   margin-top: 8px;
   font-size: 0.85rem;
@@ -506,6 +552,16 @@ input[type="text"], input[type="number"], select, textarea {
   align-items: flex-start;
   gap: 4px;
 }
+/* Per the [hidden] gotcha (see UI_REQUIREMENTS.md): .hand sets display, so
+   without this explicit override, JS setting .hidden=true on a seat's
+   .hand (toggling it off when that seat is playing the unknown/summary
+   role instead) would have no visible effect -- the author-origin
+   `display: flex` above always wins over the UA stylesheet's `[hidden] {
+   display: none }`, regardless of selector specificity. Only became a real
+   scenario once every seat could carry both a .hand and a .hand-summary
+   and switch between them per-game (west/east/north can each now play
+   either role) -- previously .hand was never itself hidden. */
+.hand[hidden] { display: none; }
 
 .suit-row {
   display: flex;
@@ -683,7 +739,120 @@ input[type="text"], input[type="number"], select, textarea {
   align-items: start;
   justify-items: center;
 }
-.seat-north { grid-area: north; }
+/* North plays either a known (declaring mode: dummy) or unknown (defense
+   mode: South's real partner) role depending on the current hand -- see
+   table.js's role-driven rendering. position:relative (but, unlike west/
+   east below, deliberately NOT justify-self:stretch: this seat's own
+   content must stay content-width and grid-centered, exactly as when it's
+   always the known/hand role today) lets its odds/record panels pop out
+   of flow without changing the grid row's height when they toggle on/off,
+   the same reasoning as west/east's below -- but since there's no
+   mirrored column to stretch to match, they're centered under the seat via
+   left:50%/translateX(-50%) and sized to their own content instead. */
+.seat-north { grid-area: north; position: relative; }
+.seat-north > .record-panel {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: max-content;
+  /* Capped, unlike west/east's own panels (which grow --seat-column-width
+     instead) -- North has no side column to grow into, and an
+     uncapped-width panel (up to 13 cards per suit row) visually collided
+     with West/East's own boxes on either side (confirmed directly).
+     --north-panel-max-width is computed in table.js's
+     updateCompassColumnWidth from the actual rendered gap between West
+     and East (the center-trick track's own width) so this never overlaps
+     them regardless of hand/viewport -- a fixed guess here isn't enough
+     since that gap varies with how wide West/East's own content made
+     --seat-column-width grow. Suit rows wrap onto multiple lines instead
+     of overflowing sideways -- .card already has flex-shrink:0 (see
+     .card's own comment), so wrapping never squishes a card, just uses
+     more vertical space. */
+  max-width: var(--north-panel-max-width, 300px);
+}
+/* The odds panel is deliberately NOT centered like the record panel above
+   -- it's shifted to sit over whichever COLUMN dummy is in (opposite the
+   declarer), via .odds-panel-side-west/.odds-panel-side-east (toggled in
+   table.js's renderAll from state.dummy). Centered, it routinely spanned
+   both West's and East's boxes at once on a wide/early-trick hand
+   (confirmed directly: "clips over everything").
+
+   --north-panel-shift (computed in table.js's updateCompassColumnWidth)
+   is the distance from the middle column's own center to a side column's
+   center, i.e. exactly far enough that translateX(-50% -+ that) recenters
+   the panel over West's or East's column instead of North's own. Anchoring
+   to north's own left/right edge (tried first) wasn't enough of a move --
+   north's own box is narrow and roughly page-centered already, so that
+   only shifted the panel by north's own width, nowhere near actually
+   reaching West or East's column; confirmed directly with real bounding
+   rects. Capped to --seat-column-width (that column's own current width)
+   now that it's sitting over that column instead of the narrower middle
+   track -- deliberately overlapping that seat's own (comparatively sparse,
+   since it's a plain hand or a short summary) content is the accepted
+   trade-off here, same as West/East's own panels already accept below. */
+.seat-north > .odds-panel {
+  width: max-content;
+  max-width: var(--seat-column-width, 300px);
+  left: 50%;
+  right: auto;
+}
+.seat-north > .odds-panel.odds-panel-side-west {
+  transform: translateX(calc(-50% - var(--north-panel-shift, 0px)));
+}
+.seat-north > .odds-panel.odds-panel-side-east {
+  transform: translateX(calc(-50% + var(--north-panel-shift, 0px)));
+}
+/* Opens UPWARD, unlike the base rule's top:100%: North sits directly
+   above South, so a wide-hand/early-trick odds panel tall enough to need
+   wrapping (see above) would otherwise land on top of South's own
+   clickable hand right when the user needs to click it (the odds panel
+   shows exactly while South is deciding a card) -- confirmed directly,
+   this blocked real clicks, not just a cosmetic overlap. Opening upward
+   instead overlaps the page's control row above the compass in that same
+   rare case, which the user doesn't need to click mid-decision. The
+   record panel (the ONLY way to record North's own actual play -- must
+   always be reliably clickable, never allowed to scroll off-screen) keeps
+   the base rule's top:100% instead, matching West/East's own record-panel
+   precedent of occasionally overlapping the row below in the same rare
+   wide-early-trick case -- confirmed directly that opening upward here
+   could push it entirely above the viewport, unreachable without the test
+   finding it by scroll. */
+.seat-north > .odds-panel {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: 6px;
+  /* This panel has no interactive content at all (just badges -- unlike
+     the summary panel's hover-reveal suit-expected-count popovers), so it
+     can safely let clicks pass through to whatever it's overlapping.
+     Needed in practice: opening upward can still reach the undo/redo
+     controls row above the compass in the wide/early-trick case (see the
+     comment above), and without this it intercepted clicks meant for
+     "Undo trick" -- confirmed directly. */
+  pointer-events: none;
+  /* --north-odds-max-height (table.js) is the actual gap between the
+     header's bottom edge and North's own top edge -- capping to it (with
+     overflow-y:auto as the release valve for the rare case content
+     doesn't fit) is what actually GUARANTEES this never overlaps the
+     header, rather than just making it less likely. Deliberately not
+     "never scroll" here despite the project's usual rule against it: the
+     width is already capped and wrapped so nothing can overflow
+     horizontally (the overflow-x/y coupling gotcha this project has hit
+     before doesn't apply), and unlike a hand or a record panel, there's
+     no card here the user ever needs to click that scrolling could hide. */
+  max-height: var(--north-odds-max-height, 300px);
+  overflow-y: auto;
+}
+.seat-north .odds-panel .suit-row {
+  flex-wrap: wrap;
+  width: auto;
+  max-width: var(--seat-column-width, 300px);
+}
+.seat-north .record-panel .suit-row {
+  flex-wrap: wrap;
+  width: auto;
+  max-width: var(--north-panel-max-width, 300px);
+}
 .seat-south { grid-area: south; }
 /* position:relative so odds-panel/record-panel (below) can be pulled out of
    normal flow -- they're mutually exclusive (odds only shows on N/S's turn,
@@ -912,6 +1081,55 @@ input[type="text"], input[type="number"], select, textarea {
 .trick-chip:hover { border-color: var(--accent); color: var(--accent); }
 .trick-chip:hover .trick-popover { display: block; }
 
+/* Marks a trick that has an abandoned branch (an old line left behind by
+   undoing and playing something else instead -- see Game.branch_points) --
+   click-toggled (not hover, unlike .trick-popover above), since its own
+   dropdown holds genuinely clickable alternatives, not just a preview. */
+.branch-marker {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  font-size: 0.6rem;
+  line-height: 14px;
+  text-align: center;
+  padding: 0;
+  border: 1px solid white;
+  cursor: pointer;
+  z-index: 7;
+}
+.branch-marker:hover { filter: brightness(1.15); }
+.branch-dropdown {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: absolute;
+  bottom: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  z-index: 11;
+}
+/* Per the [hidden] gotcha (see UI_REQUIREMENTS.md): this sets display, so
+   without this explicit override, JS setting .hidden on it would have no
+   visible effect. */
+.branch-dropdown[hidden] { display: none; }
+.branch-dropdown-item {
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+}
+.branch-dropdown-item:hover { border-color: var(--accent); background: var(--panel); }
+
 /* Same compass layout as the live center-trick, reused for history -- same
    fixed-track-size fix as .center-trick, for the same reason. */
 .trick-popover-grid {
@@ -1027,6 +1245,9 @@ input[type="text"], input[type="number"], select, textarea {
 }
 #seat-west .edit-info-panel { right: 100%; margin-right: 6px; }
 #seat-east .edit-info-panel { left: 100%; margin-left: 6px; }
+/* North has no side column to open into -- opens downward, centered under
+   the button, same reasoning as the odds/record panels above. */
+#seat-north .edit-info-panel { top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; }
 .edit-info-panel .free-text-row textarea { min-height: 40px; resize: vertical; margin-bottom: 8px; }
 .known-cards-row {
   display: flex;

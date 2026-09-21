@@ -100,15 +100,19 @@ class SeatConstraintsModel(BaseModel):
 
 
 class GameSetupRequest(BaseModel):
-    north_hand: str
-    south_hand: str
+    # "S" for declaring mode (South declares, North is dummy); "E"/"W" for
+    # defense mode (South defends, the other of E/W is dummy). Drives which
+    # two seats are "known" (South + declarer.partner) and which two are
+    # "unknown" (the rest) -- see game.Game.setup.
+    declarer: str = "S"
+    # Exactly the two known seats' starting hands, keyed by seat char.
+    hands: dict[str, str] = Field(default_factory=dict)
     level: int = Field(ge=1, le=7)
     strain: str
     on_lead: str = "W"
-    east_constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
-    west_constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
-    known_east_cards: list[str] = Field(default_factory=list)
-    known_west_cards: list[str] = Field(default_factory=list)
+    # Keyed by seat char, for whichever two seats are unknown this game.
+    constraints: dict[str, SeatConstraintsModel] = Field(default_factory=dict)
+    known_cards: dict[str, list[str]] = Field(default_factory=dict)
     num_samples: int = Field(500, ge=1, le=5000)
 
 
@@ -214,14 +218,14 @@ class GameStateResponse(BaseModel):
     level: int
     strain: str
     declarer: str
+    dummy: str  # declarer's partner -- the other known (fully-visible) seat besides South
     on_lead: str
     tricks_needed: int
-    north_hand: list[str]
-    south_hand: list[str]
-    east_known: list[str]
-    west_known: list[str]
-    east_remaining: int
-    west_remaining: int
+    # Exactly the two known seats' current (remaining) hands, keyed by seat char.
+    known_hands: dict[str, list[str]] = Field(default_factory=dict)
+    # The two unknown seats' pinned-but-not-yet-played cards, keyed by seat char.
+    unknown_known_cards: dict[str, list[str]] = Field(default_factory=dict)
+    unknown_remaining: dict[str, int] = Field(default_factory=dict)
     curplayer: str
     current_trick: list[dict]
     ns_tricks_won: int
@@ -232,6 +236,12 @@ class GameStateResponse(BaseModel):
     # ahead of the current position; same shape as play_history. Empty once
     # you've diverged past wherever you last explored.
     future_path: list[dict] = Field(default_factory=list)
+    # Old lines abandoned by undoing and playing something else instead,
+    # for every trick shown in play_history/future_path -- each entry is
+    # {"trick_index", "alt_cards": [{"seat","card"}, ...], "jump_node_id"}.
+    # See Game.branch_points. Multiple entries can share the same
+    # trick_index (more than one abandoned line from the same trick).
+    branch_points: list[dict] = Field(default_factory=list)
     is_complete: bool
     current_turn_options: list[str]
     can_undo: bool
@@ -249,19 +259,16 @@ class CardSuggestionModel(BaseModel):
 
 class CardHoldingModel(BaseModel):
     card: str
-    west_pct: float
-    east_pct: float
+    pct_by_seat: dict[str, float] = Field(default_factory=dict)
 
 
 class SuitLengthStatsModel(BaseModel):
     suit: str
-    west_expected: float
-    east_expected: float
-    # Card count (0-13) -> % of samples with exactly that many, keyed as a
-    # string since JSON object keys always are; the frontend parses them
-    # back to int for sorting/lookup.
-    west_distribution: dict[str, float] = Field(default_factory=dict)
-    east_distribution: dict[str, float] = Field(default_factory=dict)
+    expected_by_seat: dict[str, float] = Field(default_factory=dict)
+    # Card count (0-13) -> % of samples with exactly that many, per seat;
+    # keyed as strings since JSON object keys always are, the frontend
+    # parses them back to int for sorting/lookup.
+    distribution_by_seat: dict[str, dict[str, float]] = Field(default_factory=dict)
 
 
 class SuggestionsResponse(BaseModel):

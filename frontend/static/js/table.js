@@ -1,9 +1,17 @@
-// Renders the 4-seat table and drives the play loop: after every state
-// change, North/South's turn triggers a suggestions fetch (badges overlaid
-// on their own cards, with a live progress bar while the simulation runs);
-// East/West's turn instead shows a plain clickable grid of unaccounted-for
-// cards on their own side of the table, for recording what was actually
-// played at the real table.
+// Renders the 4-seat table and drives the play loop. Which two (fixed)
+// geographic seats play the "known" role (a real, clickable hand -- own
+// cards, with suggestion badges only if that seat is also suggestible) vs
+// the "unknown" role (a plain clickable grid of unaccounted-for cards, for
+// recording what was actually played at the real table) is DATA-DRIVEN per
+// game via state.known_hands/state.unknown_known_cards -- not hardcoded to
+// N/S vs E/W. Declaring mode: known = {N,S}, both suggestible. Defense
+// mode: known = {S, dummy} (dummy is E or W), only S is suggestible --
+// declarer chooses dummy's card, not South. See trick_state.py's module
+// docstring for the same generalization on the backend.
+
+function seatSuffix(seat) {
+  return SEAT_NAME[seat].toLowerCase();
+}
 
 let gameId = null;
 let suggestionRequestId = 0; // guards against a stale stream applying badges after a newer play
@@ -45,6 +53,18 @@ function trickWinnerSeat(trick, trump) {
 let highlightCriterion = "tricks";
 let lastSuggestions = [];
 let lastHandContainerId = null;
+// The current game's two unknown seats, refreshed every renderAll -- used
+// by fetchSuggestions to know which odds/summary panels to populate
+// without needing the full state passed through.
+let lastUnknownSeats = [];
+
+// Mirrors game.Game.setup's own seat-role formula: suggestions only ever
+// run for South when someone else declares (a defender never chooses
+// dummy's card -- declarer does), or for both known seats when South
+// declares (declarer plays both their own hand and dummy's).
+function suggestibleSeatsOf(state) {
+  return state.declarer === "S" ? Object.keys(state.known_hands) : ["S"];
+}
 
 function reapplyHighlight() {
   if (!lastHandContainerId) return;
@@ -245,7 +265,23 @@ function renderCenterTrick(state) {
 // first card (null for the very first trick), not after its last card --
 // per feedback, clicking a trick should let you replay it, not just look
 // back at the position right after it finished.
-function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump) {
+// Closes every open branch-dropdown except (optionally) one -- used both
+// by the document-level "click outside closes it" listener and by each
+// marker's own toggle, so opening one always closes any other left open.
+function closeAllBranchDropdowns(except) {
+  document.querySelectorAll(".branch-dropdown").forEach((el) => {
+    if (el !== except) el.hidden = true;
+  });
+}
+document.addEventListener("click", () => closeAllBranchDropdowns());
+
+// branches: this trick's entries from state.branch_points (possibly
+// several -- more than one old line can fork from the same trick) --
+// each {alt_cards: [{seat,card},...], jump_node_id}. Renders a small
+// marker on the chip if there are any, click-toggling a dropdown of
+// mini trick-grids (one per abandoned line) that jump there when clicked
+// -- see Game.branch_points for how these are found.
+function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branches) {
   const chip = document.createElement("div");
   chip.className = "trick-chip" + (isFuture ? " trick-chip-future" : "");
   chip.textContent = String(trickNumber);
@@ -268,6 +304,47 @@ function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump) {
 
   chip.addEventListener("click", () => jumpToNode(beforeNodeId));
 
+  if (branches && branches.length) {
+    const marker = document.createElement("button");
+    marker.type = "button";
+    marker.className = "branch-marker";
+    marker.textContent = branches.length > 1 ? String(branches.length) : "";
+    marker.title = `${branches.length} abandoned line${branches.length === 1 ? "" : "s"} from this trick`;
+
+    const dropdown = document.createElement("div");
+    dropdown.className = "branch-dropdown";
+    dropdown.hidden = true;
+    branches.forEach((branch) => {
+      const item = document.createElement("div");
+      item.className = "branch-dropdown-item";
+      const miniGrid = document.createElement("div");
+      miniGrid.className = "trick-popover-grid";
+      branch.alt_cards.forEach(({ seat, card }) => {
+        const slot = document.createElement("div");
+        slot.className = `trick-slot trick-slot-${seat}`;
+        slot.appendChild(renderCardElement(card));
+        miniGrid.appendChild(slot);
+      });
+      item.appendChild(miniGrid);
+      item.addEventListener("click", (e) => {
+        e.stopPropagation();
+        dropdown.hidden = true;
+        jumpToNode(branch.jump_node_id);
+      });
+      dropdown.appendChild(item);
+    });
+
+    marker.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't also trigger the chip's own "jump to before this trick"
+      const willOpen = dropdown.hidden;
+      closeAllBranchDropdowns(dropdown);
+      dropdown.hidden = !willOpen;
+    });
+    dropdown.addEventListener("click", (e) => e.stopPropagation());
+    chip.appendChild(marker);
+    chip.appendChild(dropdown);
+  }
+
   return chip;
 }
 
@@ -278,10 +355,18 @@ function renderTricksRow(state) {
   const futureTricks = chunk(state.future_path || [], 4).filter((t) => t.length === 4);
   const allTricks = [...pastTricks, ...futureTricks];
 
+  const branchesByTrick = new Map();
+  (state.branch_points || []).forEach((b) => {
+    if (!branchesByTrick.has(b.trick_index)) branchesByTrick.set(b.trick_index, []);
+    branchesByTrick.get(b.trick_index).push(b);
+  });
+
   allTricks.forEach((trick, idx) => {
     const isFuture = idx >= pastTricks.length;
     const beforeNodeId = idx === 0 ? null : allTricks[idx - 1][3].node_id;
-    container.appendChild(buildTrickChip(trick, idx + 1, isFuture, beforeNodeId, state.strain));
+    container.appendChild(
+      buildTrickChip(trick, idx + 1, isFuture, beforeNodeId, state.strain, branchesByTrick.get(idx))
+    );
   });
 }
 
@@ -300,15 +385,12 @@ function jumpToNode(nodeId) {
 }
 
 function renderRecordPanel(state) {
-  const panelIds = { W: "record-panel-west", E: "record-panel-east" };
-  const gridIds = { W: "record-grid-west", E: "record-grid-east" };
-
-  ["W", "E"].forEach((seat) => {
-    const panel = document.getElementById(panelIds[seat]);
+  Object.keys(state.unknown_known_cards).forEach((seat) => {
+    const panel = document.getElementById(`record-panel-${seatSuffix(seat)}`);
     const isActive = !state.is_complete && state.curplayer === seat;
     panel.hidden = !isActive;
     if (isActive) {
-      renderSuitRows(document.getElementById(gridIds[seat]), state.current_turn_options, (el, cardStr) => {
+      renderSuitRows(document.getElementById(`record-grid-${seatSuffix(seat)}`), state.current_turn_options, (el, cardStr) => {
         el.classList.add("clickable");
         el.addEventListener("click", () => playCard(seat, cardStr));
       });
@@ -323,13 +405,20 @@ function renderResult(state) {
     return;
   }
   banner.hidden = false;
+  // tricks_needed is always the target for the North/South partnership
+  // specifically (see Game.tricks_needed): the contract's own make target
+  // when N/S declares, or the defense's set target when E/W declares --
+  // either way, "did NS reach it" is the one comparison that matters.
   const declarerIsNS = state.declarer === "N" || state.declarer === "S";
-  const made = declarerIsNS
-    ? state.ns_tricks_won >= state.tricks_needed
-    : state.ew_tricks_won >= state.tricks_needed;
-  banner.textContent = made
-    ? `Contract made! NS ${state.ns_tricks_won} – EW ${state.ew_tricks_won}`
-    : `Down. NS ${state.ns_tricks_won} – EW ${state.ew_tricks_won}`;
+  const nsReachedTarget = state.ns_tricks_won >= state.tricks_needed;
+  const scoreText = `NS ${state.ns_tricks_won} – EW ${state.ew_tricks_won}`;
+  if (declarerIsNS) {
+    banner.textContent = nsReachedTarget ? `Contract made! ${scoreText}` : `Down. ${scoreText}`;
+  } else {
+    banner.textContent = nsReachedTarget
+      ? `Contract defeated! ${scoreText}`
+      : `Contract made by declarer. ${scoreText}`;
+  }
 }
 
 const BOOSTED_MAX_ATTEMPTS = 1_000_000;
@@ -401,13 +490,13 @@ function updateTricksNeededInput(state) {
   }
 }
 
-// Renders, under a defender's seat, the odds (from the same Monte Carlo
+// Renders, under an unknown seat, the odds (from the same Monte Carlo
 // samples used for the trick suggestions) of each still-uncertain card
-// being in THIS seat's hand specifically -- pctKey picks which side of each
-// holdings entry ("west_pct" or "east_pct") this panel shows. Uses the same
-// card icon + colored percentage badge as the expected-tricks/make-%
-// display on North/South's own hand, for a consistent look.
-function renderHoldingProbabilities(containerId, holdings, pctKey) {
+// being in THIS seat's hand specifically -- `seat` picks which entry of
+// each holding's pct_by_seat this panel shows. Uses the same card icon +
+// colored percentage badge as the expected-tricks/make-% display on the
+// known seats' own hands, for a consistent look.
+function renderHoldingProbabilities(containerId, holdings, seat) {
   const container = document.getElementById(containerId);
   container.innerHTML = "";
   if (!holdings.length) {
@@ -427,7 +516,7 @@ function renderHoldingProbabilities(containerId, holdings, pctKey) {
     wrap,
     holdings.map((h) => h.card),
     (el, cardStr) => {
-      const pct = byCard.get(cardStr)[pctKey];
+      const pct = byCard.get(cardStr).pct_by_seat[seat];
       const badge = document.createElement("div");
       badge.className = "odds-badge";
       badge.style.background = Suggestions.colorForMakePct(pct);
@@ -440,8 +529,11 @@ function renderHoldingProbabilities(containerId, holdings, pctKey) {
 }
 
 function hideOddsPanels() {
-  document.getElementById("odds-west").hidden = true;
-  document.getElementById("odds-east").hidden = true;
+  // South never plays the unknown role (see renderAll), so it has no
+  // odds-panel element at all -- only N/E/W do.
+  ["N", "E", "W"].forEach((seat) => {
+    document.getElementById(`odds-${seatSuffix(seat)}`).hidden = true;
+  });
 }
 
 // Injects an expected-remaining-count badge right after each suit's
@@ -453,7 +545,7 @@ function hideOddsPanels() {
 // structure from scratch), so this only needs to add them back once
 // fresh stats arrive from fetchSuggestions -- no separate cleanup here
 // needed for the "position changed, stats are now stale" case.
-function updateSuitExpectedCounts(containerId, suitStats, sideKey) {
+function updateSuitExpectedCounts(containerId, suitStats, seat) {
   const container = document.getElementById(containerId);
   // Without this, calling this again (e.g. after "Simulate more") appended
   // a second badge right after the label instead of replacing the first --
@@ -463,8 +555,8 @@ function updateSuitExpectedCounts(containerId, suitStats, sideKey) {
   container.querySelectorAll(".suit-row[data-suit]").forEach((row) => {
     const stat = bySuit.get(row.dataset.suit);
     if (!stat) return;
-    const expected = sideKey === "west" ? stat.west_expected : stat.east_expected;
-    const distribution = sideKey === "west" ? stat.west_distribution : stat.east_distribution;
+    const expected = stat.expected_by_seat[seat];
+    const distribution = stat.distribution_by_seat[seat] || {};
 
     const badge = document.createElement("span");
     badge.className = "suit-expected-count";
@@ -502,7 +594,16 @@ function updateSuitExpectedCounts(containerId, suitStats, sideKey) {
 // when it's wide enough to exceed the viewport, instead of the excess
 // spilling out to just one side the way plain block/grid overflow would.
 function updateCompassColumnWidth() {
+  // North's own summary/odds/record panels (when it's playing the unknown
+  // role in defense mode) are deliberately NOT included here -- they have
+  // no mirrored column to stay symmetric with (see the .seat-north CSS
+  // comment), so they just size to their own content instead of feeding
+  // --seat-column-width. hand-west/hand-east are included alongside their
+  // seat's summary/odds/record variants since either one of West/East can
+  // now be playing the "hand" (dummy) role instead, whose suit rows must
+  // be sized in exactly the same way to avoid squishing.
   const containerIds = [
+    "hand-west", "hand-east",
     "summary-west", "summary-east",
     "odds-west", "odds-east",
     "record-grid-west", "record-grid-east",
@@ -521,25 +622,122 @@ function updateCompassColumnWidth() {
     });
   });
   const columnWidth = Math.max(130, maxWidth + 24);
-  document.querySelector(".compass").style.setProperty("--seat-column-width", `${columnWidth}px`);
+  const compass = document.querySelector(".compass");
+  compass.style.setProperty("--seat-column-width", `${columnWidth}px`);
+
+  // North's odds/record panels (see the .seat-north CSS comment) are
+  // capped to the compass's actual middle (1fr) grid track, so they never
+  // spill sideways into West/East's boxes however wide --seat-column-width
+  // just grew. Computed from the grid's own column math (total width minus
+  // the two side columns and their gaps) rather than measuring center-
+  // trick's own element -- center-trick sizes to its own (small) content
+  // via justify-items:center and does NOT necessarily fill the full middle
+  // track (which also holds North's and South's own, often wider, content
+  // sharing the same grid column), so measuring it directly underestimated
+  // the real available width and made the panel needlessly narrow/tall.
+  const compassRect = compass.getBoundingClientRect();
+  const columnGap = 32; // .compass's own `gap: 12px 32px`
+  const middleWidth = compassRect.width - 2 * columnWidth - 2 * columnGap;
+  compass.style.setProperty("--north-panel-max-width", `${Math.max(160, middleWidth)}px`);
+
+  // Distance from the middle column's own center to a side column's
+  // center -- translateX(-50% -+ this) is exactly what recenters North's
+  // odds panel over West's or East's column instead of North's own (see
+  // the .odds-panel-side-west/-east CSS comment).
+  const northPanelShift = middleWidth / 2 + columnGap + columnWidth / 2;
+  compass.style.setProperty("--north-panel-shift", `${northPanelShift}px`);
+
+  // Caps how tall the odds panel (which opens upward from North) can grow
+  // before it would start overlapping the header bar -- confirmed directly
+  // that it could reach the header on a wide/early-trick hand otherwise.
+  // Computed from actual page layout (header's bottom edge to North's own
+  // top edge) rather than a fixed guess, since that gap depends on the
+  // page's own content above the compass. Since the panel's WIDTH is
+  // already capped and wrapped (never overflows sideways), overflow-y:auto
+  // here is safe -- it only ever scrolls vertically in the rare case
+  // content doesn't fit the available gap, never horizontally.
+  const headerRect = document.querySelector(".app-header").getBoundingClientRect();
+  const seatNorthRect = document.getElementById("seat-north").getBoundingClientRect();
+  const oddsMargin = 12;
+  const oddsMaxHeight = Math.max(80, seatNorthRect.top - headerRect.bottom - oddsMargin);
+  compass.style.setProperty("--north-odds-max-height", `${oddsMaxHeight}px`);
+}
+
+// South's label never changes ("South (you)", set once in index.html).
+// North/East/West can each play either the known (dummy) or unknown
+// (partner/declarer) role depending on the current game, so their labels
+// are recomputed every render from state.dummy/state.declarer.
+function updateSeatLabel(seat, state) {
+  const el = document.getElementById(`seat-label-${seatSuffix(seat)}`);
+  if (seat === state.dummy) {
+    el.textContent = `${SEAT_NAME[seat]} (dummy)`;
+  } else if (seat === state.declarer) {
+    el.textContent = `${SEAT_NAME[seat]} (declarer)`;
+  } else if (seat === "N") {
+    el.textContent = "North (partner)"; // North, unknown: South's real teammate in defense mode
+  } else {
+    el.textContent = SEAT_NAME[seat]; // a plain unknown opponent (declaring mode's E/W)
+  }
+}
+
+// "make_pct" is always the % chance South's own side (North/South) reaches
+// its target -- in declaring mode that's making the contract, but in
+// defense mode South's side is defending, so the same number means the
+// chance of SETTING it instead. The toggle button's label follows suit so
+// it's never shown as "make chance" while actually meaning the opposite.
+function updateHighlightToggleLabel(state) {
+  const declarerIsNS = state.declarer === "N" || state.declarer === "S";
+  document.getElementById("highlight-toggle-make").textContent = declarerIsNS ? "make chance" : "set chance";
+}
+
+// North's odds panel anchors to whichever side DUMMY is on (opposite the
+// declarer) -- see the CSS comment on .odds-panel-side-west/-east. In
+// declaring mode dummy is North itself, so this class is simply never
+// applied (North never shows its own odds panel then).
+function updateOddsNorthSide(state) {
+  const el = document.getElementById("odds-north");
+  el.classList.remove("odds-panel-side-west", "odds-panel-side-east");
+  if (state.dummy === "W") el.classList.add("odds-panel-side-west");
+  else if (state.dummy === "E") el.classList.add("odds-panel-side-east");
 }
 
 function renderAll(state) {
-  const eastPlayed = state.play_history.filter((p) => p.seat === "E").map((p) => p.card);
-  const westPlayed = state.play_history.filter((p) => p.seat === "W").map((p) => p.card);
+  const knownSeats = new Set(Object.keys(state.known_hands));
+  lastUnknownSeats = Object.keys(state.unknown_known_cards);
 
   renderBanner(state);
-  renderHand("hand-north", state.north_hand, "N", state);
-  renderHand("hand-south", state.south_hand, "S", state);
-  renderSummary(
-    "summary-east", state.east_known, eastPlayed, state.east_remaining,
-    trickNumbersForSeat(state.play_history, "E")
-  );
-  renderSummary(
-    "summary-west", state.west_known, westPlayed, state.west_remaining,
-    trickNumbersForSeat(state.play_history, "W")
-  );
-  hideOddsPanels(); // re-populated by fetchSuggestions when it's N/S's turn
+  updateHighlightToggleLabel(state);
+  updateOddsNorthSide(state);
+
+  // South is always the known, real hand -- rendered directly, never
+  // toggled against a summary role the way N/E/W are (they can each play
+  // either role depending on the current mode/declarer).
+  renderHand("hand-south", state.known_hands.S, "S", state);
+
+  ["N", "E", "W"].forEach((seat) => {
+    updateSeatLabel(seat, state);
+    const isKnown = knownSeats.has(seat);
+    const handDiv = document.getElementById(`hand-${seatSuffix(seat)}`);
+    const summaryDiv = document.getElementById(`summary-${seatSuffix(seat)}`);
+    const editWrap = document.querySelector(`#seat-${seatSuffix(seat)} .edit-info-wrap`);
+    handDiv.hidden = !isKnown;
+    summaryDiv.hidden = isKnown;
+    if (editWrap) editWrap.hidden = isKnown;
+    if (isKnown) {
+      renderHand(`hand-${seatSuffix(seat)}`, state.known_hands[seat], seat, state);
+    } else {
+      const played = state.play_history.filter((p) => p.seat === seat).map((p) => p.card);
+      renderSummary(
+        `summary-${seatSuffix(seat)}`,
+        state.unknown_known_cards[seat],
+        played,
+        state.unknown_remaining[seat],
+        trickNumbersForSeat(state.play_history, seat)
+      );
+    }
+  });
+
+  hideOddsPanels(); // re-populated by fetchSuggestions when it's a suggestible seat's turn
   lastSuggestions = [];
   lastHandContainerId = null;
   renderCenterTrick(state);
@@ -575,10 +773,10 @@ function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
       lastHandContainerId = handContainerId;
       Suggestions.applyBadges(document.getElementById(handContainerId), suggestions, highlightCriterion);
       showSampleWarning(warning);
-      renderHoldingProbabilities("odds-west", holdingProbabilities || [], "west_pct");
-      renderHoldingProbabilities("odds-east", holdingProbabilities || [], "east_pct");
-      updateSuitExpectedCounts("summary-west", suitLengthStats || [], "west");
-      updateSuitExpectedCounts("summary-east", suitLengthStats || [], "east");
+      lastUnknownSeats.forEach((seat) => {
+        renderHoldingProbabilities(`odds-${seatSuffix(seat)}`, holdingProbabilities || [], seat);
+        updateSuitExpectedCounts(`summary-${seatSuffix(seat)}`, suitLengthStats || [], seat);
+      });
       showSimulationInfo(sampleCount, () => fetchSuggestions(handContainerId, BOOSTED_MAX_ATTEMPTS, true));
       updateCompassColumnWidth(); // the odds panels just appeared/changed, possibly widening the widest row
     },
@@ -614,9 +812,9 @@ function renderAndMaybeSuggest(state, allowAutoplay = true) {
     return;
   }
 
-  if (state.is_complete || (state.curplayer !== "N" && state.curplayer !== "S")) return;
+  if (state.is_complete || !suggestibleSeatsOf(state).includes(state.curplayer)) return;
 
-  const handContainerId = state.curplayer === "N" ? "hand-north" : "hand-south";
+  const handContainerId = `hand-${seatSuffix(state.curplayer)}`;
   fetchSuggestions(handContainerId);
 }
 
@@ -743,6 +941,7 @@ function buildEditInfoPanel(seat, panel) {
 }
 
 [
+  ["N", "edit-info-toggle-north", "edit-info-panel-north"],
   ["W", "edit-info-toggle-west", "edit-info-panel-west"],
   ["E", "edit-info-toggle-east", "edit-info-panel-east"],
 ].forEach(([seat, toggleId, panelId]) => {
@@ -782,20 +981,35 @@ document.getElementById("back-button").addEventListener("click", () => {
   // out with an empty/partial one.
   Api.getState(endedGameId)
     .then((state) => {
-      if (!state.is_complete) return;
-      const eastCards = state.play_history.filter((p) => p.seat === "E").map((p) => p.card);
-      const westCards = state.play_history.filter((p) => p.seat === "W").map((p) => p.card);
-      document.getElementById("e-known-cards").value = cardsToShorthand(eastCards);
-      document.getElementById("w-known-cards").value = cardsToShorthand(westCards);
+      // Declaring mode (setup.js) and defense mode (defense.js) each keep
+      // their own paused-game/snapshot pair -- pausedGameId/pausedSnapshot
+      // for declaring, dfPausedGameId/dfPausedSnapshot for defense -- so
+      // each tab's own "Start hand" only ever resumes a game that actually
+      // came from that same tab. Without this split, leaving a single
+      // shared pausedGameId pointing at a just-ended defense game would let
+      // the DECLARING tab's own "Start hand" silently "resume" it instead
+      // of starting a new declaring hand, if the (unrelated) declaring form
+      // happened to be untouched -- and vice versa.
+      if (state.declarer === "S") {
+        if (state.is_complete) {
+          const eastCards = state.play_history.filter((p) => p.seat === "E").map((p) => p.card);
+          const westCards = state.play_history.filter((p) => p.seat === "W").map((p) => p.card);
+          document.getElementById("e-known-cards").value = cardsToShorthand(eastCards);
+          document.getElementById("w-known-cards").value = cardsToShorthand(westCards);
+        }
+        // Remember this game and exactly what the setup form looks like
+        // right now, so "Start hand" can resume it instead of starting a
+        // genuinely new one if nothing here actually gets changed -- Back
+        // only leaves the play, it doesn't discard it.
+        pausedGameId = endedGameId;
+        pausedSnapshot = snapshotSetupFields();
+      } else {
+        dfPausedGameId = endedGameId;
+        dfPausedSnapshot = dfSnapshotSetupFields();
+      }
     })
     .catch((err) => console.error("couldn't carry known cards into the new hand form", err))
     .finally(() => {
-      // Remember this game and exactly what the setup form looks like right
-      // now, so "Start hand" can resume it instead of starting a genuinely
-      // new one if nothing here actually gets changed -- Back only leaves
-      // the play, it doesn't discard it.
-      pausedGameId = endedGameId;
-      pausedSnapshot = snapshotSetupFields();
       document.getElementById("table-view").hidden = true;
       document.getElementById("setup-view").hidden = false;
       gameId = null;

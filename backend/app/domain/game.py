@@ -1,8 +1,9 @@
-"""Orchestrates a single declaring-mode hand end to end: setup, recording
-plays (both declarer-controlled choices and observed defender cards),
-undo/redo/jump-to-any-point navigation through a tree of what's actually
-been tried, and computing per-card suggestions via Monte Carlo double-dummy
-simulation.
+"""Orchestrates a single hand (declaring or defending) end to end: setup,
+recording plays (both suggestible-seat choices and observed unknown-seat
+cards), undo/redo/jump-to-any-point navigation through a tree of what's
+actually been tried, and computing per-card suggestions via Monte Carlo
+double-dummy simulation. See trick_state.py's module docstring for how
+"known"/"unknown" seats generalize across declaring and defense mode.
 """
 import threading
 import uuid
@@ -20,7 +21,7 @@ from .solver import CardSuggestion, DDSolver
 from .trick_state import TrickState
 
 DEFAULT_NUM_SAMPLES = 1000
-_DECLARING_SEATS = (Player.north, Player.south)
+_NS_PARTNERSHIP = (Player.north, Player.south)
 
 
 @dataclass(frozen=True)
@@ -48,9 +49,9 @@ class SuggestionsRequest:
     first: Player
     ns_tricks_won: int
     tricks_needed: int
+    unknown_seats: tuple[Player, Player]
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
-    west_played: tuple[Card, ...] = ()
-    east_played: tuple[Card, ...] = ()
+    played_by_seat: dict[Player, tuple[Card, ...]] = field(default_factory=dict)
 
 
 def run_suggestions(
@@ -89,10 +90,10 @@ def run_suggestions(
     # with a trick number) -- but a still-unplayed, fully-known/pinned card
     # is included at 100%/0%, not just the genuinely uncertain ones.
     holding_probabilities = compute_holding_probabilities(
-        sample_result.deals, exclude_cards=set(request.play_history)
+        sample_result.deals, request.unknown_seats, exclude_cards=set(request.play_history)
     )
     suit_length_stats = compute_suit_length_stats(
-        sample_result.deals, west_played=request.west_played, east_played=request.east_played
+        sample_result.deals, request.unknown_seats, played_by_seat=request.played_by_seat
     )
 
     suggestions: list[CardSuggestion] = []
@@ -148,8 +149,14 @@ class PlayNode:
 @dataclass
 class Game:
     trick_state: TrickState
-    east_constraints: SeatConstraints = field(default_factory=SeatConstraints)
-    west_constraints: SeatConstraints = field(default_factory=SeatConstraints)
+    # Keyed by the two unknown seats (trick_state.unknown_seats).
+    constraints_by_seat: dict[Player, SeatConstraints] = field(default_factory=dict)
+    # Seats the live suggestion engine runs for -- i.e. the seats the user
+    # actually chooses cards for with help. Equals known_seats in declaring
+    # mode (declarer plays both their own hand and dummy's); just (south,)
+    # in defense mode (a defender never chooses dummy's card -- declarer
+    # does).
+    suggestible_seats: tuple[Player, ...] = (Player.north, Player.south)
     num_samples: int = DEFAULT_NUM_SAMPLES
     sampler: DealSampler = field(default_factory=DealSampler)
     solver: DDSolver = field(default_factory=DDSolver)
@@ -172,24 +179,34 @@ class Game:
     def setup(
         cls,
         contract: Contract,
-        north_hand: str,
-        south_hand: str,
+        hands: dict[Player, str],
         on_lead: Player,
-        east_constraints: SeatConstraints | None = None,
-        west_constraints: SeatConstraints | None = None,
-        known_east_cards: list[Card] | None = None,
-        known_west_cards: list[Card] | None = None,
+        constraints_by_seat: dict[Player, SeatConstraints] | None = None,
+        known_cards_by_seat: dict[Player, list[Card]] | None = None,
         num_samples: int = DEFAULT_NUM_SAMPLES,
     ) -> "Game":
-        trick_state = TrickState.new(contract, north_hand, south_hand, on_lead)
-        for card in known_east_cards or []:
-            trick_state.add_known_card(Player.east, card)
-        for card in known_west_cards or []:
-            trick_state.add_known_card(Player.west, card)
+        """`hands` must have exactly two entries, for whichever two seats
+        are known -- South plus dummy (contract.declarer.partner). In
+        declaring mode declarer is South, so dummy is North, exactly
+        today's behavior; in defense mode declarer is East/West and dummy
+        is the other of the two. Both `constraints_by_seat` and
+        `known_cards_by_seat` are keyed by the two remaining (unknown)
+        seats. `suggestible_seats` -- who the live suggestion engine runs
+        for -- is derived from declarer, not passed in: both known seats
+        when declarer is South (declarer plays their own hand and
+        dummy's), else South alone (a defender never chooses dummy's
+        card)."""
+        dummy = contract.declarer.partner
+        known_seats = (Player.south, dummy)
+        trick_state = TrickState.new(contract, known_seats, hands, on_lead)
+        for seat, cards in (known_cards_by_seat or {}).items():
+            for card in cards:
+                trick_state.add_known_card(seat, card)
+        suggestible_seats = known_seats if contract.declarer is Player.south else (Player.south,)
         return cls(
             trick_state=trick_state,
-            east_constraints=east_constraints or SeatConstraints(),
-            west_constraints=west_constraints or SeatConstraints(),
+            constraints_by_seat=dict(constraints_by_seat or {}),
+            suggestible_seats=suggestible_seats,
             num_samples=num_samples,
         )
 
@@ -211,14 +228,21 @@ class Game:
 
     @property
     def tricks_needed(self) -> int:
-        """level + 6 by default, but overridable mid-hand (e.g. once making
-        the contract is clearly hopeless and the question becomes whether a
-        cheaper down is achievable)."""
-        return (
-            self.tricks_needed_override
-            if self.tricks_needed_override is not None
-            else self.trick_state.contract.tricks_needed
-        )
+        """level + 6 by default -- but only when the suggestible seats ARE
+        the declaring side (declaring mode, where declarer is South).
+        In defense mode (declarer is East/West), the suggestible seat
+        (South) is on the DEFENDING side, so the relevant target is how
+        many tricks the defense needs to SET the contract instead:
+        13 - (level+6) + 1, the same formula opening_lead.py uses as
+        `8 - level`. Overridable mid-hand either way (e.g. once making/
+        breaking the contract is clearly settled and the question becomes
+        the cheapest/best remaining line)."""
+        if self.tricks_needed_override is not None:
+            return self.tricks_needed_override
+        base = self.trick_state.contract.tricks_needed
+        if self.trick_state.contract.declarer in _NS_PARTNERSHIP:
+            return base
+        return 13 - base + 1
 
     def set_tricks_needed_override(self, tricks_needed: int | None) -> None:
         if tricks_needed is not None and not 0 <= tricks_needed <= 13:
@@ -229,14 +253,11 @@ class Game:
         return self.trick_state.legal_options()
 
     def update_constraints(self, seat: Player, constraints: SeatConstraints) -> None:
-        """Replaces a defender's constraints mid-hand, e.g. once the user
-        infers more from the auction or the cards played so far."""
-        if seat is Player.east:
-            self.east_constraints = constraints
-        elif seat is Player.west:
-            self.west_constraints = constraints
-        else:
-            raise DomainError("only East/West constraints can be updated")
+        """Replaces an unknown seat's constraints mid-hand, e.g. once the
+        user infers more from the auction or the cards played so far."""
+        if seat not in self.trick_state.unknown_seats:
+            raise DomainError("only the two unknown seats' constraints can be updated")
+        self.constraints_by_seat[seat] = constraints
 
     def _current_children(self) -> list[PlayNode]:
         return self._current_node.children if self._current_node is not None else self._root_children
@@ -373,6 +394,51 @@ class Game:
             node = node.last_child
         return path
 
+    def branch_points(self) -> list[dict]:
+        """For every play currently shown in the trick row (the realized
+        path plus the future-preview beyond it), finds sibling "play"
+        nodes that were tried from that same parent but aren't part of
+        this line -- e.g. an old line abandoned by undoing and playing
+        something else instead. Game/PlayNode already keeps every such
+        branch reachable forever (see PlayNode's own docstring); this is
+        what lets the UI surface "this trick also has these variations"
+        instead of only ever showing the one currently-active line, the
+        same way a chess notation viewer shows abandoned variations
+        alongside the mainline.
+
+        For each sibling found, reconstructs what that trick alternative
+        would look like: the shared prefix (same cards as the current
+        line, before the divergence), the sibling's own card, then as far
+        down the sibling's OWN last_child chain as needed to fill out the
+        rest of that trick (up to 4 cards) -- purely for display. The
+        actual jump target is the DEEPEST point ever explored down that
+        branch (not capped at 4 cards), so anything explored past that
+        trick on the old branch is still there as its own future-preview
+        immediately after jumping to it."""
+        play_path = [n for n in self.current_path() + self.future_preview() if n.kind == "play"]
+
+        branches: list[dict] = []
+        for position, node in enumerate(play_path):
+            trick_index = position // 4
+            siblings = node.parent.children if node.parent is not None else self._root_children
+            for sibling in siblings:
+                if sibling is node or sibling.kind != "play":
+                    continue
+                alt_cards = [(n.seat, n.card) for n in play_path[trick_index * 4 : position]]
+                alt_cards.append((sibling.seat, sibling.card))
+                cur = sibling
+                while len(alt_cards) < 4 and cur.last_child is not None:
+                    cur = cur.last_child
+                    if cur.kind == "play":
+                        alt_cards.append((cur.seat, cur.card))
+                jump_node = sibling
+                while jump_node.last_child is not None:
+                    jump_node = jump_node.last_child
+                branches.append(
+                    {"trick_index": trick_index, "alt_cards": alt_cards, "jump_node_id": jump_node.id}
+                )
+        return branches
+
     def build_suggestions_request(self, max_attempts: int | None = None) -> SuggestionsRequest:
         """Snapshots everything needed to compute suggestions for the
         CURRENT position. Deliberately synchronous and cheap (no sampling
@@ -385,18 +451,22 @@ class Game:
         for just this one request (e.g. a "generate more deals" retry after
         an earlier attempt only found some of the requested samples under
         tight constraints); it isn't persisted onto the Game."""
-        if self.curplayer not in _DECLARING_SEATS:
-            raise DomainError("suggestions are only available on North/South's turn")
+        if self.curplayer not in self.suggestible_seats:
+            raise DomainError("suggestions are only available on a suggestible seat's turn")
 
         predeal = self.trick_state.predeal()
         trump = self.trick_state.contract.denom
         fragments = tuple(
-            self.east_constraints.compile(Player.east, trump)
-            + self.west_constraints.compile(Player.west, trump)
+            fragment
+            for seat, constraints in self.constraints_by_seat.items()
+            for fragment in constraints.compile(seat, trump)
         )
+        unknown_seats = self.trick_state.unknown_seats
         cards_played = tuple(card for _, card in self.trick_state.play_history)
-        west_played = tuple(card for seat, card in self.trick_state.play_history if seat is Player.west)
-        east_played = tuple(card for seat, card in self.trick_state.play_history if seat is Player.east)
+        played_by_seat = {
+            seat: tuple(card for s, card in self.trick_state.play_history if s is seat)
+            for seat in unknown_seats
+        }
         return SuggestionsRequest(
             predeal=predeal,
             fragments=fragments,
@@ -406,9 +476,9 @@ class Game:
             first=self.trick_state.opening_leader,
             ns_tricks_won=self.trick_state.ns_tricks_won,
             tricks_needed=self.tricks_needed,
+            unknown_seats=unknown_seats,
             max_attempts=max_attempts if max_attempts is not None else DEFAULT_MAX_ATTEMPTS,
-            west_played=west_played,
-            east_played=east_played,
+            played_by_seat=played_by_seat,
         )
 
     def get_suggestions(self) -> SuggestionsResult:

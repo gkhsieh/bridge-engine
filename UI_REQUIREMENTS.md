@@ -136,6 +136,46 @@ than silently trading one regression for another.
    `#setup-view`'s own cap was widened from 1000px to 1120px to fit
    Opening Lead's 3-box row without wrapping early.
 
+## North's odds/record panels (defense mode)
+
+Since defense mode made North able to play the unknown role too (not just
+West/East), North's own overflow panels needed different treatment than
+West/East's, because North sits centered directly above South in the same
+grid column, with real interactive content on every side (South's
+clickable hand below, the undo/redo/autoplay controls above, West/East's
+boxes to the sides) -- unlike West/East, which only risk a rare, harmless
+overlap into empty page margin or a non-interactive moment below.
+Confirmed directly, in this order:
+1. An uncapped odds-panel width (matching West/East's own approach)
+   routinely overlapped East's/West's box text, not rarely -- North's
+   ledger starts most/all suits fairly evenly populated, so this wasn't
+   an edge case the way a single long suit is for West/East.
+2. Capping the width via a JS-computed `--north-panel-max-width` (see
+   `updateCompassColumnWidth` in `table.js`) and letting `.suit-row` wrap
+   (safe: `.card` already has `flex-shrink:0`, so wrapping never squishes
+   a card) fixed that, but made the panel tall enough to reach South's
+   hand below -- opening it downward like West/East's own panels do isn't
+   safe for North specifically, since North is horizontally centered
+   right over South's clickable cards, not off to the side over empty
+   margin.
+3. The **odds panel** (informational only, no clickable content) opens
+   **upward** instead (`bottom:100%`) and gets `pointer-events:none` --
+   confirmed this can still reach the undo/redo controls row above the
+   compass in the wide/early-trick case, and without `pointer-events:
+   none` it silently ate clicks meant for "Undo trick".
+4. The **record panel** (the only way to record North's actual play --
+   must always be reliably clickable) keeps the ordinary downward
+   `top:100%` opening instead, same as West/East's own record-panel:
+   confirmed opening it upward could push it entirely above the viewport,
+   unclickable. This is safe downward because whichever OTHER seat's hand
+   it might visually overlap is never itself clickable at that exact
+   moment (only one seat is ever interactive at a time).
+
+**Rule:** North's odds-panel and record-panel are NOT symmetric with each
+other the way West's and East's own two panels are -- one opens up, one
+opens down, for the reasons above. Don't "fix" this into matching without
+re-confirming both directly with Playwright.
+
 ## CSS overflow gotcha (has caused 3 separate bugs so far)
 
 Setting **only** `overflow-x` or **only** `overflow-y` on an element that

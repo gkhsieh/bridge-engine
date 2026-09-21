@@ -324,6 +324,7 @@ input[type="text"], input[type="number"], select, textarea {
   margin-top: 16px;
   padding: 10px 22px;
   font-size: 1rem;
+  font-weight: 600;
   background: var(--accent);
   color: white;
   border: none;
@@ -1091,7 +1092,7 @@ input[type="text"], input[type="number"], select, textarea {
 
 /* --- Opening-lead results table --- */
 
-#ol-analyze-button {
+#ol-analyze-button, #df-start-button {
   padding: 10px 20px;
   font-size: 1rem;
   font-weight: 600;
@@ -1101,8 +1102,8 @@ input[type="text"], input[type="number"], select, textarea {
   border-radius: 6px;
   cursor: pointer;
 }
-#ol-analyze-button:hover { filter: brightness(1.08); }
-#ol-analyze-button:disabled { opacity: 0.6; cursor: default; }
+#ol-analyze-button:hover, #df-start-button:hover { filter: brightness(1.08); }
+#ol-analyze-button:disabled, #df-start-button:disabled { opacity: 0.6; cursor: default; }
 
 #ol-simulate-more-button {
   padding: 4px 10px;

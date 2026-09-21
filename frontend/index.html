@@ -84,7 +84,7 @@
             </select>
           </div>
           <div class="field">
-            <span class="field-label">Opening lead</span>
+            <span class="field-label">Opening leader</span>
             <div class="custom-select" id="on-lead-select">
               <button type="button" class="custom-select-trigger" id="on-lead-trigger"
                       aria-haspopup="listbox" aria-expanded="false">West</button>
@@ -282,7 +282,130 @@
     </div>
 
     <div class="tab-panel" id="defense-tab-panel" data-tab-panel="defense" hidden>
-      <p class="hint">Full defense mode (dummy reveal, per-trick suggestions for the rest of the hand) is coming soon.</p>
+    <form id="defense-form">
+      <div class="setup-grid">
+
+        <fieldset class="hands-fieldset">
+          <legend>Hands</legend>
+          <label>South (you)
+            <input type="text" id="df-south-hand" placeholder="e.g. 432.AKQ2.AK.KQJT" autocomplete="off">
+          </label>
+          <div class="field-error" id="df-south-hand-error"></div>
+          <label>
+            <span id="df-dummy-label">West (dummy)</span>
+            <input type="text" id="df-dummy-hand" placeholder="e.g. 432.AKQ2.AK.KQJT" autocomplete="off">
+          </label>
+          <div class="field-error" id="df-dummy-hand-error"></div>
+          <p class="hint">Shorthand format: spades.hearts.diamonds.clubs, e.g. <code>AKQ.JT98.765.432</code>. Use a dash or leave empty for a void suit.</p>
+        </fieldset>
+
+        <fieldset class="contract-fieldset">
+          <legend>Contract</legend>
+          <div class="field">
+            <span class="field-label">Level</span>
+            <div class="custom-select" id="df-contract-level-select">
+              <button type="button" class="custom-select-trigger" id="df-contract-level-trigger"
+                      aria-haspopup="listbox" aria-expanded="false">3</button>
+              <ul class="custom-select-list" id="df-contract-level-list" role="listbox" hidden>
+                <li role="option" data-value="1">1</li>
+                <li role="option" data-value="2">2</li>
+                <li role="option" data-value="3" aria-selected="true">3</li>
+                <li role="option" data-value="4">4</li>
+                <li role="option" data-value="5">5</li>
+                <li role="option" data-value="6">6</li>
+                <li role="option" data-value="7">7</li>
+              </ul>
+            </div>
+            <select id="df-contract-level" hidden tabindex="-1" aria-hidden="true">
+              <option>1</option><option>2</option>
+              <option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option>
+            </select>
+          </div>
+          <div class="field">
+            <span class="field-label">Strain</span>
+            <div class="custom-select" id="df-contract-strain-select">
+              <button type="button" class="custom-select-trigger" id="df-contract-strain-trigger"
+                      aria-haspopup="listbox" aria-expanded="false">No Trump</button>
+              <ul class="custom-select-list" id="df-contract-strain-list" role="listbox" hidden>
+                <li role="option" data-value="NT" style="color:#1f2430" aria-selected="true">No Trump</li>
+                <li role="option" data-value="S" style="color:#1a5fb4">&spades; Spades</li>
+                <li role="option" data-value="H" style="color:#b3261e">&hearts; Hearts</li>
+                <li role="option" data-value="D" style="color:#d9720c">&diams; Diamonds</li>
+                <li role="option" data-value="C" style="color:#2f8f4e">&clubs; Clubs</li>
+              </ul>
+            </div>
+            <select id="df-contract-strain" hidden tabindex="-1" aria-hidden="true">
+              <option value="NT" selected>No Trump</option>
+              <option value="S">Spades</option>
+              <option value="H">Hearts</option>
+              <option value="D">Diamonds</option>
+              <option value="C">Clubs</option>
+            </select>
+          </div>
+          <label>Simulations
+            <input type="number" id="df-num-samples" value="1000" min="10" max="5000" step="10">
+          </label>
+          <div class="field">
+            <span class="field-label">Declarer</span>
+            <div class="custom-select" id="df-declarer-select">
+              <button type="button" class="custom-select-trigger" id="df-declarer-trigger"
+                      aria-haspopup="listbox" aria-expanded="false">East</button>
+              <ul class="custom-select-list" id="df-declarer-list" role="listbox" hidden>
+                <li role="option" data-value="E" aria-selected="true">East</li>
+                <li role="option" data-value="W">West</li>
+              </ul>
+            </div>
+            <select id="df-declarer" hidden tabindex="-1" aria-hidden="true">
+              <option value="E" selected>East</option>
+              <option value="W">West</option>
+            </select>
+          </div>
+          <label>Opening lead
+            <input type="text" id="df-opening-lead" placeholder="e.g. DK or KD" autocomplete="off" disabled>
+          </label>
+          <div class="field-error" id="df-opening-lead-error"></div>
+        </fieldset>
+
+        <fieldset class="df-seat-constraints" data-seat="E">
+          <legend id="df-declarer-constraints-legend">East constraints (declarer)</legend>
+        </fieldset>
+
+        <fieldset class="df-seat-constraints" data-seat="N">
+          <legend>North constraints (partner)</legend>
+        </fieldset>
+
+      </div>
+
+      <details class="constraint-reference">
+        <summary>Custom constraint syntax reference</summary>
+        <div class="constraint-reference-body">
+          <p><strong>Basic functions:</strong></p>
+          <ul>
+            <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
+            <li><code>spades</code> / <code>hearts</code> / <code>diamonds</code> / <code>clubs</code> &mdash; suit length</li>
+            <li><code>aces</code> / <code>kings</code> / <code>queens</code> / <code>jacks</code> / <code>tens</code> &mdash; count of that rank held</li>
+            <li><code>control</code> / <code>controls</code> (A=2, K=1), <code>loser</code> / <code>losers</code> (Losing Trick Count), <code>top2</code>&ndash;<code>top5</code> (count among the top 2&ndash;5 ranks) &mdash; all take an optional suit too, e.g. <code>control(hearts)</code></li>
+            <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere), combine with <code>+</code> (or) / <code>-</code> (exclude)</li>
+            <li><code>hascard(card)</code> &mdash; either card order works, e.g. <code>hascard(SK)</code> or <code>hascard(KS)</code></li>
+          </ul>
+          <p><strong>Advanced functions:</strong></p>
+          <ul>
+            <li><code>balanced</code> / <code>balanced(min, max)</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order, optionally ANDed with a HCP range</li>
+            <li><code>semibalanced</code> / <code>semibalanced(min, max)</code> (alias <code>semibal</code>) &mdash; 5422/6322 in any order, optionally ANDed with a HCP range</li>
+            <li><code>unbalanced</code> / <code>unbalanced(min, max)</code> (alias <code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit, optionally ANDed with a HCP range</li>
+            <li><code>hcp_in_range(min, max)</code> / <code>hcp_in_range(suit, min, max)</code> &mdash; HCP between min and max, overall or in one suit; <code>hcp(min, max)</code> / <code>hcp(suit, min, max)</code> are shorthand aliases for the same thing</li>
+            <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
+            <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
+            <li><code>fourth(card)</code> / <code>thirdfifth(card)</code> &mdash; true if the given card is exactly the 4th-highest (fourth) or the 3rd- or 5th-highest (thirdfifth) card held in its suit, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
+          </ul>
+          <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
+          <p>Example: <code>not(bal and hcp(15,17))</code></p>
+        </div>
+      </details>
+
+      <div class="setup-error" id="df-setup-error"></div>
+      <button type="submit" id="df-start-button">Start hand</button>
+    </form>
     </div>
   </section>
 
@@ -387,5 +510,6 @@
 <script src="/static/js/setup.js"></script>
 <script src="/static/js/tabs.js"></script>
 <script src="/static/js/opening_lead.js"></script>
+<script src="/static/js/defense.js"></script>
 </body>
 </html>

@@ -15,6 +15,7 @@ from .merge_utils import merge_trick_distributions, merge_weighted, merge_weight
 from .schemas import (
     CardHoldingModel,
     CardSuggestionModel,
+    DeleteBranchRequest,
     GameSetupRequest,
     GameStateResponse,
     JumpRequest,
@@ -165,6 +166,7 @@ def _build_state_response(game_id: str, game: Game) -> GameStateResponse:
         {
             "trick_index": b["trick_index"],
             "alt_cards": [{"seat": seat_to_str(s), "card": card_to_str(c)} for s, c in b["alt_cards"]],
+            "branch_node_id": b["branch_node_id"],
             "jump_node_id": b["jump_node_id"],
         }
         for b in game.branch_points()
@@ -512,6 +514,24 @@ def jump(game_id: str, request: JumpRequest) -> GameStateResponse:
     with _get_game_lock(game_id):
         try:
             game.jump_to_node(request.node_id)
+        except DomainError as e:
+            raise HTTPException(status_code=409, detail=str(e))
+        return _build_state_response(game_id, game)
+
+
+@router.post("/{game_id}/branch/delete", response_model=GameStateResponse)
+def delete_branch(game_id: str, request: DeleteBranchRequest) -> GameStateResponse:
+    """Permanently discards one abandoned branch (see Game.branch_points/
+    delete_branch) -- e.g. right-clicking a branch chip in the UI. Unlike
+    jump, this genuinely destroys history: fails with 409 if node_id is
+    the current position or an ancestor of it, since there'd be nothing
+    left to fall back to."""
+    game = _get_game(game_id)
+    _cancel_active_job(game_id)
+    _clear_accumulator(game_id)
+    with _get_game_lock(game_id):
+        try:
+            game.delete_branch(request.node_id)
         except DomainError as e:
             raise HTTPException(status_code=409, detail=str(e))
         return _build_state_response(game_id, game)

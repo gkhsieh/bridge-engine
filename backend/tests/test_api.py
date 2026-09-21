@@ -274,6 +274,60 @@ def test_jump_to_node_navigates_and_preserves_old_branch():
     assert resp.json()["play_history"] == []
 
 
+def test_delete_branch_endpoint_discards_it_permanently():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"}).status_code == 200
+    assert client.post(f"/api/game/{game_id}/undo", json={"scope": "card"}).status_code == 200
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SK"}).status_code == 200
+
+    resp = client.get(f"/api/game/{game_id}/state")
+    branches = resp.json()["branch_points"]
+    assert len(branches) == 1
+    branch_node_id = branches[0]["branch_node_id"]
+
+    resp = client.post(f"/api/game/{game_id}/branch/delete", json={"node_id": branch_node_id})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["branch_points"] == []
+
+    # Gone for good -- not just hidden from branch_points, unreachable too.
+    resp = client.post(f"/api/game/{game_id}/jump", json={"node_id": branch_node_id})
+    assert resp.status_code == 409
+
+    resp = client.post(f"/api/game/{game_id}/branch/delete", json={"node_id": "not-a-real-id"})
+    assert resp.status_code == 409
+
+
+def test_delete_branch_endpoint_rejects_the_current_line():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
+    current_node_id = resp.json()["play_history"][0]["node_id"]
+
+    resp = client.post(f"/api/game/{game_id}/branch/delete", json={"node_id": current_node_id})
+    assert resp.status_code == 409
+
+
 def test_future_path_previews_the_undone_continuation():
     resp = client.post(
         "/api/game/setup",

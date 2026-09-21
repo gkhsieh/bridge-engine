@@ -288,15 +288,54 @@ function buildOneChip(cards, label, isFuture, trump, onClick, extraClass) {
   return chip;
 }
 
-// Builds one trick's whole column: the real chip on top, plus one more
-// chip stacked directly under it per abandoned branch from that trick (an
-// old line left behind by undoing and playing something else instead --
-// see Game.branch_points) -- each labeled the same trick number, since
-// it's an alternate version of that same trick, not a different one. An
-// earlier version marked a branch with a small corner dot/badge on the
-// real chip instead; per feedback that "isn't what I meant" -- this
-// matches the literal ask ("another 7 under the original 7") by reusing
-// the exact same chip look or the real trick, not a distinct visual style.
+// Closes the currently-open branch context menu (right-click "Delete this
+// branch"), if any -- called both when opening a new one (only one open
+// at a time) and on any outside click, mirroring the project's other
+// click-to-dismiss popups (e.g. custom-select's own listbox).
+let openBranchContextMenu = null;
+function closeBranchContextMenu() {
+  if (openBranchContextMenu) {
+    openBranchContextMenu.remove();
+    openBranchContextMenu = null;
+  }
+}
+document.addEventListener("click", closeBranchContextMenu);
+document.addEventListener("scroll", closeBranchContextMenu, true);
+
+function showBranchContextMenu(x, y, onDelete) {
+  closeBranchContextMenu();
+  const menu = document.createElement("div");
+  menu.className = "branch-context-menu";
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+  const deleteItem = document.createElement("button");
+  deleteItem.type = "button";
+  deleteItem.className = "branch-context-menu-item";
+  deleteItem.textContent = "Delete this branch";
+  deleteItem.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeBranchContextMenu();
+    onDelete();
+  });
+  menu.appendChild(deleteItem);
+  document.body.appendChild(menu);
+  openBranchContextMenu = menu;
+}
+
+// Builds one trick's whole column: the real chip on top, plus one row per
+// abandoned branch from that trick (an old line left behind by undoing
+// and playing something else instead -- see Game.branch_points) stacked
+// directly under it. An earlier version marked a branch with a small
+// corner dot/badge on the real chip instead, and later a plain second
+// chip with the same "7" label as the original; per feedback neither was
+// quite it -- this labels each branch distinctly ("7a", "7b", ...) so
+// they're tellable apart at a glance, not just by stacking order, adds a
+// small "L" companion chip that jumps straight to the LATEST card played
+// down that branch (jump_node_id) instead of just resuming it from the
+// fork, and makes each branch chip right-clickable to permanently
+// discard it (see deleteBranch/showBranchContextMenu) instead of leaving
+// every explored line reachable forever with no way to prune it.
+//
 // `trick` is the real trick's 4 {node_id, seat, card} entries. isFuture
 // styles the real chip grayed-out and clicking still jumps there (a
 // multi-step redo into that branch) -- jumping never discards anything, so
@@ -306,7 +345,14 @@ function buildOneChip(cards, label, isFuture, trump, onClick, extraClass) {
 // per feedback, clicking a trick should let you replay it, not just look
 // back at the position right after it finished. branches: this trick's
 // entries from state.branch_points (possibly several -- more than one old
-// line can fork from the same trick), each {alt_cards, jump_node_id}.
+// line can fork from the same trick), each {alt_cards, branch_node_id,
+// jump_node_id}. A branch chip's own click jumps to branch_node_id, not
+// the equivalent-of-beforeNodeId position -- that position is typically
+// shared with the current line too (they fork FROM there), and jumping
+// there can't make the abandoned branch (rather than whatever's currently
+// active) the one previewed going forward; branch_node_id lands one card
+// into the branch instead, which pins it unambiguously (see
+// Game.branch_points for the full reasoning).
 function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branches) {
   const column = document.createElement("div");
   column.className = "trick-chip-column";
@@ -315,13 +361,41 @@ function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branc
     buildOneChip(trick, String(trickNumber), isFuture, trump, () => jumpToNode(beforeNodeId))
   );
 
-  (branches || []).forEach((branch) => {
-    column.appendChild(
-      buildOneChip(branch.alt_cards, String(trickNumber), true, trump, (e) => {
+  (branches || []).forEach((branch, index) => {
+    const label = branches.length > 1 ? `${trickNumber}${String.fromCharCode(97 + index)}` : String(trickNumber);
+    const branchChip = buildOneChip(
+      branch.alt_cards,
+      label,
+      true,
+      trump,
+      (e) => {
         e.stopPropagation();
-        jumpToNode(branch.jump_node_id);
-      }, "trick-chip-branch")
+        jumpToNode(branch.branch_node_id);
+      },
+      "trick-chip-branch"
     );
+    branchChip.title = "Click to resume this abandoned line; right-click to delete it";
+    branchChip.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      showBranchContextMenu(e.clientX, e.clientY, () => deleteBranch(branch.branch_node_id));
+    });
+
+    const latestChip = document.createElement("button");
+    latestChip.type = "button";
+    latestChip.className = "trick-chip trick-chip-latest";
+    latestChip.textContent = "L";
+    latestChip.title = "Jump to the latest card played down this branch";
+    latestChip.addEventListener("click", (e) => {
+      e.stopPropagation();
+      jumpToNode(branch.jump_node_id);
+    });
+
+    const row = document.createElement("div");
+    row.className = "trick-chip-branch-row";
+    row.appendChild(branchChip);
+    row.appendChild(latestChip);
+    column.appendChild(row);
   });
 
   return column;
@@ -360,6 +434,23 @@ function jumpToNode(nodeId) {
     .catch((err) => {
       const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
       alert(`Couldn't jump there: ${detail}`);
+    });
+}
+
+// Permanently discards one abandoned branch (see the branch-context-menu
+// comment on buildTrickChip) -- unlike jumpToNode, this can genuinely
+// fail in a way the user should hear about beyond "couldn't jump there"
+// (e.g. it raced with some other action and the branch is now the current
+// line), so it gets its own confirmation-then-request flow rather than
+// reusing jumpToNode's.
+function deleteBranch(nodeId) {
+  if (!confirm("Delete this abandoned line? This can't be undone.")) return;
+  suggestionRequestId++;
+  Api.deleteBranch(gameId, nodeId)
+    .then((state) => renderAndMaybeSuggest(state, false))
+    .catch((err) => {
+      const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
+      alert(`Couldn't delete that branch: ${detail}`);
     });
 }
 

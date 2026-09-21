@@ -320,6 +320,7 @@ def test_branch_points_finds_an_abandoned_trick_after_diverging():
     game.undo_trick()
     king = card(Rank.RK, Denom.spades)
     game.play_card(Player.north, king)  # diverges from the ace branch
+    king_node_id = game.current_path()[-1].id
 
     branches = game.branch_points()
     assert len(branches) == 1
@@ -332,6 +333,7 @@ def test_branch_points_finds_an_abandoned_trick_after_diverging():
         (Player.west, west_card),
     ]
     assert branch["jump_node_id"] == west_node_id  # deepest point down that old branch, not just its first card
+    assert branch["branch_node_id"] != king_node_id  # identifies the ace branch itself, not the current (king) line
 
     # Jumping there resumes the old branch exactly where it left off.
     game.jump_to_node(branch["jump_node_id"])
@@ -359,3 +361,80 @@ def test_branch_points_reflects_future_preview_too():
     branches = game.branch_points()
     assert len(branches) == 1
     assert branches[0]["alt_cards"] == [(Player.north, ace), (Player.east, east_card)]
+
+
+def test_branch_node_id_resumes_the_branch_card_by_card():
+    # Same mid-trick divergence as test_branch_points_reflects_future_preview_too
+    # (ace stays played; east's card is what diverges).
+    game = new_game()
+    ace = card(Rank.RA, Denom.spades)
+    east_card = card(Rank.R2, Denom.hearts)
+    south_card = card(Rank.R2, Denom.spades)
+    game.play_card(Player.north, ace)
+    game.play_card(Player.east, east_card)
+    game.play_card(Player.south, south_card)  # give the abandoned branch further exploration
+    game.undo_card()  # back to right after east_card
+    game.undo_card()  # back to right after the ace
+    other_east_card = card(Rank.R3, Denom.hearts)
+    game.play_card(Player.east, other_east_card)
+
+    branch = game.branch_points()[0]
+    game.jump_to_node(branch["branch_node_id"])
+    # Lands right after the branch's own first diverging card (east_card),
+    # not one card short of it -- jump_to_node has no way to make a SHARED
+    # position (the ace) prefer one child over another as its future
+    # preview, so landing there instead left whichever line was already
+    # last-active (other_east_card) previewed, not the abandoned one.
+    assert [c for _, c in game.trick_state.play_history] == [ace, east_card]
+    # Whatever that branch already explored past its own first card is
+    # still there as its own future-preview, resumable one card at a time.
+    assert [n.card for n in game.future_preview()] == [south_card]
+
+
+def test_delete_branch_removes_it_and_everything_under_it():
+    game = new_game()
+    ace = card(Rank.RA, Denom.spades)
+    east_card = card(Rank.R2, Denom.hearts)
+    south_card = card(Rank.R2, Denom.spades)
+    west_card = card(Rank.R2, Denom.diamonds)
+    game.play_card(Player.north, ace)
+    game.play_card(Player.east, east_card)
+    game.play_card(Player.south, south_card)
+    game.play_card(Player.west, west_card)
+    deepest_id = game.current_path()[-1].id
+
+    game.undo_trick()
+    king = card(Rank.RK, Denom.spades)
+    game.play_card(Player.north, king)
+
+    branch = game.branch_points()[0]
+    game.delete_branch(branch["branch_node_id"])
+
+    assert game.branch_points() == []
+    with pytest.raises(DomainError):
+        game.jump_to_node(branch["branch_node_id"])
+    with pytest.raises(DomainError):
+        game.jump_to_node(deepest_id)  # the whole abandoned subtree is gone, not just its root
+
+
+def test_delete_branch_rejects_the_current_line():
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    current_id = game.current_path()[-1].id
+    with pytest.raises(DomainError):
+        game.delete_branch(current_id)
+
+
+def test_delete_branch_rejects_an_ancestor_of_the_current_position():
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    root_level_id = game.current_path()[0].id
+    game.play_card(Player.east, card(Rank.R2, Denom.hearts))
+    with pytest.raises(DomainError):
+        game.delete_branch(root_level_id)
+
+
+def test_delete_branch_rejects_unknown_node():
+    game = new_game()
+    with pytest.raises(DomainError):
+        game.delete_branch("not-a-real-id")

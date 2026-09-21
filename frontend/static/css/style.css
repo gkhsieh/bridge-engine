@@ -1062,11 +1062,72 @@ input[type="text"], input[type="number"], select, textarea {
    as the real trick chip above it (per feedback, "another 7 under the
    original 7", not a visually distinct marker) -- dashed and faded only
    enough to signal "not the current line" at a glance, same treatment
-   .trick-chip-future already uses for the same reason. */
+   .trick-chip-future already uses for the same reason. Its own label
+   ("7a", "7b", ... -- see table.js's buildTrickChip) tells multiple
+   branches at the same trick apart, since stacking order alone isn't a
+   reliable enough label per feedback. */
 .trick-chip-branch {
   border-style: dashed;
   opacity: 0.6;
 }
+/* One per abandoned branch: the branch chip itself plus its "L" companion
+   (jump straight to the latest card played down that branch), side by
+   side rather than stacked further -- keeps the column's height to one
+   row per branch regardless of how many branches there are. */
+.trick-chip-branch-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* Smaller than a real trick chip (14px vs 24px) and undashed/unbordered
+   at rest -- it's a plain shortcut button, not itself a position with
+   cards of its own to preview on hover, so it shouldn't visually compete
+   with the branch chip right next to it for attention. */
+.trick-chip-latest {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  font-family: inherit;
+  font-size: 0.6rem;
+  line-height: 1;
+  opacity: 0.6;
+  border-style: dashed;
+}
+.trick-chip-latest:hover { opacity: 1; }
+
+/* Right-click menu on a branch chip (see deleteBranch/
+   showBranchContextMenu in table.js) -- position:fixed and placed at the
+   click's own viewport coordinates directly, since it's a one-off
+   transient popup with no natural anchor element the way a dropdown has
+   its trigger; closed on any outside click or scroll, same as the
+   project's other click-to-dismiss popups. Deliberately NOT the browser's
+   native context menu: this app has exactly one relevant action here
+   ("delete"), so a full native menu (with irrelevant browser items like
+   "Inspect") would be worse than a single custom button. */
+.branch-context-menu {
+  position: fixed;
+  z-index: 25;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  padding: 4px;
+}
+.branch-context-menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  border: none;
+  background: none;
+  color: var(--red-suit);
+  font-family: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.branch-context-menu-item:hover { background: var(--bg); }
 .trick-chip {
   position: relative;
   width: 24px;

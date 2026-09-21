@@ -400,21 +400,34 @@ class Game:
         nodes that were tried from that same parent but aren't part of
         this line -- e.g. an old line abandoned by undoing and playing
         something else instead. Game/PlayNode already keeps every such
-        branch reachable forever (see PlayNode's own docstring); this is
-        what lets the UI surface "this trick also has these variations"
-        instead of only ever showing the one currently-active line, the
-        same way a chess notation viewer shows abandoned variations
-        alongside the mainline.
+        branch reachable forever (see PlayNode's own docstring) unless
+        explicitly discarded via delete_branch; this is what lets the UI
+        surface "this trick also has these variations" instead of only
+        ever showing the one currently-active line, the same way a chess
+        notation viewer shows abandoned variations alongside the mainline.
 
         For each sibling found, reconstructs what that trick alternative
         would look like: the shared prefix (same cards as the current
         line, before the divergence), the sibling's own card, then as far
         down the sibling's OWN last_child chain as needed to fill out the
-        rest of that trick (up to 4 cards) -- purely for display. The
-        actual jump target is the DEEPEST point ever explored down that
-        branch (not capped at 4 cards), so anything explored past that
-        trick on the old branch is still there as its own future-preview
-        immediately after jumping to it."""
+        rest of that trick (up to 4 cards) -- purely for display. Returns
+        two different node ids per branch, for two different UI actions:
+        `branch_node_id` (the sibling itself -- the branch's own first
+        diverging card) both identifies the branch for delete_branch and,
+        passed to jump_to_node, resumes it right after that first card,
+        with whatever it goes on to do next still there as its own
+        future-preview to redo through one card at a time; `jump_node_id`
+        (the DEEPEST point ever explored down that branch, not capped at 4
+        cards) instead jumps straight to wherever that old line was last
+        left off. jump_to_node(branch_node_id) can't be replaced by
+        jumping to the position right BEFORE the sibling's card (the
+        `beforeNodeId` convention play_history/future_path's own entries
+        use): that position is typically shared with the current line too
+        (they fork FROM there), and jump_to_node only re-threads last_child
+        along the path TO its target, not which of a shared position's
+        children counts as "the" future-preview -- landing one card short
+        of the actual fork left the wrong branch (whichever was already
+        last-active) previewed instead, confirmed directly with a test."""
         play_path = [n for n in self.current_path() + self.future_preview() if n.kind == "play"]
 
         branches: list[dict] = []
@@ -435,9 +448,45 @@ class Game:
                 while jump_node.last_child is not None:
                     jump_node = jump_node.last_child
                 branches.append(
-                    {"trick_index": trick_index, "alt_cards": alt_cards, "jump_node_id": jump_node.id}
+                    {
+                        "trick_index": trick_index,
+                        "alt_cards": alt_cards,
+                        "branch_node_id": sibling.id,
+                        "jump_node_id": jump_node.id,
+                    }
                 )
         return branches
+
+    def delete_branch(self, branch_node_id: str) -> None:
+        """Permanently discards an abandoned branch (see branch_points) and
+        everything ever explored under it -- the one action against this
+        tree that isn't "undo"-able the way play/pin actions are (there's
+        no sibling left behind to jump back to afterward). Raises if the
+        node doesn't exist, or is the current position or an ancestor of
+        it -- deleting the trunk you're currently standing on would leave
+        current_path() walking through a node no longer in the tree."""
+        node = self._nodes_by_id.get(branch_node_id)
+        if node is None:
+            raise DomainError(f"no such branch: {branch_node_id}")
+        check = self._current_node
+        while check is not None:
+            if check is node:
+                raise DomainError("can't delete a branch that's part of the current line")
+            check = check.parent
+
+        siblings = node.parent.children if node.parent is not None else self._root_children
+        siblings.remove(node)
+        if node.parent is not None:
+            if node.parent.last_child is node:
+                node.parent.last_child = None
+        elif self._root_last_child is node:
+            self._root_last_child = None
+
+        stack = [node]
+        while stack:
+            current = stack.pop()
+            self._nodes_by_id.pop(current.id, None)
+            stack.extend(current.children)
 
     def build_suggestions_request(self, max_attempts: int | None = None) -> SuggestionsRequest:
         """Snapshots everything needed to compute suggestions for the

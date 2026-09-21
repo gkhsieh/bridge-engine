@@ -153,6 +153,10 @@ class JumpRequest(BaseModel):
     node_id: Optional[str] = None  # None jumps back to the very start of the hand
 
 
+class DeleteBranchRequest(BaseModel):
+    node_id: str  # a branch_points entry's own branch_node_id
+
+
 class SeatInfoUpdateRequest(BaseModel):
     constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
     known_cards: list[str] = Field(default_factory=list)  # additional cards to pin
@@ -238,9 +242,10 @@ class GameStateResponse(BaseModel):
     future_path: list[dict] = Field(default_factory=list)
     # Old lines abandoned by undoing and playing something else instead,
     # for every trick shown in play_history/future_path -- each entry is
-    # {"trick_index", "alt_cards": [{"seat","card"}, ...], "jump_node_id"}.
-    # See Game.branch_points. Multiple entries can share the same
-    # trick_index (more than one abandoned line from the same trick).
+    # {"trick_index", "alt_cards": [{"seat","card"}, ...], "branch_node_id",
+    # "jump_node_id"}. See Game.branch_points for what each of the two ids
+    # is for. Multiple entries can share the same trick_index (more than
+    # one abandoned line from the same trick).
     branch_points: list[dict] = Field(default_factory=list)
     is_complete: bool
     current_turn_options: list[str]

@@ -823,6 +823,12 @@ const Api = (() => {
     // not on the path to the target stays reachable by jumping again.
     jumpToNode: (gameId, nodeId) => request("POST", `/api/game/${gameId}/jump`, { node_id: nodeId }),
 
+    // node_id is a branch_points entry's own branch_node_id. Unlike jump,
+    // this genuinely discards that branch (and anything explored under
+    // it) for good -- the backend rejects it (409) if node_id is the
+    // current position or an ancestor of it.
+    deleteBranch: (gameId, nodeId) => request("POST", `/api/game/${gameId}/branch/delete`, { node_id: nodeId }),
+
     updateSeatInfo: (gameId, seat, constraints, knownCards) =>
       request("POST", `/api/game/${gameId}/seats/${seat}/info`, { constraints, known_cards: knownCards }),
 

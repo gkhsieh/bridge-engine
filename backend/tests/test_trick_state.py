@@ -161,6 +161,34 @@ def test_legal_options_excludes_other_seats_pinned_cards():
     assert pinned_to_west not in state.legal_options()
 
 
+def test_legal_options_restricts_to_fully_known_hand_even_when_leading():
+    # Regression test: if a defender's entire remaining hand is pinned
+    # (not just a single suit), their legal options must be restricted to
+    # exactly that hand -- even when leading a trick, where the existing
+    # follow-suit restriction (which only kicks in for a card of the LED
+    # suit) doesn't apply at all. Without this, a defender known to hold
+    # only spades and hearts could still be offered an unrelated
+    # unaccounted diamond that actually belongs to the OTHER defender --
+    # this reproduces a real bug report: West's whole remaining hand was
+    # known (two diamonds), but West could still be offered a heart that
+    # was actually East's, leaving East with too few options later.
+    state = new_state(on_lead=Player.west)
+    west_hand = [
+        card(r, Denom.spades) for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
+    ] + [
+        card(r, Denom.hearts) for r in (Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.R3, Rank.R2)
+    ]
+    assert len(west_hand) == 13
+    for c in west_hand:
+        state.add_known_card(Player.west, c)
+
+    assert state.curplayer == Player.west
+    options = state.legal_options()
+    assert set(options) == set(west_hand)
+    unaccounted_diamond = card(Rank.RA, Denom.diamonds)
+    assert unaccounted_diamond not in options
+
+
 def test_discard_infers_void_and_pins_remaining_suit_to_other_defender():
     state = new_state()
     state.play(Player.north, card(Rank.RA, Denom.spades))  # leads spades

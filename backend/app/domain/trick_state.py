@@ -121,12 +121,29 @@ class TrickState:
 
         my_ledger = self.known_west if self.curplayer is Player.west else self.known_east
         already_played = {c for _, c in self.play_history}
-        pool = set(self._unaccounted_cards()) | (my_ledger - already_played)
+        my_unplayed_known = my_ledger - already_played
+        my_played_count = sum(1 for s, _ in self.play_history if s is self.curplayer)
+        my_remaining_count = 13 - my_played_count
+
+        if len(my_unplayed_known) >= my_remaining_count:
+            # This seat's entire remaining hand is already known (pinned at
+            # setup, via mid-hand info, or inferred from an earlier void) --
+            # there's nothing else they could possibly hold, whether or not
+            # they're leading this trick. Without this, a defender known to
+            # hold e.g. only two diamonds could still be offered an
+            # unrelated unaccounted heart that actually belongs to the
+            # OTHER defender -- confirmed directly: this let a card get
+            # "played" by the wrong seat, which corrupts predeal() (the
+            # same card ends up owed to two seats) and can leave the other
+            # defender with too few legal options on a later trick.
+            pool = set(my_unplayed_known)
+        else:
+            pool = set(self._unaccounted_cards()) | my_unplayed_known
 
         curtrick = self.deal.curtrick
         if curtrick:
             led_suit = curtrick[0].suit
-            pinned_of_led_suit = {c for c in my_ledger - already_played if c.suit == led_suit}
+            pinned_of_led_suit = {c for c in my_unplayed_known if c.suit == led_suit}
             if pinned_of_led_suit:
                 # A card of the led suit is already pinned to this seat
                 # specifically (e.g. via a void inference from an earlier

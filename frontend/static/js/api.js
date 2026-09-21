@@ -516,6 +516,7 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
   freeTextRow.appendChild(freeTextLabel);
   const freeTextArea = document.createElement("textarea");
   freeTextArea.id = `${idPrefix}-freetext`;
+  freeTextArea.spellcheck = false; // this is code, not prose -- browser spellcheck just adds noise
   freeTextArea.placeholder =
     "e.g. hearts==1, balanced(15,17), keycards>=3, hascard(SK), aces+kings>=3";
   if (initial) freeTextArea.value = initial.free_text;

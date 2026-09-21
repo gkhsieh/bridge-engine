@@ -559,6 +559,12 @@ function renderAll(state) {
 function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
   const requestId = ++suggestionRequestId;
   const stillCurrent = () => requestId === suggestionRequestId;
+  // Cleared immediately, not left showing until the new result arrives --
+  // "Simulate more" calls this directly (not through renderAndMaybeSuggest,
+  // which already clears it for a fresh play), so without this the old
+  // "no deals satisfied..." warning stayed on screen for the whole rerun
+  // even once the underlying issue was gone.
+  showSampleWarning(null);
 
   Api.pollSuggestions(
     gameId,

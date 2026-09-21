@@ -923,12 +923,14 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .edit-info-button:hover { border-color: var(--accent); color: var(--accent); }
 
+/* Opens sideways -- toward West's own side (left) or East's (right) --
+   instead of upward: this button sits high up its column (right next to
+   the seat name), so opening upward risked clipping into the top of the
+   screen on a panel this tall (it can hold suit-length/HCP/shape/free-
+   text fields all at once). */
 .edit-info-panel {
   position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  margin-bottom: 6px;
+  top: 0;
   z-index: 30;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -937,6 +939,8 @@ input[type="text"], input[type="number"], select, textarea {
   min-width: 260px;
   text-align: left;
 }
+#seat-west .edit-info-panel { right: 100%; margin-right: 6px; }
+#seat-east .edit-info-panel { left: 100%; margin-left: 6px; }
 .edit-info-panel .free-text-row textarea { min-height: 40px; resize: vertical; margin-bottom: 8px; }
 .known-cards-row {
   display: flex;
@@ -986,6 +990,14 @@ input[type="text"], input[type="number"], select, textarea {
   gap: 10px;
   flex-wrap: wrap;
 }
+/* An author rule setting `display` always wins over the [hidden]
+   attribute's UA-stylesheet default of display:none, regardless of
+   selector specificity -- confirmed directly: el.hidden was true, but
+   getComputedStyle still reported display:flex, so the stale "no deals
+   satisfied..." warning stayed visible even after JS correctly set
+   .hidden = true on a rerun. Same fix applied to .simulation-info below,
+   which has the same display:flex + toggled-via-hidden combination. */
+.warning-banner[hidden] { display: none; }
 .generate-more-button {
   padding: 4px 10px;
   font-size: 0.8rem;
@@ -1005,6 +1017,7 @@ input[type="text"], input[type="number"], select, textarea {
   font-size: 0.85rem;
   color: var(--muted);
 }
+.simulation-info[hidden] { display: none; } /* see .warning-banner[hidden]'s comment */
 #simulate-more-button {
   padding: 4px 10px;
   font-size: 0.8rem;

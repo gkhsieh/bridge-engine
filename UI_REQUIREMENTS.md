@@ -133,6 +133,30 @@ both axes to potentially clip/scroll.** If you need scrolling in one
 direction only, reconsider the layout instead (e.g. the margin:auto
 fallback in #2) rather than reaching for `overflow-x`/`overflow-y` alone.
 
+## `[hidden]` gotcha: an author `display` rule always wins
+
+Any class rule that sets `display` (e.g. `display: flex` for a row
+layout) **always overrides `[hidden]`'s UA-stylesheet `display: none`**,
+regardless of selector specificity -- author-origin rules beat user-agent
+rules outright, so even `.foo[hidden]` losing a specificity tiebreak to
+plain `.foo` isn't the mechanism here; plain `.foo { display: flex }`
+alone is already enough to always beat `[hidden]`. Confirmed directly:
+`.warning-banner`/`.simulation-info` both do `el.hidden = true` in JS,
+`el.hidden` read back `true`, and `getComputedStyle(el).display` still
+reported `flex` -- so a warning banner toggled "hidden" on a rerun
+stayed fully visible. Fixed with an explicit `.warning-banner[hidden] {
+display: none; }` (and the same for `.simulation-info`).
+
+**Rule: any class that sets `display` AND is toggled via the `hidden`
+attribute/property needs its own explicit `.the-class[hidden] { display:
+none; }` rule.** Before adding `display` to a class, check whether
+anything ever sets `.hidden`/`hidden` on an element with that class --
+`.custom-select-list`, `.odds-panel`, `.record-panel`, `.progress-panel`,
+and `.result-banner` were all checked and don't set `display` at all, so
+they're unaffected; `.warning-banner` and `.simulation-info` did and
+needed the fix. Worth a quick audit of every `display`-setting rule
+whenever a new hide/show toggle is added anywhere.
+
 ## Dropdowns
 
 9. **Never wrap a custom dropdown (or any of its structure) in a real

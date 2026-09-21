@@ -29,9 +29,11 @@ every card in its class (including itself), so the UI can still show all
 of them together in that one row. See _filter_to_representatives.
 """
 import threading
+from collections import Counter
 from dataclasses import dataclass, field
-from typing import Iterable, Optional
+from typing import Iterable, Optional, Sequence
 
+from endplay.evaluate import hcp as _hcp
 from endplay.types import Card, Deal, Denom, Player, Rank
 
 from .constraints import SeatConstraints
@@ -40,6 +42,10 @@ from .solver import CardSuggestion, DDSolver
 from .trick_state import hand_string
 
 _SUITS = (Denom.spades, Denom.hearts, Denom.diamonds, Denom.clubs)
+# North/East/West are the three unseen hands in this mode (South is always
+# fully known) -- shared by the seat-stats computation and its default
+# argument, so there's one place that says which seats are "the others".
+_UNSEEN_SEATS = (Player.north, Player.east, Player.west)
 # High to low; used only to find each suit's ADJACENT ranks (index distance
 # of exactly 1) -- Rank's own .value is a bitmask (R2=4, R3=8, ... doubling
 # each step), not a simple ordinal, so it can't be compared by subtraction.
@@ -48,6 +54,66 @@ _RANK_ORDER_HIGH_TO_LOW = (
     Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4, Rank.R3, Rank.R2,
 )
 _RANK_POSITION = {rank: i for i, rank in enumerate(_RANK_ORDER_HIGH_TO_LOW)}
+
+
+@dataclass(frozen=True)
+class SeatSuitStats:
+    """One seat's expected (mean) length in one suit across the sampled
+    deals, plus the full distribution (length -> % of samples with exactly
+    that many) behind it -- same reasoning as solver.CardSuggestion's own
+    trick_distribution: the mean alone hides whether it's a tight, confident
+    estimate or an average of wildly different possible holdings."""
+
+    seat: Player
+    suit: Denom
+    expected: float
+    distribution: dict = field(default_factory=dict)  # length -> pct
+
+
+@dataclass(frozen=True)
+class SeatHcpStats:
+    seat: Player
+    expected: float
+    distribution: dict = field(default_factory=dict)  # hcp -> pct
+
+
+def compute_seat_suit_stats(
+    sampled_deals: Sequence[Deal], seats: Sequence[Player] = _UNSEEN_SEATS
+) -> list[SeatSuitStats]:
+    """Reuses the same sampled deals already generated for the lead
+    analysis -- no extra sampling needed, same principle as declaring
+    mode's holdings.compute_suit_length_stats (not reused directly since
+    that one is hardcoded to exactly two seats, east/west)."""
+    total = len(sampled_deals)
+    if total == 0:
+        return []
+    stats = []
+    for seat in seats:
+        for suit in _SUITS:
+            lengths: Counter = Counter()
+            for deal in sampled_deals:
+                lengths[len(getattr(deal, seat.name)[suit])] += 1
+            expected = sum(length * count for length, count in lengths.items()) / total
+            distribution = {length: 100.0 * count / total for length, count in lengths.items()}
+            stats.append(SeatSuitStats(seat=seat, suit=suit, expected=expected, distribution=distribution))
+    return stats
+
+
+def compute_seat_hcp_stats(
+    sampled_deals: Sequence[Deal], seats: Sequence[Player] = _UNSEEN_SEATS
+) -> list[SeatHcpStats]:
+    total = len(sampled_deals)
+    if total == 0:
+        return []
+    stats = []
+    for seat in seats:
+        hcps: Counter = Counter()
+        for deal in sampled_deals:
+            hcps[_hcp(getattr(deal, seat.name))] += 1
+        expected = sum(h * count for h, count in hcps.items()) / total
+        distribution = {h: 100.0 * count / total for h, count in hcps.items()}
+        stats.append(SeatHcpStats(seat=seat, expected=expected, distribution=distribution))
+    return stats
 
 
 @dataclass(frozen=True)
@@ -60,6 +126,8 @@ class OpeningLeadResult:
     # -- so the UI can show all of them together in that one row, not just
     # the representative.
     equivalent_cards: dict = field(default_factory=dict)
+    suit_stats: list = field(default_factory=list)  # list[SeatSuitStats]
+    hcp_stats: list = field(default_factory=list)  # list[SeatHcpStats]
 
 
 @dataclass(frozen=True)
@@ -190,6 +258,11 @@ def run_opening_lead_analysis(
         yield ("cancelled", None)
         return
 
+    # Reuses the sampled deals above -- no extra sampling needed, doesn't
+    # depend on solving.
+    suit_stats = compute_seat_suit_stats(sample_result.deals)
+    hcp_stats = compute_seat_hcp_stats(sample_result.deals)
+
     leads: list[CardSuggestion] = []
     for item in solver.iter_solve(
         sampled_deals=sample_result.deals,
@@ -215,5 +288,7 @@ def run_opening_lead_analysis(
             warning=sample_result.warning,
             sample_count=len(sample_result.deals),
             equivalent_cards=groups,
+            suit_stats=suit_stats,
+            hcp_stats=hcp_stats,
         ),
     )

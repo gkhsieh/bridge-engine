@@ -1,7 +1,7 @@
-from endplay.types import Denom
+from endplay.types import Card, Denom, Player, Rank
 
 from backend.app.api.schemas import card_to_str
-from backend.app.domain.constraints import SeatConstraints, SuitLengthRange
+from backend.app.domain.constraints import SeatConstraints
 from backend.app.domain.opening_lead import build_opening_lead_request, run_opening_lead_analysis
 from backend.app.domain.sampler import DealSampler
 from backend.app.domain.solver import DDSolver
@@ -9,24 +9,35 @@ from backend.app.domain.solver import DDSolver
 # South holds every spade (trump), so whenever South leads a spade it's
 # unbeatable and South+North (the defense) wins all 13 tricks no matter what
 # anyone else plays. North/East/West are pinned to one full outside suit
-# each via suit-length constraints, so the deal is fully determined and the
-# correct answer is hand-verifiable by inspection, same technique as
+# each via KNOWN CARDS (not suit-length constraints -- generate_deals'
+# rejection sampling essentially never finds a deal satisfying three
+# simultaneous "exactly this suit" constraints by pure chance within any
+# reasonable attempt budget, confirmed directly: it silently fell back to
+# ignoring them and returning genuinely random deals every time, which only
+# went unnoticed because South's complete spade holding makes the
+# avg_tricks/make_pct assertions below true regardless of how the other 39
+# cards are distributed. Known-card pinning leaves generate_deals nothing
+# left to search for -- the whole 52-card deal is already fully specified --
+# so it's both deterministic and fast, same technique as
 # test_solver.py's KNOWN_DEAL_PBN.
 SOUTH_ALL_SPADES = "AKQJT98765432..."
+NORTH_ALL_HEARTS = [Card(rank=r, suit=Denom.hearts) for r in Rank]
+EAST_ALL_DIAMONDS = [Card(rank=r, suit=Denom.diamonds) for r in Rank]
+WEST_ALL_CLUBS = [Card(rank=r, suit=Denom.clubs) for r in Rank]
 
 
 def _fully_determined_request(level: int = 3, num_samples: int = 3):
-    north = SeatConstraints(suit_lengths={Denom.hearts: SuitLengthRange(min=13, max=13)})
-    east = SeatConstraints(suit_lengths={Denom.diamonds: SuitLengthRange(min=13, max=13)})
-    west = SeatConstraints(suit_lengths={Denom.clubs: SuitLengthRange(min=13, max=13)})
     return build_opening_lead_request(
         south_hand=SOUTH_ALL_SPADES,
         trump=Denom.spades,
         level=level,
-        north_constraints=north,
-        east_constraints=east,
-        west_constraints=west,
+        north_constraints=SeatConstraints(),
+        east_constraints=SeatConstraints(),
+        west_constraints=SeatConstraints(),
         num_samples=num_samples,
+        north_known_cards=NORTH_ALL_HEARTS,
+        east_known_cards=EAST_ALL_DIAMONDS,
+        west_known_cards=WEST_ALL_CLUBS,
     )
 
 
@@ -34,6 +45,7 @@ def test_known_all_spade_trump_hand_the_defense_wins_every_trick():
     request = _fully_determined_request(level=1)  # defense needs 8-1=7 tricks to set; wins all 13
     *_, (_, result) = run_opening_lead_analysis(request, DealSampler(), DDSolver())
     assert result.sample_count == 3
+    assert result.warning is None  # genuinely satisfied, not a fallback to random deals
     # All 13 spades are one continuous touching run (A down to 2, nothing
     # missing between any of them), so they're all DD-equivalent and
     # collapse to a single representative row: the ace.
@@ -108,6 +120,28 @@ def test_tricks_needed_for_defense_is_eight_minus_level():
         num_samples=10,
     )
     assert request.tricks_needed_for_defense == 4
+
+
+def test_seat_suit_and_hcp_stats_are_hand_verifiable():
+    # North holds all 13 hearts, East all 13 diamonds, West all 13 clubs --
+    # so each seat's expected length is 13 in exactly one suit and 0 in the
+    # other three, and each seat's expected HCP is exactly 10 (AKQJ of
+    # their one suit), with zero variance (every sample is identical).
+    request = _fully_determined_request(num_samples=5)
+    *_, (_, result) = run_opening_lead_analysis(request, DealSampler(), DDSolver())
+
+    by_seat_suit = {(s.seat, s.suit): s for s in result.suit_stats}
+    assert by_seat_suit[(Player.north, Denom.hearts)].expected == 13.0
+    assert by_seat_suit[(Player.north, Denom.hearts)].distribution == {13: 100.0}
+    assert by_seat_suit[(Player.north, Denom.spades)].expected == 0.0
+    assert by_seat_suit[(Player.east, Denom.diamonds)].expected == 13.0
+    assert by_seat_suit[(Player.west, Denom.clubs)].expected == 13.0
+
+    by_seat = {h.seat: h for h in result.hcp_stats}
+    assert set(by_seat) == {Player.north, Player.east, Player.west}
+    for seat in (Player.north, Player.east, Player.west):
+        assert by_seat[seat].expected == 10.0
+        assert by_seat[seat].distribution == {10: 100.0}
 
 
 def test_progress_is_reported_before_the_final_result():

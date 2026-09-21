@@ -6,10 +6,19 @@ from backend.app.main import app
 
 client = TestClient(app)
 
-# Same fully-determined, hand-verifiable deal as test_opening_lead.py:
-# South holds every spade (trump); North/East/West are pinned to one full
-# outside suit each so the deal has exactly one possible shape.
+# Same fully-determined, hand-verifiable deal as test_opening_lead.py: South
+# holds every spade (trump); North/East/West are pinned to one full outside
+# suit each via known cards (NOT suit-length constraints -- confirmed
+# directly that generate_deals' rejection sampling essentially never
+# satisfies three simultaneous "exactly this suit" constraints by chance,
+# and silently falls back to ignoring them; this only went unnoticed
+# because South's complete spade holding makes avg_tricks/make_pct true
+# regardless of how the other 39 cards fall. Known-card pinning leaves
+# nothing left to search for, so it's both deterministic and fast).
 SOUTH_ALL_SPADES = "AKQJT98765432..."
+NORTH_ALL_HEARTS = [f"H{r}" for r in "AKQJT98765432"]
+EAST_ALL_DIAMONDS = [f"D{r}" for r in "AKQJT98765432"]
+WEST_ALL_CLUBS = [f"C{r}" for r in "AKQJT98765432"]
 
 
 def _base_payload(**overrides):
@@ -18,9 +27,9 @@ def _base_payload(**overrides):
         "level": 1,
         "strain": "S",
         "declarer": "E",
-        "north_constraints": {"suit_lengths": {"H": {"min": 13, "max": 13}}},
-        "east_constraints": {"suit_lengths": {"D": {"min": 13, "max": 13}}},
-        "west_constraints": {"suit_lengths": {"C": {"min": 13, "max": 13}}},
+        "north_known_cards": NORTH_ALL_HEARTS,
+        "east_known_cards": EAST_ALL_DIAMONDS,
+        "west_known_cards": WEST_ALL_CLUBS,
         "num_samples": 3,
     }
     payload.update(overrides)
@@ -47,6 +56,7 @@ def test_analyze_and_poll_returns_leads_for_a_known_hand():
 
     result = _poll_until_done(body["analysis_id"], body["job_id"])
     assert result["status"] == "done"
+    assert result["warning"] is None  # genuinely determined, not a fallback to random deals
     # All 13 spades are one continuous touching run, so they collapse to a
     # single DD-equivalent representative row (the ace).
     assert len(result["leads"]) == 1
@@ -98,26 +108,17 @@ def test_analyze_rejects_a_known_card_assigned_to_two_seats():
     assert resp.status_code == 422
 
 
-def test_analyze_uses_known_cards_to_narrow_the_predeal():
-    # Pin all 13 of North's cards directly -- with North fully fixed to
-    # hearts, East to diamonds, and West to clubs (via the suit-length
-    # constraints already in _base_payload), the deal is still the single
-    # determined shape, just specified a different way.
-    north_hearts = [f"H{r}" for r in "AKQJT98765432"]
-    resp = client.post(
-        "/api/opening-lead/analyze",
-        json=_base_payload(north_constraints={}, north_known_cards=north_hearts),
-    )
-    assert resp.status_code == 200, resp.text
-    result = _poll_until_done(resp.json()["analysis_id"], resp.json()["job_id"])
-    assert result["status"] == "done"
-    assert result["leads"][0]["avg_tricks"] == 13.0
-
-
 def test_analyze_collapses_equivalent_leads_to_one_row_each():
     resp = client.post(
         "/api/opening-lead/analyze",
-        json=_base_payload(south_hand="T532.QJ98532.3.2", strain="NT", num_samples=3),
+        json=_base_payload(
+            south_hand="T532.QJ98532.3.2",
+            strain="NT",
+            num_samples=3,
+            north_known_cards=[],
+            east_known_cards=[],
+            west_known_cards=[],
+        ),
     )
     assert resp.status_code == 200, resp.text
     result = _poll_until_done(resp.json()["analysis_id"], resp.json()["job_id"])
@@ -131,10 +132,48 @@ def test_analyze_collapses_equivalent_leads_to_one_row_each():
     assert set(by_card["D3"]["equivalent_cards"]) == {"D3"}
 
 
+def test_analyze_returns_hand_verifiable_seat_suit_and_hcp_stats():
+    resp = client.post("/api/opening-lead/analyze", json=_base_payload())
+    result = _poll_until_done(resp.json()["analysis_id"], resp.json()["job_id"])
+
+    by_seat_suit = {(s["seat"], s["suit"]): s for s in result["suit_stats"]}
+    assert by_seat_suit[("N", "H")]["expected"] == 13.0
+    assert by_seat_suit[("N", "H")]["distribution"] == {"13": 100.0}
+    assert by_seat_suit[("N", "S")]["expected"] == 0.0
+    assert by_seat_suit[("E", "D")]["expected"] == 13.0
+    assert by_seat_suit[("W", "C")]["expected"] == 13.0
+
+    by_seat = {h["seat"]: h for h in result["hcp_stats"]}
+    assert set(by_seat) == {"N", "E", "W"}
+    for seat in ("N", "E", "W"):
+        assert by_seat[seat]["expected"] == 10.0
+        assert by_seat[seat]["distribution"] == {"10": 100.0}
+
+
+def test_seat_stats_survive_simulate_more_accumulation():
+    resp = client.post("/api/opening-lead/analyze", json=_base_payload())
+    analysis_id = resp.json()["analysis_id"]
+    _poll_until_done(analysis_id, resp.json()["job_id"])
+
+    more_resp = client.post(f"/api/opening-lead/{analysis_id}/simulate-more", json={})
+    result = _poll_until_done(analysis_id, more_resp.json()["job_id"])
+    by_seat_suit = {(s["seat"], s["suit"]): s for s in result["suit_stats"]}
+    assert by_seat_suit[("N", "H")]["expected"] == 13.0
+    by_seat = {h["seat"]: h for h in result["hcp_stats"]}
+    assert by_seat["N"]["expected"] == 10.0
+
+
 def test_equivalent_cards_survive_simulate_more_accumulation():
     resp = client.post(
         "/api/opening-lead/analyze",
-        json=_base_payload(south_hand="T532.QJ98532.3.2", strain="NT", num_samples=3),
+        json=_base_payload(
+            south_hand="T532.QJ98532.3.2",
+            strain="NT",
+            num_samples=3,
+            north_known_cards=[],
+            east_known_cards=[],
+            west_known_cards=[],
+        ),
     )
     analysis_id = resp.json()["analysis_id"]
     _poll_until_done(analysis_id, resp.json()["job_id"])

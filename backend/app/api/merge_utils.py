@@ -47,3 +47,55 @@ def merge_trick_distributions(
             for tricks, pct in item.get("trick_distribution", {}).items():
                 entry[tricks] = entry.get(tricks, 0.0) + pct * count
     return {card: {t: v / total for t, v in dist.items()} for card, dist in sums.items()}
+
+
+def merge_weighted_by_key(
+    prev_items: list[dict],
+    prev_count: int,
+    new_items: list[dict],
+    new_count: int,
+    key_fields: tuple[str, ...],
+    fields: tuple[str, ...],
+) -> list[dict]:
+    """Like merge_weighted, but keyed by a tuple of fields instead of a
+    single "card" -- e.g. (seat, suit) for opening-lead's per-seat
+    suit-length stats, which has no single natural key field."""
+    total = prev_count + new_count
+    if total == 0:
+        return []
+    sums: dict[tuple, dict[str, float]] = {}
+    for items, count in ((prev_items, prev_count), (new_items, new_count)):
+        for item in items:
+            key = tuple(item[k] for k in key_fields)
+            entry = sums.setdefault(key, {f: 0.0 for f in fields})
+            for f in fields:
+                entry[f] += item[f] * count
+    merged = []
+    for key, vals in sums.items():
+        entry = dict(zip(key_fields, key))
+        entry.update({f: v / total for f, v in vals.items()})
+        merged.append(entry)
+    return merged
+
+
+def merge_distributions_by_key(
+    prev_items: list[dict],
+    prev_count: int,
+    new_items: list[dict],
+    new_count: int,
+    key_fields: tuple[str, ...],
+    distribution_field: str = "distribution",
+) -> dict[tuple, dict[str, float]]:
+    """Like merge_trick_distributions, but keyed by a tuple of fields
+    instead of a single "card" -- see merge_weighted_by_key."""
+    total = prev_count + new_count
+    if total == 0:
+        return {}
+    sums: dict[tuple, dict] = {}
+    for items, count in ((prev_items, prev_count), (new_items, new_count)):
+        for item in items:
+            key = tuple(item[k] for k in key_fields)
+            entry = sums.setdefault(key, {})
+            for k, pct in item.get(distribution_field, {}).items():
+                entry[k] = entry.get(k, 0.0) + pct * count
+    return {key: {k: v / total for k, v in dist.items()} for key, dist in sums.items()}

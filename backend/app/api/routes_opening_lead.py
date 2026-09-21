@@ -23,14 +23,21 @@ from backend.app.domain.sampler import DealSampler
 from backend.app.domain.solver import DDSolver
 
 from .constraint_building import build_seat_constraints
-from .merge_utils import merge_trick_distributions, merge_weighted
+from .merge_utils import (
+    merge_distributions_by_key,
+    merge_trick_distributions,
+    merge_weighted,
+    merge_weighted_by_key,
+)
 from .schemas import (
     OpeningLeadAnalyzeRequest,
     OpeningLeadSimulateMoreRequest,
     card_to_str,
+    seat_to_str,
     str_to_card,
     str_to_seat,
     str_to_strain,
+    suit_to_str,
 )
 
 router = APIRouter(prefix="/api/opening-lead", tags=["opening-lead"])
@@ -86,6 +93,24 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                     ]
                     new_count = payload.sample_count
 
+                    new_suit_stats = [
+                        {
+                            "seat": seat_to_str(s.seat),
+                            "suit": suit_to_str(s.suit),
+                            "expected": s.expected,
+                            "distribution": {str(k): v for k, v in s.distribution.items()},
+                        }
+                        for s in payload.suit_stats
+                    ]
+                    new_hcp_stats = [
+                        {
+                            "seat": seat_to_str(s.seat),
+                            "expected": s.expected,
+                            "distribution": {str(k): v for k, v in s.distribution.items()},
+                        }
+                        for s in payload.hcp_stats
+                    ]
+
                     prev = _accumulated_by_analysis.get(analysis_id) if accumulate else None
                     if prev:
                         leads, merged_count = merge_weighted(
@@ -104,8 +129,31 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                         for lead in leads:
                             lead["trick_distribution"] = merged_dist.get(lead["card"], {})
                             lead["equivalent_cards"] = equiv_by_card.get(lead["card"], [lead["card"]])
+
+                        suit_stats = merge_weighted_by_key(
+                            prev["suit_stats"], prev["sample_count"], new_suit_stats, new_count,
+                            ("seat", "suit"), ("expected",),
+                        )
+                        merged_suit_dist = merge_distributions_by_key(
+                            prev["suit_stats"], prev["sample_count"], new_suit_stats, new_count,
+                            ("seat", "suit"),
+                        )
+                        for s in suit_stats:
+                            s["distribution"] = merged_suit_dist.get((s["seat"], s["suit"]), {})
+
+                        hcp_stats = merge_weighted_by_key(
+                            prev["hcp_stats"], prev["sample_count"], new_hcp_stats, new_count,
+                            ("seat",), ("expected",),
+                        )
+                        merged_hcp_dist = merge_distributions_by_key(
+                            prev["hcp_stats"], prev["sample_count"], new_hcp_stats, new_count,
+                            ("seat",),
+                        )
+                        for h in hcp_stats:
+                            h["distribution"] = merged_hcp_dist.get((h["seat"],), {})
                     else:
                         leads, merged_count = new_leads, new_count
+                        suit_stats, hcp_stats = new_suit_stats, new_hcp_stats
 
                     leads.sort(key=lambda lead: (-lead["avg_tricks"], lead["card"]))
 
@@ -113,7 +161,14 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                     job["leads"] = leads
                     job["warning"] = payload.warning
                     job["sample_count"] = merged_count
-                    _accumulated_by_analysis[analysis_id] = {"leads": leads, "sample_count": merged_count}
+                    job["suit_stats"] = suit_stats
+                    job["hcp_stats"] = hcp_stats
+                    _accumulated_by_analysis[analysis_id] = {
+                        "leads": leads,
+                        "sample_count": merged_count,
+                        "suit_stats": suit_stats,
+                        "hcp_stats": hcp_stats,
+                    }
     except DomainError as e:
         with _jobs_lock:
             _jobs[job_id]["status"] = "error"

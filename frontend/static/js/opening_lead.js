@@ -27,6 +27,12 @@ document.querySelectorAll(".ol-seat-constraints").forEach((fieldset) => {
   const seat = fieldset.dataset.seat; // "N", "E", or "W"
   const idPrefix = "ol" + seat.toLowerCase();
 
+  // Filled in once analysis results arrive -- see olRenderSeatStats.
+  const statsRow = document.createElement("div");
+  statsRow.className = "ol-seat-stats";
+  statsRow.id = `${idPrefix}-stats`;
+  fieldset.appendChild(statsRow);
+
   const knownRow = document.createElement("div");
   knownRow.className = "known-cards-row";
   const knownLabel = document.createElement("label");
@@ -271,7 +277,7 @@ function olRenderResults(leads, sampleCount) {
       // up to floating-point rounding, not just an approximation.
       const count = Math.round(((rawPct || 0) / 100) * sampleCount);
       const tooltip = document.createElement("div");
-      tooltip.className = "ol-freq-tooltip";
+      tooltip.className = "ol-tooltip";
       tooltip.textContent = `${count}/${sampleCount}`;
       cell.appendChild(tooltip);
       row.appendChild(cell);
@@ -282,6 +288,60 @@ function olRenderResults(leads, sampleCount) {
   document.getElementById("ol-results").hidden = false;
   document.getElementById("ol-simulation-count-label").textContent =
     `Based on ${sampleCount} sample${sampleCount === 1 ? "" : "s"}`;
+}
+
+// suitStats: [{seat, suit, expected, distribution}], hcpStats: [{seat,
+// expected, distribution}] -- see domain/opening_lead.py's
+// SeatSuitStats/SeatHcpStats. Fills each of the three constraint boxes'
+// "expected suit counts and HCP" summary, with the exact distribution
+// as a hover popover per chip (same instant-hover mechanism as the
+// results table's frequency cells).
+function olRenderSeatStats(suitStats, hcpStats) {
+  ["N", "E", "W"].forEach((seat) => {
+    const container = document.getElementById(`ol${seat.toLowerCase()}-stats`);
+    if (!container) return;
+    container.innerHTML = "";
+
+    function addChip(text, color, distribution, formatLine) {
+      const chip = document.createElement("span");
+      chip.className = "ol-stat-chip";
+      if (color) chip.style.color = color;
+      chip.textContent = text;
+      const tooltip = document.createElement("div");
+      tooltip.className = "ol-tooltip";
+      Object.keys(distribution)
+        .map(Number)
+        .sort((a, b) => b - a)
+        .forEach((value) => {
+          const line = document.createElement("div");
+          line.textContent = formatLine(value, distribution[value]);
+          tooltip.appendChild(line);
+        });
+      chip.appendChild(tooltip);
+      container.appendChild(chip);
+    }
+
+    SUIT_ORDER.forEach((suit) => {
+      const stat = suitStats.find((s) => s.seat === seat && s.suit === suit);
+      if (!stat) return;
+      addChip(
+        `${SUIT_SYMBOL[suit]}${stat.expected.toFixed(1)}`,
+        SUIT_COLOR_VAR[suit],
+        stat.distribution,
+        (length, pct) => `${length} card${length === 1 ? "" : "s"}: ${pct.toFixed(1)}%`
+      );
+    });
+
+    const hcpStat = hcpStats.find((h) => h.seat === seat);
+    if (hcpStat) {
+      addChip(
+        `${hcpStat.expected.toFixed(1)} HCP`,
+        null,
+        hcpStat.distribution,
+        (points, pct) => `${points} HCP: ${pct.toFixed(1)}%`
+      );
+    }
+  });
 }
 
 function olRunPoll(analysisId, jobId) {
@@ -296,10 +356,11 @@ function olRunPoll(analysisId, jobId) {
     analysisId,
     jobId,
     olShowProgress,
-    (leads, warning, sampleCount) => {
+    (leads, warning, sampleCount, suitStats, hcpStats) => {
       olHideProgress();
       olShowWarning(warning);
       olRenderResults(leads, sampleCount);
+      olRenderSeatStats(suitStats, hcpStats);
       analyzeButton.disabled = false;
       simulateMoreButton.disabled = false;
     },
@@ -405,6 +466,7 @@ document.getElementById("opening-lead-form").addEventListener("submit", (e) => {
 
   document.getElementById("ol-results").hidden = true;
   olShowWarning(null);
+  olRenderSeatStats([], []); // clear stale stats from a previous hand
   currentJobId = null; // invalidate any in-flight poll from a previous run
 
   const analyzeButton = document.getElementById("ol-analyze-button");

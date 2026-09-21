@@ -637,7 +637,8 @@ const Api = (() => {
   }
 
   // Same polling shape/reasoning as pollSuggestions, for the stateless
-  // opening-lead analyzer: onDone(leads, warning, sampleCount).
+  // opening-lead analyzer: onDone(leads, warning, sampleCount, suitStats,
+  // hcpStats).
   async function pollOpeningLead(analysisId, jobId, onProgress, onDone, onError, shouldContinue) {
     try {
       const poll = async () => {
@@ -656,7 +657,10 @@ const Api = (() => {
           onProgress(body.completed, body.total);
           setTimeout(poll, 120);
         } else if (body.status === "done") {
-          onDone(body.leads, body.warning, body.sample_count || 0);
+          onDone(
+            body.leads, body.warning, body.sample_count || 0,
+            body.suit_stats || [], body.hcp_stats || []
+          );
         } else if (body.status === "cancelled") {
           // superseded by a later "simulate more" call; quiet no-op
         } else {

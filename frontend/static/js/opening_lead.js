@@ -186,7 +186,12 @@ function olRenderResults(leads, sampleCount) {
     if (lead.avg_tricks >= bestTricks - EPS) row.classList.add("ol-best-row");
 
     const leadCell = document.createElement("td");
-    leadCell.appendChild(renderCardElement(lead.card));
+    const leadCardsWrap = document.createElement("div");
+    leadCardsWrap.className = "ol-lead-cards";
+    (lead.equivalent_cards && lead.equivalent_cards.length ? lead.equivalent_cards : [lead.card]).forEach(
+      (cardStr) => leadCardsWrap.appendChild(renderCardElement(cardStr))
+    );
+    leadCell.appendChild(leadCardsWrap);
     row.appendChild(leadCell);
 
     const tricksCell = document.createElement("td");
@@ -203,8 +208,12 @@ function olRenderResults(leads, sampleCount) {
     for (let tricks = 0; tricks <= OL_MAX_TRICKS; tricks++) {
       const cell = document.createElement("td");
       cell.className = "ol-freq-cell";
-      const pct = dist[tricks];
-      cell.textContent = pct ? Math.round(pct) : "0";
+      const pct = dist[tricks] || 0;
+      cell.textContent = `${pct.toFixed(1)}%`;
+      // sample_count-weighted merging (see merge_utils.py) makes this exact
+      // up to floating-point rounding, not just an approximation.
+      const count = Math.round((pct / 100) * sampleCount);
+      cell.title = `${count}/${sampleCount}`;
       row.appendChild(cell);
     }
 

@@ -43,6 +43,11 @@ def test_known_all_spade_trump_hand_the_defense_wins_every_trick():
         assert lead.avg_tricks == 13.0
         assert lead.make_pct == 100.0
         assert lead.trick_distribution == {13: 100.0}
+    # All 13 spades belong to the ace's equivalence class.
+    ace = result.leads[0].card
+    assert {card_to_str(c) for c in result.equivalent_cards[ace]} == {
+        f"S{r}" for r in ("A", "K", "Q", "J", "T", "9", "8", "7", "6", "5", "4", "3", "2")
+    }
 
 
 # South's hand from a real user bug report: T532 spades, QJ98532 hearts, a
@@ -67,6 +72,20 @@ def test_equivalent_cards_collapse_to_a_single_representative_row():
     leads = {card_to_str(lead.card) for lead in result.leads}
     assert len(result.leads) == 9
     assert leads == {"ST", "S5", "S3", "HQ", "H9", "H5", "H3", "D3", "C2"}
+
+    by_card = {card_to_str(lead.card): lead.card for lead in result.leads}
+    def equiv(card_str):
+        return {card_to_str(c) for c in result.equivalent_cards[by_card[card_str]]}
+
+    assert equiv("ST") == {"ST"}
+    assert equiv("S5") == {"S5"}
+    assert equiv("S3") == {"S3", "S2"}
+    assert equiv("HQ") == {"HQ", "HJ"}
+    assert equiv("H9") == {"H9", "H8"}
+    assert equiv("H5") == {"H5"}
+    assert equiv("H3") == {"H3", "H2"}
+    assert equiv("D3") == {"D3"}
+    assert equiv("C2") == {"C2"}
 
 
 def test_set_pct_reflects_the_defenses_required_trick_count():

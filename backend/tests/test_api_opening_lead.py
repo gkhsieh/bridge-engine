@@ -122,5 +122,24 @@ def test_analyze_collapses_equivalent_leads_to_one_row_each():
     assert resp.status_code == 200, resp.text
     result = _poll_until_done(resp.json()["analysis_id"], resp.json()["job_id"])
     assert result["status"] == "done"
-    cards = {lead["card"] for lead in result["leads"]}
-    assert cards == {"ST", "S5", "S3", "HQ", "H9", "H5", "H3", "D3", "C2"}
+    by_card = {lead["card"]: lead for lead in result["leads"]}
+    assert set(by_card) == {"ST", "S5", "S3", "HQ", "H9", "H5", "H3", "D3", "C2"}
+    # Every representative row carries the full list of cards it stands in
+    # for, including itself, so the UI can show all of them together.
+    assert set(by_card["S3"]["equivalent_cards"]) == {"S3", "S2"}
+    assert set(by_card["HQ"]["equivalent_cards"]) == {"HQ", "HJ"}
+    assert set(by_card["D3"]["equivalent_cards"]) == {"D3"}
+
+
+def test_equivalent_cards_survive_simulate_more_accumulation():
+    resp = client.post(
+        "/api/opening-lead/analyze",
+        json=_base_payload(south_hand="T532.QJ98532.3.2", strain="NT", num_samples=3),
+    )
+    analysis_id = resp.json()["analysis_id"]
+    _poll_until_done(analysis_id, resp.json()["job_id"])
+
+    more_resp = client.post(f"/api/opening-lead/{analysis_id}/simulate-more", json={})
+    result = _poll_until_done(analysis_id, more_resp.json()["job_id"])
+    by_card = {lead["card"]: lead for lead in result["leads"]}
+    assert set(by_card["S3"]["equivalent_cards"]) == {"S3", "S2"}

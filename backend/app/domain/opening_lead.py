@@ -23,8 +23,10 @@ neither needed any changes to be reused here.
 
 Double-dummy-equivalent leads (e.g. holding the 3 and 2 of a suit with
 nothing outstanding between them) are collapsed to a single row, keeping
-only the highest card of each equivalence class -- see
-_filter_to_representatives.
+only the highest card of each equivalence class as the row's `card` --
+OpeningLeadResult.equivalent_cards then maps that representative back to
+every card in its class (including itself), so the UI can still show all
+of them together in that one row. See _filter_to_representatives.
 """
 import threading
 from dataclasses import dataclass, field
@@ -53,6 +55,11 @@ class OpeningLeadResult:
     leads: list[CardSuggestion]
     warning: Optional[str] = None
     sample_count: int = 0
+    # Maps each surviving lead's card (the equivalence-class representative)
+    # to every card in that class, including itself -- e.g. {S3: [S3, S2]}
+    # -- so the UI can show all of them together in that one row, not just
+    # the representative.
+    equivalent_cards: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -132,10 +139,24 @@ def _equivalence_representatives(south_hand: str) -> dict[Card, Card]:
     return representative
 
 
-def _filter_to_representatives(south_hand: str, leads: list[CardSuggestion]) -> list[CardSuggestion]:
+def _equivalence_groups(south_hand: str) -> dict[Card, list[Card]]:
+    """Maps each equivalence-class representative to every card in that
+    class (including itself), sorted highest to lowest."""
     representative = _equivalence_representatives(south_hand)
-    keep = set(representative.values())
-    return [lead for lead in leads if lead.card in keep]
+    groups: dict[Card, list[Card]] = {}
+    for card, rep in representative.items():
+        groups.setdefault(rep, []).append(card)
+    for cards in groups.values():
+        cards.sort(key=lambda c: _RANK_POSITION[c.rank])
+    return groups
+
+
+def _filter_to_representatives(
+    south_hand: str, leads: list[CardSuggestion]
+) -> tuple[list[CardSuggestion], dict[Card, list[Card]]]:
+    groups = _equivalence_groups(south_hand)
+    filtered = [lead for lead in leads if lead.card in groups]
+    return filtered, groups
 
 
 def run_opening_lead_analysis(
@@ -186,8 +207,13 @@ def run_opening_lead_analysis(
                 yield ("cancelled", None)
                 return
 
-    leads = _filter_to_representatives(request.south_hand, leads)
+    leads, groups = _filter_to_representatives(request.south_hand, leads)
     yield (
         "done",
-        OpeningLeadResult(leads=leads, warning=sample_result.warning, sample_count=len(sample_result.deals)),
+        OpeningLeadResult(
+            leads=leads,
+            warning=sample_result.warning,
+            sample_count=len(sample_result.deals),
+            equivalent_cards=groups,
+        ),
     )

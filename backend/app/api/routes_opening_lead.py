@@ -78,6 +78,9 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                             "avg_tricks": s.avg_tricks,
                             "make_pct": s.make_pct,
                             "trick_distribution": {str(k): v for k, v in s.trick_distribution.items()},
+                            "equivalent_cards": [
+                                card_to_str(c) for c in payload.equivalent_cards.get(s.card, [s.card])
+                            ],
                         }
                         for s in payload.leads
                     ]
@@ -92,8 +95,15 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                         merged_dist = merge_trick_distributions(
                             prev["leads"], prev["sample_count"], new_leads, new_count,
                         )
+                        # equivalent_cards depends only on South's fixed real
+                        # hand, never on the sampled deals, so it's identical
+                        # across every batch -- just look it up rather than
+                        # merging (merge_weighted only carries "card" plus
+                        # the flat scalar fields it's told to merge).
+                        equiv_by_card = {l["card"]: l["equivalent_cards"] for l in new_leads}
                         for lead in leads:
                             lead["trick_distribution"] = merged_dist.get(lead["card"], {})
+                            lead["equivalent_cards"] = equiv_by_card.get(lead["card"], [lead["card"]])
                     else:
                         leads, merged_count = new_leads, new_count
 

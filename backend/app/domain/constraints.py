@@ -12,27 +12,30 @@ are left untouched. The same seat-insertion treatment is extended to
 `aces`/`kings`/`queens`/`jacks`/`tens` (all real endplay builtins, just
 seat-scoped) and to `hascard(...)`.
 
-`balanced`/`semibalanced`/`unbalanced` are free-text-only macros -- there is
-no checkbox for them, unlike the other structured fields, since they're
-just named shortcuts for a `shape()` pattern a user could otherwise type by
-hand. `balanced` means 4333/4432/5332, `semibalanced` means 5422/6322, and
-`unbalanced` means a singleton, a void, or 7222 (any suit) -- these three
-are NOT collectively exhaustive by design (e.g. 5431 or 6321 match none of
-them), matching the user's explicit definitions rather than "balanced" vs.
-"everything else".
+`balanced`/`semibalanced`/`unbalanced` (aliased `bal`/`semibal`/`unbal`) are
+free-text-only macros -- there is no checkbox for them, unlike the other
+structured fields, since they're just named shortcuts for a `shape()`
+pattern a user could otherwise type by hand. `balanced` means
+4333/4432/5332, `semibalanced` means 5422/6322, and `unbalanced` means a
+singleton, a void, or 7222 (any suit) -- these three are NOT collectively
+exhaustive by design (e.g. 5431 or 6321 match none of them), matching the
+user's explicit definitions rather than "balanced" vs. "everything else".
 
 endplay's own grammar has no `balanced`, `semibalanced`, `unbalanced`,
 `hcp_in_range` or `keycards` builtins, and no way to define new named
 functions from within a constraint string (its function table is a fixed
 set hard-coded into the parser). `_expand_macros` adds these as a textual
 preprocessing step, expanding them into endplay's real syntax before it
-ever reaches the parser -- e.g. `balanced` becomes
+ever reaches the parser -- e.g. `balanced`/`bal` becomes
 `shape(seat, any 4333 + any 4432 + any 5332)`; `balanced(15, 17)`,
-`semibalanced(15, 17)`, and `unbalanced(0, 11)` all additionally AND in an
-HCP range the same way; `hcp_in_range(15, 17)` becomes
-`hcp(seat) >= 15 and hcp(seat) <= 17`; and `keycards` becomes `aces(seat)`
-plus `hascard(seat, K<trump suit>)` if there's an actual trump suit (aces
-only, for notrump). This runs before substitute_seat's own
+`semibalanced(15, 17)`, and `unbalanced(0, 11)` (or their aliased spellings)
+all additionally AND in an HCP range the same way; `hcp_in_range(15, 17)`
+becomes `hcp(seat) >= 15 and hcp(seat) <= 17`, and `hcp(15, 17)` is a plain
+alias for the same thing -- safe because a bare two-INTEGER-argument
+`hcp(...)` call has no other meaning (the real two-argument `hcp()` is
+always `hcp(seat, suit)`, never two numbers); `keycards` becomes
+`aces(seat)` plus `hascard(seat, K<trump suit>)` if there's an actual trump
+suit (aces only, for notrump). This runs before substitute_seat's own
 hcp()/hascard()/suit-token rewriting, and since its output is already
 seat-qualified, that later pass leaves it untouched.
 
@@ -126,25 +129,37 @@ _HCP_IN_RANGE_RE = re.compile(
     r"hcp_in_range\(\s*(?:(" + "|".join(_SUITS) + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
     re.IGNORECASE,
 )
-def _shape_macro_re(name: str) -> "re.Pattern[str]":
-    """Matches `name`, `name()`, or `name(min, max)` -- shared by
-    balanced/semibalanced/unbalanced, which all follow this same shape.
-    Every alternative requires a leading \\b so e.g. `unbalanced(...)`'s
-    "balanced(...)" substring is never mistaken for a bare `balanced(...)`
-    call (only the third, bare-word alternative had this in the original
-    single-purpose regex, which was harmless there only because
-    `unbalanced` didn't yet support parameters)."""
+# hcp(min, max) is a convenience alias for hcp_in_range(min, max) -- safe
+# because a bare two-numeric-argument hcp(...) call has no meaning of its
+# own: the real two-argument form of hcp() is always seat(,suit)
+# (hcp(west), hcp(west,spades)), never two integers, so this shape isn't
+# ambiguous with anything else `hcp` already does.
+_HCP_ALIAS_RE = re.compile(r"\bhcp\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", re.IGNORECASE)
+
+
+def _shape_macro_re(*names: str) -> "re.Pattern[str]":
+    """Matches any of `names` (e.g. a macro and its alias), each of the
+    forms `name`, `name()`, or `name(min, max)` -- shared by
+    balanced/semibalanced/unbalanced. Longer names are expected first so a
+    shared-prefix alias (`bal` vs. `balanced`) doesn't get picked over the
+    full word by an alternation that stops at the first successful
+    alternative. Every alternative requires a leading \\b so e.g.
+    `unbalanced(...)`'s "balanced(...)" substring is never mistaken for a
+    bare `balanced(...)` call (only the third, bare-word alternative had
+    this in the original single-purpose regex, which was harmless there
+    only because `unbalanced` didn't yet support parameters)."""
+    name_alt = "|".join(names)
     return re.compile(
-        rf"\b{name}\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)"  # name(15, 17)
-        rf"|\b{name}\s*\(\s*\)"  # name()
-        rf"|\b{name}\b(?!\s*\()",  # bare name
+        rf"\b(?:{name_alt})\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)"  # name(15, 17)
+        rf"|\b(?:{name_alt})\s*\(\s*\)"  # name()
+        rf"|\b(?:{name_alt})\b(?!\s*\()",  # bare name
         re.IGNORECASE,
     )
 
 
-_BALANCED_RE = _shape_macro_re("balanced")
-_SEMIBALANCED_RE = _shape_macro_re("semibalanced")
-_UNBALANCED_RE = _shape_macro_re("unbalanced")
+_BALANCED_RE = _shape_macro_re("balanced", "bal")
+_SEMIBALANCED_RE = _shape_macro_re("semibalanced", "semibal")
+_UNBALANCED_RE = _shape_macro_re("unbalanced", "unbal")
 _KEYCARDS_RE = re.compile(r"\bkeycards\b(?!\s*\()", re.IGNORECASE)
 _SUIT_WORD_TO_LETTER = {"spades": "S", "hearts": "H", "diamonds": "D", "clubs": "C"}
 _STOPPER_RE = re.compile(
@@ -209,6 +224,11 @@ def _expand_hcp_in_range(match: "re.Match[str]", seat_name: str) -> str:
     if suit:
         suit = suit.lower()
         return f"(hcp({seat_name},{suit}) >= {lo} and hcp({seat_name},{suit}) <= {hi})"
+    return f"(hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi})"
+
+
+def _expand_hcp_alias(match: "re.Match[str]", seat_name: str) -> str:
+    lo, hi = match.group(1), match.group(2)
     return f"(hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi})"
 
 
@@ -278,12 +298,15 @@ def _expand_nth_highest(match: "re.Match[str]", default_seat_name: str) -> str:
 
 
 def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
-    """Expands the `balanced`/`semibalanced`/`unbalanced`/`hcp_in_range`/
-    `keycards`/`stopper` macros into endplay's real dealer syntax. Must run
-    before substitute_seat's own hcp()/hascard()/suit-token rewriting -- its
-    output is already seat-qualified, so that later pass is a no-op on it,
-    rather than double-processing it."""
+    """Expands the `balanced`/`semibalanced`/`unbalanced` (and their
+    `bal`/`semibal`/`unbal` aliases), `hcp`-as-`hcp_in_range` alias,
+    `hcp_in_range`, `keycards`, and `stopper` macros into endplay's real
+    dealer syntax. Must run before substitute_seat's own
+    hcp()/hascard()/suit-token rewriting -- its output is already
+    seat-qualified, so that later pass is a no-op on it, rather than
+    double-processing it."""
     text = _HCP_IN_RANGE_RE.sub(lambda m: _expand_hcp_in_range(m, seat_name), text)
+    text = _HCP_ALIAS_RE.sub(lambda m: _expand_hcp_alias(m, seat_name), text)
     text = _SEMIBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, SEMIBALANCED_SHAPE_FRAGMENT), text)
     text = _BALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, BALANCED_SHAPE_FRAGMENT), text)
     text = _UNBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, UNBALANCED_SHAPE_FRAGMENT), text)

@@ -176,10 +176,46 @@ def test_singleton_shape_pattern_matches_a_hand_with_a_singleton():
             "not(balanced and hcp_in_range(15, 17))",
             f"not((shape(west, {BALANCED_SHAPE_FRAGMENT})) and (hcp(west) >= 15 and hcp(west) <= 17))",
         ),
+        ("hcp(15, 17)", "(hcp(west) >= 15 and hcp(west) <= 17)"),
     ],
 )
 def test_substitute_seat_expands_balanced_and_hcp_in_range_macros(text, expected):
     assert substitute_seat(text, Player.west) == expected
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("bal", f"(shape(west, {BALANCED_SHAPE_FRAGMENT}))"),
+        ("bal(15, 17)", f"((shape(west, {BALANCED_SHAPE_FRAGMENT})) and (hcp(west) >= 15 and hcp(west) <= 17))"),
+        ("semibal", f"(shape(west, {SEMIBALANCED_SHAPE_FRAGMENT}))"),
+        (
+            "semibal(12, 14)",
+            f"((shape(west, {SEMIBALANCED_SHAPE_FRAGMENT})) and (hcp(west) >= 12 and hcp(west) <= 14))",
+        ),
+        ("unbal", f"(shape(west, {UNBALANCED_SHAPE_FRAGMENT}))"),
+        (
+            "unbal(0, 11)",
+            f"((shape(west, {UNBALANCED_SHAPE_FRAGMENT})) and (hcp(west) >= 0 and hcp(west) <= 11))",
+        ),
+    ],
+)
+def test_balanced_family_aliases_expand_the_same_as_the_full_names(text, expected):
+    assert substitute_seat(text, Player.west) == expected
+
+
+def test_hcp_alias_does_not_disturb_already_qualified_two_arg_hcp():
+    # hcp(seat, suit) -- the real, pre-existing two-argument form -- must
+    # not be mistaken for the new hcp(min, max) alias just because it also
+    # has two comma-separated arguments.
+    assert substitute_seat("hcp(west, spades)", Player.west) == "hcp(west, spades)"
+    assert substitute_seat("hcp(spades)", Player.west) == "hcp(west,spades)"
+
+
+def test_hcp_alias_and_balanced_family_aliases_are_usable_by_endplay():
+    sc = SeatConstraints(free_text="hcp(15, 17) and bal or semibal(12, 14) or unbal")
+    fragments = sc.compile(Player.west)
+    generate_deal(*fragments, max_attempts=200_000)
 
 
 def test_balanced_and_hcp_in_range_macro_combination_is_usable_by_endplay():

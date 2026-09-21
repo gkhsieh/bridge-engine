@@ -776,6 +776,15 @@ input[type="text"], input[type="number"], select, textarea {
   flex-wrap: wrap;
   margin-top: 16px;
   justify-content: center;
+  /* position+z-index so this whole row paints above the record-a-card
+     panel (z-index:5) when they visually overlap -- a positioned element
+     (record-panel) otherwise paints above ordinary in-flow content like
+     this row regardless of DOM order, even without an explicit z-index of
+     its own, so "record east's card" was winning that overlap by default.
+     Higher than odds/record's 5, lower than the always-on-top edit-info
+     panel's 30. */
+  position: relative;
+  z-index: 6;
 }
 .trick-chip {
   position: relative;
@@ -831,7 +840,9 @@ input[type="text"], input[type="number"], select, textarea {
   justify-items: center;
   align-items: center;
 }
-.card.trick-leader { border: 2px solid var(--accent); }
+/* The card that won a trick -- shown both on the live, lingering center
+   trick and in the trick-history popover. */
+.card.trick-winner { border: 3px solid var(--accent); }
 
 /* --- Expected cards remaining, inline right after each suit symbol in
    West/East's "cards remaining" summary (hover the number for the full
@@ -877,31 +888,33 @@ input[type="text"], input[type="number"], select, textarea {
 .suit-expected-count:hover { color: var(--ink); }
 .suit-expected-count:hover .suit-expected-popover { display: block; }
 
-/* --- Mid-hand info editing and the record-a-card panel: live in the same
-   compass column as the seat they belong to (which auto-sizes to fit them),
-   so they naturally sit "under West"/"under East" and grow as wide as a
-   full 13-card suit row needs without squeezing anything else. --- */
+/* --- Mid-hand info editing and the record-a-card panel --- */
 
-/* Positioned below the odds-panel/record-panel space (per feedback: "Edit
-   info" should appear after "odds of holding", not before it) -- odds-
-   panel and record-panel are themselves position:absolute (see their own
-   comments) so they don't shift South's row, which means this can't just
-   rely on normal-flow DOM order either. 270px is comfortably more than
-   odds-panel's own measured height (258px, and bounded -- it always
-   renders exactly 4 fixed-60px suit rows regardless of card count, so
-   this doesn't grow with a wider/longer suit). record-panel is shorter,
-   so the same offset clears it too. */
-.edit-info-wrap {
-  position: absolute;
-  top: calc(100% + 270px);
-  left: 0;
-  right: 0;
+/* West/East's label + "Edit info" button sit side by side right under the
+   seat name, instead of the button living further down the column (per
+   feedback: it should be up next to "West"/"East"). */
+.seat-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 6px;
 }
+.seat-label-row .seat-label { margin-bottom: 0; }
+
+/* The panel opens UPWARD from the button (bottom:100%) instead of pushing
+   anything below it -- it's already this high up the column, so there's
+   normally nothing above it to push into except empty space above the
+   compass. position:relative on the wrap (not the whole seat) anchors the
+   panel precisely to the button instead of the seat's full width. z-index
+   is deliberately higher than everything else that can overlap a seat
+   (odds/record panels: 5, trick-popover: 10, card-trick-popover: 15,
+   custom-select-list: 20) so it's always on top when open, per feedback. */
+.edit-info-wrap { position: relative; }
 
 .edit-info-button {
-  margin-top: 6px;
-  padding: 5px 10px;
-  font-size: 0.8rem;
+  padding: 3px 8px;
+  font-size: 0.7rem;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
@@ -911,7 +924,12 @@ input[type="text"], input[type="number"], select, textarea {
 .edit-info-button:hover { border-color: var(--accent); color: var(--accent); }
 
 .edit-info-panel {
-  margin-top: 8px;
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 6px;
+  z-index: 30;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;

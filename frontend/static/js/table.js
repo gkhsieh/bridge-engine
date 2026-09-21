@@ -8,6 +8,34 @@
 let gameId = null;
 let suggestionRequestId = 0; // guards against a stale stream applying badges after a newer play
 
+// Determines who won a completed trick (a purely local computation --
+// nothing on the backend exposes this directly). `trick` is 4 {seat, card}
+// entries in play order; `trump` is state.strain ("NT"/"S"/"H"/"D"/"C").
+// Any trump beats any non-trump; among cards of the same "relevant" suit
+// (trump, or the led suit for a trick with no trump played), higher rank
+// wins; a card of neither the led suit nor trump can never win (an
+// off-suit discard).
+function trickWinnerSeat(trick, trump) {
+  const ledSuit = trick[0].card[0];
+  function strength(cardStr) {
+    const suit = cardStr[0];
+    const rank = RANK_ORDER.indexOf(cardStr[1]); // 0 = ace (highest)
+    if (trump !== "NT" && suit === trump) return 100 - rank;
+    if (suit === ledSuit) return 50 - rank;
+    return -1;
+  }
+  let best = trick[0];
+  let bestStrength = strength(best.card);
+  for (let i = 1; i < trick.length; i++) {
+    const s = strength(trick[i].card);
+    if (s > bestStrength) {
+      best = trick[i];
+      bestStrength = s;
+    }
+  }
+  return best.seat;
+}
+
 // Which number decides the "recommended" card highlight -- "tricks" (the
 // original behavior) or "make" (highest chance of making the contract).
 // lastSuggestions/lastHandContainerId cache the most recent fetch so
@@ -172,18 +200,38 @@ function renderSummary(containerId, knownUnplayedCards, playedCards, remaining, 
   container.appendChild(wrap);
 }
 
+// Shows the current (still-building) trick, same as before -- except once
+// a trick completes, the backend's own curtrick clears immediately (it
+// doesn't retain history), so without this the center square would blank
+// out the instant the 4th card lands. Instead, this keeps the just-
+// completed trick showing (winner highlighted, thicker green border) until
+// the first card of the NEXT trick actually appears in current_trick --
+// derived entirely from state (a full 4-card group with nothing yet
+// building on top of it), not from any separately-tracked frontend memory,
+// so it also does the right thing after an undo/jump that lands exactly on
+// a trick boundary.
 function renderCenterTrick(state) {
   const container = document.getElementById("center-trick");
   container.innerHTML = "";
+
+  let trick = state.current_trick;
+  let winnerSeat = null;
+  if (trick.length === 0 && state.play_history.length > 0 && state.play_history.length % 4 === 0) {
+    trick = state.play_history.slice(-4);
+    winnerSeat = trickWinnerSeat(trick, state.strain);
+  }
+
   const bySeat = {};
-  state.current_trick.forEach(({ seat, card }) => {
+  trick.forEach(({ seat, card }) => {
     bySeat[seat] = card;
   });
   ["N", "E", "S", "W"].forEach((seat) => {
     const slot = document.createElement("div");
     slot.className = `trick-slot trick-slot-${seat}`;
     if (bySeat[seat]) {
-      slot.appendChild(renderCardElement(bySeat[seat]));
+      const cardEl = renderCardElement(bySeat[seat]);
+      if (seat === winnerSeat) cardEl.classList.add("trick-winner");
+      slot.appendChild(cardEl);
     }
     container.appendChild(slot);
   });
@@ -192,29 +240,33 @@ function renderCenterTrick(state) {
 // Builds one trick chip. `trick` is 4 {node_id, seat, card} entries.
 // isFuture styles it grayed-out and clicking still jumps there (a
 // multi-step redo into that branch) -- jumping never discards anything, so
-// this is always safe to click regardless of past/future.
-function buildTrickChip(trick, trickNumber, isFuture) {
+// this is always safe to click regardless of past/future. beforeNodeId is
+// the node to jump to on click: the position right BEFORE this trick's
+// first card (null for the very first trick), not after its last card --
+// per feedback, clicking a trick should let you replay it, not just look
+// back at the position right after it finished.
+function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump) {
   const chip = document.createElement("div");
   chip.className = "trick-chip" + (isFuture ? " trick-chip-future" : "");
   chip.textContent = String(trickNumber);
 
+  const winnerSeat = trickWinnerSeat(trick, trump);
   const popover = document.createElement("div");
   popover.className = "trick-popover";
   const grid = document.createElement("div");
   grid.className = "trick-popover-grid";
-  trick.forEach(({ seat, card }, cardIdx) => {
+  trick.forEach(({ seat, card }) => {
     const slot = document.createElement("div");
     slot.className = `trick-slot trick-slot-${seat}`;
     const cardEl = renderCardElement(card);
-    if (cardIdx === 0) cardEl.classList.add("trick-leader");
+    if (seat === winnerSeat) cardEl.classList.add("trick-winner");
     slot.appendChild(cardEl);
     grid.appendChild(slot);
   });
   popover.appendChild(grid);
   chip.appendChild(popover);
 
-  const targetNodeId = trick[trick.length - 1].node_id;
-  chip.addEventListener("click", () => jumpToNode(targetNodeId));
+  chip.addEventListener("click", () => jumpToNode(beforeNodeId));
 
   return chip;
 }
@@ -224,12 +276,12 @@ function renderTricksRow(state) {
   container.innerHTML = "";
   const pastTricks = chunk(state.play_history, 4).filter((t) => t.length === 4);
   const futureTricks = chunk(state.future_path || [], 4).filter((t) => t.length === 4);
+  const allTricks = [...pastTricks, ...futureTricks];
 
-  pastTricks.forEach((trick, idx) => {
-    container.appendChild(buildTrickChip(trick, idx + 1, false));
-  });
-  futureTricks.forEach((trick, idx) => {
-    container.appendChild(buildTrickChip(trick, pastTricks.length + idx + 1, true));
+  allTricks.forEach((trick, idx) => {
+    const isFuture = idx >= pastTricks.length;
+    const beforeNodeId = idx === 0 ? null : allTricks[idx - 1][3].node_id;
+    container.appendChild(buildTrickChip(trick, idx + 1, isFuture, beforeNodeId, state.strain));
   });
 }
 

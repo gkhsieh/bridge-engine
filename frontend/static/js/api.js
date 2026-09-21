@@ -512,7 +512,7 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
   const freeTextRow = document.createElement("div");
   freeTextRow.className = "free-text-row";
   const freeTextLabel = document.createElement("label");
-  freeTextLabel.textContent = "Custom parameters";
+  freeTextLabel.textContent = "Custom constraints";
   freeTextRow.appendChild(freeTextLabel);
   const freeTextArea = document.createElement("textarea");
   freeTextArea.id = `${idPrefix}-freetext`;

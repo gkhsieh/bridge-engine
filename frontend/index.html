@@ -124,14 +124,14 @@
           </ul>
           <p><strong>Our own shortcuts</strong> (not native to the underlying engine):</p>
           <ul>
-            <li><code>balanced</code> / <code>balanced(min, max)</code> &mdash; 4333/4432/5332/5422 in any order, optionally ANDed with an HCP range</li>
+            <li><code>balanced</code> / <code>balanced(min, max)</code> &mdash; 4333/4432/5332/5422 in any order, optionally ANDed with a HCP range</li>
             <li><code>unbalanced</code> &mdash; the opposite of <code>balanced</code></li>
-            <li><code>hcp_in_range(min, max)</code> / <code>hcp_in_range(suit, min, max)</code></li>
+            <li><code>hcp_in_range(min, max)</code> / <code>hcp_in_range(suit, min, max)</code> &mdash; HCP between min and max, overall or in one suit</li>
             <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
+            <li><code>fourth(card)</code> / <code>thirdfifth(card)</code> &mdash; true if the given card is exactly the 4th-highest (fourth) or the 3rd- or 5th-highest (thirdfifth) card held in its suit, e.g. <code>fourth(H4)</code> is true with &spades;&ndash; &hearts;A9642 &mdash; and false with &hearts;854</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
-          <p><strong>Not available</strong>: <code>trick()</code>/<code>tricks()</code> are blocked (they'd re-run a full double-dummy solve for every candidate deal, making sampling extremely slow). <code>quality()</code> and <code>imp()</code> exist in name only and always error if used.</p>
           <p>Example: <code>not(balanced and hcp_in_range(15, 17))</code></p>
         </div>
       </details>
@@ -181,30 +181,34 @@
         <div class="hand" id="hand-north"></div>
       </div>
       <div class="seat seat-west" id="seat-west">
-        <div class="seat-label">West</div>
+        <div class="seat-label-row">
+          <span class="seat-label">West</span>
+          <div class="edit-info-wrap">
+            <button type="button" class="edit-info-button" id="edit-info-toggle-west">Edit info</button>
+            <div class="edit-info-panel" id="edit-info-panel-west" hidden></div>
+          </div>
+        </div>
         <div class="hand-summary" id="summary-west"></div>
         <div class="odds-panel" id="odds-west" hidden></div>
         <div class="record-panel" id="record-panel-west" hidden>
           <h4>Record West's card</h4>
           <div class="record-grid" id="record-grid-west"></div>
         </div>
-        <div class="edit-info-wrap">
-          <button type="button" class="edit-info-button" id="edit-info-toggle-west">Edit info</button>
-          <div class="edit-info-panel" id="edit-info-panel-west" hidden></div>
-        </div>
       </div>
       <div class="center-trick" id="center-trick"></div>
       <div class="seat seat-east" id="seat-east">
-        <div class="seat-label">East</div>
+        <div class="seat-label-row">
+          <span class="seat-label">East</span>
+          <div class="edit-info-wrap">
+            <button type="button" class="edit-info-button" id="edit-info-toggle-east">Edit info</button>
+            <div class="edit-info-panel" id="edit-info-panel-east" hidden></div>
+          </div>
+        </div>
         <div class="hand-summary" id="summary-east"></div>
         <div class="odds-panel" id="odds-east" hidden></div>
         <div class="record-panel" id="record-panel-east" hidden>
           <h4>Record East's card</h4>
           <div class="record-grid" id="record-grid-east"></div>
-        </div>
-        <div class="edit-info-wrap">
-          <button type="button" class="edit-info-button" id="edit-info-toggle-east">Edit info</button>
-          <div class="edit-info-panel" id="edit-info-panel-east" hidden></div>
         </div>
       </div>
       <div class="seat seat-south" id="seat-south">

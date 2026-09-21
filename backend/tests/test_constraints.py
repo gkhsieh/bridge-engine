@@ -298,3 +298,48 @@ def test_trick_function_blocked_via_seat_constraints_compile():
     sc = SeatConstraints(free_text="trick(west,spades) >= 8")
     with pytest.raises(ConstraintError):
         sc.compile(Player.west)
+
+
+def _evaluate(text, deal, seat=Player.west):
+    from endplay.dealer.constraint import ConstraintInterpreter
+    from endplay.types import Deal
+
+    fn_text = substitute_seat(text, seat)
+    return ConstraintInterpreter().lambdify(fn_text)(Deal(deal))
+
+
+# West's hearts are A9642 -- A is 1st, 9 is 2nd, 6 is 3rd, 4 is 4th, 2 is 5th.
+_WEST_HEARTS_A9642 = "N:98765432.KQJT8.. .753.JT98765432. ...AKQJT98765432 AKQJT.A9642.AKQ."
+# West's hearts are 854 -- 8 is 3rd (behind A,K,Q,J,T), not 4th.
+_WEST_HEARTS_854 = "N:98765432.AKQJT.. .97632.98765432. ...AKQJT98765432 AKQJT.854.AKQJT."
+# West's clubs are KJ6 -- K 1st, J 2nd, 6 3rd.
+_WEST_CLUBS_KJ6 = "N:98765432..AQT98 .98765432..75432 ..AKQJT98765432. AKQJT.AKQJT..KJ6"
+# West's clubs are KJ876 -- K 1st, J 2nd, 8 3rd, 7 4th, 6 5th.
+_WEST_CLUBS_KJ876 = "N:JT98765432...AQT .JT98765432..954 ..QJT98765432.32 AKQ.AKQ.AK.KJ876"
+# West's clubs are 654 -- 6 is 1st (the top club West holds), not 3rd or 5th.
+_WEST_CLUBS_654 = "N:98765432..AKQJT .98765432..98732 ..AKQJT98765432. AKQJT.AKQJT..654"
+
+
+@pytest.mark.parametrize("spelling", ["4th", "fourth"])
+def test_fourth_macro_matches_the_fourth_highest_card(spelling):
+    assert _evaluate(f"{spelling}(H4)", _WEST_HEARTS_A9642) is True
+    assert _evaluate(f"{spelling}(4H)", _WEST_HEARTS_A9642) is True  # either card order
+    assert _evaluate(f"{spelling}(H4)", _WEST_HEARTS_854) is False
+
+
+@pytest.mark.parametrize("spelling", ["3rd5th", "thirdfifth"])
+def test_thirdfifth_macro_matches_third_or_fifth_highest_card(spelling):
+    assert _evaluate(f"{spelling}(C6)", _WEST_CLUBS_KJ6) is True
+    assert _evaluate(f"{spelling}(6C)", _WEST_CLUBS_KJ876) is True  # either card order
+    assert _evaluate(f"{spelling}(C6)", _WEST_CLUBS_654) is False
+
+
+def test_fourth_macro_supports_explicit_seat_and_lowercase():
+    expanded = substitute_seat("fourth(east, h4)", Player.west)
+    assert expanded.startswith("(hascard(east,4H)")
+
+
+def test_fourth_macro_is_usable_via_seat_constraints_compile():
+    sc = SeatConstraints(free_text="fourth(h4)")
+    fragments = sc.compile(Player.west)
+    generate_deal(*fragments, max_attempts=200_000)

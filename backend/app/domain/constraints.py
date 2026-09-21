@@ -30,6 +30,14 @@ endplay's own `hascard(seat, card)` only accepts rank-then-suit card tokens
 ("KS", not "SK") and errors on the other order; `_rewrite_hascard_call`
 normalizes either order before handing it to the real parser, and also
 seat-qualifies a bare `hascard(card)`.
+
+`fourth(card)`/`3rd5th(card)` (also spelled `fourth`/`thirdfifth`, since
+these are plain regex macros expanded on raw text and so aren't bound by
+the real parser's identifier rules) are true iff this seat holds `card`
+and exactly the right number of cards in that same suit outrank it (3 for
+"fourth", 2 or 4 for "3rd5th") -- expanded to a sum of `hascard()` calls
+for every higher rank in that suit, since there's no notion of card rank
+position in endplay's grammar at all.
 """
 import re
 from dataclasses import dataclass, field
@@ -120,6 +128,24 @@ _STOPPER_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Highest to lowest -- used to count how many cards in a suit outrank a
+# given one, which is what "the Nth-highest card is X" comes down to.
+_RANK_ORDER_HIGH_TO_LOW = "AKQJT98765432"
+# fourth()/thirdfifth() (also 4th()/3rd5th() -- these are macros expanded by
+# regex on raw text before it ever reaches the real parser, so they aren't
+# constrained by that parser's identifier rules the way a real function name
+# would be) each map to which 1-based positions count as a match.
+_NTH_HIGHEST_POSITIONS = {
+    "4th": (4,),
+    "fourth": (4,),
+    "3rd5th": (3, 5),
+    "thirdfifth": (3, 5),
+}
+_NTH_HIGHEST_RE = re.compile(
+    r"\b(4th|fourth|3rd5th|thirdfifth)\s*\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?([A-Za-z0-9]{2})\s*\)",
+    re.IGNORECASE,
+)
+
 
 def _rewrite_seat_suit_call(match: "re.Match[str]", seat_name: str) -> str:
     func_name = match.group(1)
@@ -196,6 +222,35 @@ def _expand_stopper(match: "re.Match[str]", default_seat_name: str) -> str:
     )
 
 
+def _expand_nth_highest(match: "re.Match[str]", default_seat_name: str) -> str:
+    """`fourth(card)` is true iff this seat holds `card` AND exactly 3 cards
+    of that same suit outrank it (i.e. it's sitting in the 4th-highest
+    position of that suit, whether or not it's actually the seat's 4th
+    card counting from the top of a longer holding vs. a void above it --
+    "position" here means "N-1 higher cards are also held", the only
+    definition of "Nth highest" that's actually checkable from what a hand
+    holds). `thirdfifth(card)` is the same idea but true at position 3 OR
+    5. Expanded entirely to hascard() sums since endplay's own grammar has
+    no notion of card rank position at all."""
+    func_name = match.group(1).lower()
+    explicit_seat, card_token = match.group(2), match.group(3)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
+    card = _normalize_card_token(card_token)
+    if len(card) != 2 or card[0] not in _RANK_CHARS or card[1] not in _SUIT_CHARS:
+        return match.group(0)  # unrecognized shape; let the parser raise on it
+    rank, suit = card[0], card[1]
+
+    higher_ranks = _RANK_ORDER_HIGH_TO_LOW[: _RANK_ORDER_HIGH_TO_LOW.index(rank)]
+    if higher_ranks:
+        higher_count_expr = " + ".join(f"hascard({seat_name},{r}{suit})" for r in higher_ranks)
+    else:
+        higher_count_expr = "0"  # the ace: nothing can outrank it
+
+    positions = _NTH_HIGHEST_POSITIONS[func_name]
+    position_checks = " or ".join(f"(({higher_count_expr}) == {p - 1})" for p in positions)
+    return f"(hascard({seat_name},{card}) and ({position_checks}))"
+
+
 def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     """Expands the `balanced`/`unbalanced`/`hcp_in_range`/`keycards`/
     `stopper` macros into endplay's real dealer syntax. Must run before
@@ -207,6 +262,7 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     text = _UNBALANCED_RE.sub(f"(not(shape({seat_name}, {BALANCED_SHAPE_FRAGMENT})))", text)
     text = _KEYCARDS_RE.sub(_expand_keycards(seat_name, trump), text)
     text = _STOPPER_RE.sub(lambda m: _expand_stopper(m, seat_name), text)
+    text = _NTH_HIGHEST_RE.sub(lambda m: _expand_nth_highest(m, seat_name), text)
     return text
 
 

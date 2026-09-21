@@ -488,7 +488,7 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
   freeTextArea.id = `${idPrefix}-freetext`;
   freeTextArea.spellcheck = false; // this is code, not prose -- browser spellcheck just adds noise
   freeTextArea.placeholder =
-    "e.g. hearts==1, balanced(15,17), keycards>=3, hascard(SK), aces+kings>=3";
+    "e.g. balanced(15,17), keycards>=3, hascard(SK), aces+kings>=3";
   if (initial) freeTextArea.value = initial.free_text;
   const validateButton = document.createElement("button");
   validateButton.type = "button";

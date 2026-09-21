@@ -113,7 +113,7 @@
       <details class="constraint-reference">
         <summary>Custom constraint syntax reference</summary>
         <div class="constraint-reference-body">
-          <p><strong>Basics</strong> (bare word or seat-qualified; bare fills in the current seat):</p>
+          <p><strong>Basic functions:</strong></p>
           <ul>
             <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
             <li><code>spades</code> / <code>hearts</code> / <code>diamonds</code> / <code>clubs</code> &mdash; suit length</li>
@@ -122,7 +122,7 @@
             <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere), combine with <code>+</code> (or) / <code>-</code> (exclude)</li>
             <li><code>hascard(card)</code> &mdash; either card order works, e.g. <code>hascard(SK)</code> or <code>hascard(KS)</code></li>
           </ul>
-          <p><strong>Our own shortcuts</strong> (not native to the underlying engine):</p>
+          <p><strong>Advanced functions:</strong></p>
           <ul>
             <li><code>balanced</code> / <code>balanced(min, max)</code> &mdash; 4333/4432/5332/5422 in any order, optionally ANDed with a HCP range</li>
             <li><code>unbalanced</code> &mdash; the opposite of <code>balanced</code></li>

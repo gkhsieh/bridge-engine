@@ -205,6 +205,7 @@ class TrickState:
         if card not in ledger and len(ledger) >= 13:
             raise IllegalPlayError(f"{seat.name} already has 13 known cards; can't pin another")
         ledger.add(card)
+        self._infer_full_hand_known(seat)
 
     def predeal(self) -> Deal:
         """North/South's full real hands plus everything known/observed for
@@ -250,6 +251,12 @@ class TrickState:
                 # remaining unaccounted card of that suit must belong to the
                 # other defender.
                 self._infer_void(seat, led_suit)
+            # Playing a card shrinks this seat's remaining count without
+            # necessarily pinning anything new -- if their already-known,
+            # still-unplayed cards now account for their ENTIRE remaining
+            # hand, every other still-unaccounted card must belong to the
+            # other defender (nowhere else for it to be).
+            self._infer_full_hand_known(seat)
 
         if trick_completes:
             if self.deal.first in _KNOWN_HAND_SEATS:
@@ -260,4 +267,29 @@ class TrickState:
     def _infer_void(self, void_seat: Player, suit: Denom) -> None:
         other_seat = Player.west if void_seat is Player.east else Player.east
         for card in [c for c in self._unaccounted_cards() if c.suit == suit]:
+            self.add_known_card(other_seat, card)
+
+    def _infer_full_hand_known(self, seat: Player) -> None:
+        """If `seat`'s entire remaining (unplayed) hand is already known --
+        pinned-but-unplayed cards for this seat number at least as many as
+        they have left to play -- every other still-unaccounted card must
+        belong to the OTHER defender; there's nowhere else for it to be.
+        Same reasoning as _infer_void (a proven-empty possibility set
+        forces the rest to the other seat), just triggered by "the whole
+        hand is now known" instead of "a discard proved a suit void".
+
+        Calls add_known_card for the other seat, which calls this right
+        back for that seat -- safe, bounded recursion: each call either
+        pins at least one new card (shrinking _unaccounted_cards, which
+        the next level's loop iterates) or, once nothing is left
+        unaccounted, iterates zero times and returns immediately."""
+        ledger = self.known_west if seat is Player.west else self.known_east
+        already_played = {c for _, c in self.play_history}
+        unplayed_known = len(ledger - already_played)
+        played_by_seat = sum(1 for s, _ in self.play_history if s is seat)
+        remaining = 13 - played_by_seat
+        if unplayed_known < remaining:
+            return
+        other_seat = Player.west if seat is Player.east else Player.east
+        for card in self._unaccounted_cards():
             self.add_known_card(other_seat, card)

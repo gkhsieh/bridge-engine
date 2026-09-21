@@ -189,6 +189,53 @@ def test_legal_options_restricts_to_fully_known_hand_even_when_leading():
     assert unaccounted_diamond not in options
 
 
+def test_pinning_a_defenders_full_hand_infers_the_other_defenders_hand():
+    # New feature: once a defender's entire remaining hand is pinned (known),
+    # every other still-unaccounted card has nowhere else to be and must
+    # belong to the OTHER defender -- pin it automatically.
+    state = new_state(on_lead=Player.west)
+    west_hand = [
+        card(r, Denom.spades) for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
+    ] + [
+        card(r, Denom.hearts) for r in (Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.R3, Rank.R2)
+    ]
+    assert len(west_hand) == 13
+    for c in west_hand[:-1]:
+        state.add_known_card(Player.west, c)
+    assert len(state.known_east) == 0  # West's hand isn't fully known yet
+
+    state.add_known_card(Player.west, west_hand[-1])  # completes West's hand
+    expected_east = {
+        card(r, Denom.diamonds) for r in (Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.R3, Rank.R2)
+    } | {
+        card(r, Denom.clubs) for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
+    }
+    assert state.known_east == expected_east
+
+
+def test_playing_the_last_unknown_card_of_a_fully_known_hand_infers_other_defender():
+    # Same inference, but triggered by an ordinary observed PLAY (which
+    # shrinks the "remaining" count) rather than a pin -- not just
+    # add_known_card's own path.
+    state = new_state(on_lead=Player.west)
+    west_hand = [
+        card(r, Denom.spades) for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
+    ] + [
+        card(r, Denom.hearts) for r in (Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.R3, Rank.R2)
+    ]
+    for c in west_hand[:-1]:  # pin all but one
+        state.add_known_card(Player.west, c)
+    assert len(state.known_east) == 0
+
+    state.play(Player.west, west_hand[-1])  # leads the last, previously-unpinned card
+    expected_east = {
+        card(r, Denom.diamonds) for r in (Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.R3, Rank.R2)
+    } | {
+        card(r, Denom.clubs) for r in (Rank.RT, Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4)
+    }
+    assert state.known_east == expected_east
+
+
 def test_discard_infers_void_and_pins_remaining_suit_to_other_defender():
     state = new_state()
     state.play(Player.north, card(Rank.RA, Denom.spades))  # leads spades

@@ -4,6 +4,8 @@ from endplay.types import Denom, Player
 
 from backend.app.domain.constraints import (
     BALANCED_SHAPE_FRAGMENT,
+    SEMIBALANCED_SHAPE_FRAGMENT,
+    UNBALANCED_SHAPE_FRAGMENT,
     HcpInSuitRange,
     HcpRange,
     SeatConstraints,
@@ -139,11 +141,6 @@ def test_compile_multiple_shapes_are_ored_together():
     assert sc.compile(Player.east) == ["shape(east, any 4432 + any 5332)"]
 
 
-def test_compile_balanced_checkbox():
-    sc = SeatConstraints(balanced=True)
-    assert sc.compile(Player.west) == [f"shape(west, {BALANCED_SHAPE_FRAGMENT})"]
-
-
 def test_compile_rejects_invalid_shape_pattern():
     sc = SeatConstraints(shapes=["not-a-shape"])
     with pytest.raises(ConstraintError):
@@ -154,7 +151,7 @@ def test_validate_shape_pattern_accepts_known_syntax():
     assert validate_shape_pattern("4432") is None
     assert validate_shape_pattern("any 4432") is None
     assert validate_shape_pattern("any 1xxx") is None
-    assert validate_shape_pattern("any 4333 + any 4432 + any 5332 + any 5422") is None
+    assert validate_shape_pattern(BALANCED_SHAPE_FRAGMENT) is None
 
 
 def test_validate_shape_pattern_rejects_garbage():
@@ -203,17 +200,6 @@ def test_compile_exclude_shapes_alone_uses_universal_base_pattern():
     assert sc.compile(Player.west) == ["shape(west, xxxx - any 4333)"]
 
 
-def test_balanced_and_unbalanced_together_is_rejected():
-    sc = SeatConstraints(balanced=True, unbalanced=True)
-    with pytest.raises(ConstraintError):
-        sc.compile(Player.west)
-
-
-def test_compile_unbalanced_checkbox():
-    sc = SeatConstraints(unbalanced=True)
-    assert sc.compile(Player.west) == [f"not(shape(west, {BALANCED_SHAPE_FRAGMENT}))"]
-
-
 @pytest.mark.parametrize(
     "text, expected",
     [
@@ -257,7 +243,16 @@ def test_hascard_and_keycards_and_point_counts_are_usable_by_endplay():
         ("loser(west, spades) <= 3", "loser(west, spades) <= 3"),  # already qualified, untouched
         ("top2 >= 1", "top2(west) >= 1"),
         ("top3(spades) >= 1", "top3(west,spades) >= 1"),
-        ("unbalanced", f"(not(shape(west, {BALANCED_SHAPE_FRAGMENT})))"),
+        ("unbalanced", f"(shape(west, {UNBALANCED_SHAPE_FRAGMENT}))"),
+        ("semibalanced", f"(shape(west, {SEMIBALANCED_SHAPE_FRAGMENT}))"),
+        (
+            "unbalanced(0, 11)",
+            f"((shape(west, {UNBALANCED_SHAPE_FRAGMENT})) and (hcp(west) >= 0 and hcp(west) <= 11))",
+        ),
+        (
+            "semibalanced(15, 17)",
+            f"((shape(west, {SEMIBALANCED_SHAPE_FRAGMENT})) and (hcp(west) >= 15 and hcp(west) <= 17))",
+        ),
     ],
 )
 def test_substitute_seat_handles_controls_losers_topn_and_unbalanced(text, expected):
@@ -266,6 +261,32 @@ def test_substitute_seat_handles_controls_losers_topn_and_unbalanced(text, expec
 
 def test_controls_losers_topn_are_usable_by_endplay():
     sc = SeatConstraints(free_text="controls == 3 and loser <= 8 and top2 >= 1 and unbalanced")
+    fragments = sc.compile(Player.west)
+    generate_deal(*fragments, max_attempts=200_000)
+
+
+def test_semibalanced_macro_matches_5422_and_6322_shapes():
+    sc = SeatConstraints(free_text="semibalanced")
+    fragments = sc.compile(Player.west)
+    deal = generate_deal(*fragments, max_attempts=200_000)
+    lengths = sorted(
+        [len(deal.west.spades), len(deal.west.hearts), len(deal.west.diamonds), len(deal.west.clubs)]
+    )
+    assert lengths in ([2, 2, 4, 5], [2, 2, 3, 6])
+
+
+def test_unbalanced_macro_matches_singleton_void_or_7222_shapes():
+    sc = SeatConstraints(free_text="unbalanced")
+    fragments = sc.compile(Player.west)
+    deal = generate_deal(*fragments, max_attempts=200_000)
+    lengths = sorted(
+        [len(deal.west.spades), len(deal.west.hearts), len(deal.west.diamonds), len(deal.west.clubs)]
+    )
+    assert lengths[0] <= 1 or lengths == [2, 2, 2, 7]
+
+
+def test_unbalanced_and_semibalanced_macros_with_hcp_range_are_usable_by_endplay():
+    sc = SeatConstraints(free_text="unbalanced(0, 11) or semibalanced(12, 14)")
     fragments = sc.compile(Player.west)
     generate_deal(*fragments, max_attempts=200_000)
 

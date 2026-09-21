@@ -67,8 +67,6 @@ def build_seat_constraints(
         hcp_in_suit=hcp_in_suit,
         shapes=shapes,
         exclude_shapes=exclude_shapes,
-        balanced=model.balanced,
-        unbalanced=model.unbalanced,
         free_text=model.free_text,
     )
     try:
@@ -93,7 +91,5 @@ def seat_constraints_to_dict(constraints: SeatConstraints) -> dict:
         ],
         "shapes": list(constraints.shapes),
         "exclude_shapes": list(constraints.exclude_shapes),
-        "balanced": constraints.balanced,
-        "unbalanced": constraints.unbalanced,
         "free_text": constraints.free_text,
     }

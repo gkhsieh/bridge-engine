@@ -479,36 +479,6 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
   excludeShapeRow.append(excludeShapeLabel, excludeShapeInput);
   container.appendChild(excludeShapeRow);
 
-  const balancedRow = document.createElement("div");
-  balancedRow.className = "balanced-row";
-  const balancedCheckbox = document.createElement("input");
-  balancedCheckbox.type = "checkbox";
-  balancedCheckbox.id = `${idPrefix}-balanced`;
-  balancedCheckbox.checked = initial ? !!initial.balanced : false;
-  const balancedLabel = document.createElement("label");
-  balancedLabel.htmlFor = `${idPrefix}-balanced`;
-  balancedLabel.textContent = "Balanced (4333/4432/5332/5422, any suit order)";
-  balancedRow.append(balancedCheckbox, balancedLabel);
-
-  const unbalancedCheckbox = document.createElement("input");
-  unbalancedCheckbox.type = "checkbox";
-  unbalancedCheckbox.id = `${idPrefix}-unbalanced`;
-  unbalancedCheckbox.checked = initial ? !!initial.unbalanced : false;
-  const unbalancedLabel = document.createElement("label");
-  unbalancedLabel.htmlFor = `${idPrefix}-unbalanced`;
-  unbalancedLabel.textContent = "Unbalanced";
-  balancedRow.append(unbalancedCheckbox, unbalancedLabel);
-
-  // Mutually exclusive -- checking one unchecks the other.
-  balancedCheckbox.addEventListener("change", () => {
-    if (balancedCheckbox.checked) unbalancedCheckbox.checked = false;
-  });
-  unbalancedCheckbox.addEventListener("change", () => {
-    if (unbalancedCheckbox.checked) balancedCheckbox.checked = false;
-  });
-
-  container.appendChild(balancedRow);
-
   const freeTextRow = document.createElement("div");
   freeTextRow.className = "free-text-row";
   const freeTextLabel = document.createElement("label");
@@ -574,10 +544,8 @@ function readConstraintFields(idPrefix) {
   });
   const shapes = parseCommaList(document.getElementById(`${idPrefix}-shapes`).value);
   const exclude_shapes = parseCommaList(document.getElementById(`${idPrefix}-exclude-shapes`).value);
-  const balanced = document.getElementById(`${idPrefix}-balanced`).checked;
-  const unbalanced = document.getElementById(`${idPrefix}-unbalanced`).checked;
   const free_text = document.getElementById(`${idPrefix}-freetext`).value.trim();
-  return { suit_lengths, hcp, hcp_in_suit, shapes, exclude_shapes, balanced, unbalanced, free_text };
+  return { suit_lengths, hcp, hcp_in_suit, shapes, exclude_shapes, free_text };
 }
 
 const Api = (() => {

@@ -216,13 +216,12 @@ input[type="text"], input[type="number"], select, textarea {
 .range-row-label { font-size: 0.9rem; color: var(--muted); white-space: nowrap; font-weight: 600; }
 .range-row-to { font-size: 0.85rem; color: var(--muted); text-align: center; }
 
-.hcp-in-suit-row, .shape-fields-row, .balanced-row {
+.hcp-in-suit-row, .shape-fields-row {
   display: flex;
   gap: 8px;
   align-items: center;
   margin-bottom: 6px;
 }
-.balanced-row label { margin: 0; white-space: nowrap; }
 .hcp-in-suit-row .range-row-label { flex: 0 0 auto; }
 .hcp-in-suit-row .custom-select { flex: 0 0 60px; }
 .hcp-in-suit-row .custom-select-trigger { padding: 4px 8px; }
@@ -230,7 +229,6 @@ input[type="text"], input[type="number"], select, textarea {
 .hcp-in-suit-row button { flex: 0 0 auto; }
 .shape-fields-row label { flex: 0 0 110px; font-size: 0.85rem; }
 .shape-fields-row input { flex: 1 1 auto; min-width: 0; }
-.balanced-row { margin-top: 2px; }
 
 .add-row-button {
   background: none;

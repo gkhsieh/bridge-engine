@@ -96,8 +96,6 @@ class SeatConstraintsModel(BaseModel):
     shapes: list[str] = Field(default_factory=list)
     # Same pattern syntax, subtracted from the match set instead of OR'd in.
     exclude_shapes: list[str] = Field(default_factory=list)
-    balanced: bool = False
-    unbalanced: bool = False
     free_text: str = ""
 
 

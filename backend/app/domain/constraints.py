@@ -1,7 +1,7 @@
 """Bidding-derived constraints on the East/West hands.
 
-Structured constraints (suit length, HCP, HCP-within-a-suit, exact shape,
-balanced) are compiled into endplay's dealer constraint syntax. A free-text
+Structured constraints (suit length, HCP, HCP-within-a-suit, exact shape)
+are compiled into endplay's dealer constraint syntax. A free-text
 box is also supported per defender seat; since endplay's grammar requires
 bare suit terms and `hcp()` calls to be scoped to a seat (`hearts(west)`,
 `hcp(west,hearts)`) but the seat is implicit for a per-defender box,
@@ -12,17 +12,27 @@ are left untouched. The same seat-insertion treatment is extended to
 `aces`/`kings`/`queens`/`jacks`/`tens` (all real endplay builtins, just
 seat-scoped) and to `hascard(...)`.
 
-endplay's own grammar has no `balanced`, `unbalanced`, `hcp_in_range` or
-`keycards` builtins, and no way to define new named functions from within a
-constraint string (its function table is a fixed set hard-coded into the
-parser). `_expand_macros` adds these as a textual preprocessing step,
-expanding them into endplay's real syntax before it ever reaches the
-parser -- e.g. `balanced` becomes
-`shape(seat, any 4333 + any 4432 + any 5332 + any 5422)`,
-`balanced(15, 17)` additionally ANDs in an HCP range, `hcp_in_range(15, 17)`
-becomes `hcp(seat) >= 15 and hcp(seat) <= 17`, and `keycards` becomes
-`aces(seat)` plus `hascard(seat, K<trump suit>)` if there's an actual trump
-suit (aces only, for notrump). This runs before substitute_seat's own
+`balanced`/`semibalanced`/`unbalanced` are free-text-only macros -- there is
+no checkbox for them, unlike the other structured fields, since they're
+just named shortcuts for a `shape()` pattern a user could otherwise type by
+hand. `balanced` means 4333/4432/5332, `semibalanced` means 5422/6322, and
+`unbalanced` means a singleton, a void, or 7222 (any suit) -- these three
+are NOT collectively exhaustive by design (e.g. 5431 or 6321 match none of
+them), matching the user's explicit definitions rather than "balanced" vs.
+"everything else".
+
+endplay's own grammar has no `balanced`, `semibalanced`, `unbalanced`,
+`hcp_in_range` or `keycards` builtins, and no way to define new named
+functions from within a constraint string (its function table is a fixed
+set hard-coded into the parser). `_expand_macros` adds these as a textual
+preprocessing step, expanding them into endplay's real syntax before it
+ever reaches the parser -- e.g. `balanced` becomes
+`shape(seat, any 4333 + any 4432 + any 5332)`; `balanced(15, 17)`,
+`semibalanced(15, 17)`, and `unbalanced(0, 11)` all additionally AND in an
+HCP range the same way; `hcp_in_range(15, 17)` becomes
+`hcp(seat) >= 15 and hcp(seat) <= 17`; and `keycards` becomes `aces(seat)`
+plus `hascard(seat, K<trump suit>)` if there's an actual trump suit (aces
+only, for notrump). This runs before substitute_seat's own
 hcp()/hascard()/suit-token rewriting, and since its output is already
 seat-qualified, that later pass leaves it untouched.
 
@@ -69,10 +79,12 @@ _RANK_CHARS = frozenset("AKQJT98765432")
 _SUIT_CHARS = frozenset("SHDC")
 _TRUMP_SUIT_LETTER = {Denom.spades: "S", Denom.hearts: "H", Denom.diamonds: "D", Denom.clubs: "C"}
 
-# The four balanced shapes (any suit order): 4-3-3-3, 4-4-3-2, 5-3-3-2,
-# 5-4-2-2. Shared between the free-text `balanced` macro and the
-# SeatConstraints.balanced checkbox so both mean exactly the same thing.
-BALANCED_SHAPE_FRAGMENT = "any 4333 + any 4432 + any 5332 + any 5422"
+# The three balanced shapes (any suit order): 4-3-3-3, 4-4-3-2, 5-3-3-2.
+BALANCED_SHAPE_FRAGMENT = "any 4333 + any 4432 + any 5332"
+# The two semibalanced shapes: 5-4-2-2, 6-3-2-2.
+SEMIBALANCED_SHAPE_FRAGMENT = "any 5422 + any 6322"
+# Unbalanced: a singleton in some suit, a void in some suit, or 7-2-2-2.
+UNBALANCED_SHAPE_FRAGMENT = "any 1xxx + any 0xxx + any 7222"
 
 # Seat-scoped functions that already exist in endplay's grammar, all
 # accepting either just a seat or a seat+suit ("hcp(west)"/"hcp(west,
@@ -114,13 +126,25 @@ _HCP_IN_RANGE_RE = re.compile(
     r"hcp_in_range\(\s*(?:(" + "|".join(_SUITS) + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
     re.IGNORECASE,
 )
-_BALANCED_RE = re.compile(
-    r"balanced\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)"  # balanced(15, 17)
-    r"|balanced\s*\(\s*\)"  # balanced()
-    r"|\bbalanced\b(?!\s*\()",  # bare balanced
-    re.IGNORECASE,
-)
-_UNBALANCED_RE = re.compile(r"\bunbalanced\b(?!\s*\()", re.IGNORECASE)
+def _shape_macro_re(name: str) -> "re.Pattern[str]":
+    """Matches `name`, `name()`, or `name(min, max)` -- shared by
+    balanced/semibalanced/unbalanced, which all follow this same shape.
+    Every alternative requires a leading \\b so e.g. `unbalanced(...)`'s
+    "balanced(...)" substring is never mistaken for a bare `balanced(...)`
+    call (only the third, bare-word alternative had this in the original
+    single-purpose regex, which was harmless there only because
+    `unbalanced` didn't yet support parameters)."""
+    return re.compile(
+        rf"\b{name}\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)"  # name(15, 17)
+        rf"|\b{name}\s*\(\s*\)"  # name()
+        rf"|\b{name}\b(?!\s*\()",  # bare name
+        re.IGNORECASE,
+    )
+
+
+_BALANCED_RE = _shape_macro_re("balanced")
+_SEMIBALANCED_RE = _shape_macro_re("semibalanced")
+_UNBALANCED_RE = _shape_macro_re("unbalanced")
 _KEYCARDS_RE = re.compile(r"\bkeycards\b(?!\s*\()", re.IGNORECASE)
 _SUIT_WORD_TO_LETTER = {"spades": "S", "hearts": "H", "diamonds": "D", "clubs": "C"}
 _STOPPER_RE = re.compile(
@@ -188,8 +212,10 @@ def _expand_hcp_in_range(match: "re.Match[str]", seat_name: str) -> str:
     return f"(hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi})"
 
 
-def _expand_balanced(match: "re.Match[str]", seat_name: str) -> str:
-    shape_expr = f"(shape({seat_name}, {BALANCED_SHAPE_FRAGMENT}))"
+def _expand_shape_macro(match: "re.Match[str]", seat_name: str, shape_fragment: str) -> str:
+    """Shared expansion for balanced/semibalanced/unbalanced: the bare shape
+    check, optionally ANDed with an HCP range when called with (min, max)."""
+    shape_expr = f"(shape({seat_name}, {shape_fragment}))"
     if match.group(1) is not None:
         lo, hi = match.group(1), match.group(2)
         return f"({shape_expr} and (hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi}))"
@@ -252,14 +278,15 @@ def _expand_nth_highest(match: "re.Match[str]", default_seat_name: str) -> str:
 
 
 def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
-    """Expands the `balanced`/`unbalanced`/`hcp_in_range`/`keycards`/
-    `stopper` macros into endplay's real dealer syntax. Must run before
-    substitute_seat's own hcp()/hascard()/suit-token rewriting -- its output
-    is already seat-qualified, so that later pass is a no-op on it, rather
-    than double-processing it."""
+    """Expands the `balanced`/`semibalanced`/`unbalanced`/`hcp_in_range`/
+    `keycards`/`stopper` macros into endplay's real dealer syntax. Must run
+    before substitute_seat's own hcp()/hascard()/suit-token rewriting -- its
+    output is already seat-qualified, so that later pass is a no-op on it,
+    rather than double-processing it."""
     text = _HCP_IN_RANGE_RE.sub(lambda m: _expand_hcp_in_range(m, seat_name), text)
-    text = _BALANCED_RE.sub(lambda m: _expand_balanced(m, seat_name), text)
-    text = _UNBALANCED_RE.sub(f"(not(shape({seat_name}, {BALANCED_SHAPE_FRAGMENT})))", text)
+    text = _SEMIBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, SEMIBALANCED_SHAPE_FRAGMENT), text)
+    text = _BALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, BALANCED_SHAPE_FRAGMENT), text)
+    text = _UNBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, UNBALANCED_SHAPE_FRAGMENT), text)
     text = _KEYCARDS_RE.sub(_expand_keycards(seat_name, trump), text)
     text = _STOPPER_RE.sub(lambda m: _expand_stopper(m, seat_name), text)
     text = _NTH_HIGHEST_RE.sub(lambda m: _expand_nth_highest(m, seat_name), text)
@@ -267,8 +294,8 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
 
 
 def substitute_seat(text: str, seat: Player, trump: Optional[Denom] = None) -> str:
-    """Expands the balanced/unbalanced/hcp_in_range/keycards/stopper macros,
-    then rewrites seat-less hcp()/control()/loser()/aces-family/topN/
+    """Expands the balanced/semibalanced/unbalanced/hcp_in_range/keycards/
+    stopper macros, then rewrites seat-less hcp()/control()/loser()/aces-family/topN/
     hascard()/suit-length terms in free text to be scoped to `seat` (and
     normalizes hascard's card-token order), leaving already seat-qualified
     terms untouched. `trump` (the contract's trump suit, if any) only
@@ -374,8 +401,6 @@ class SeatConstraints:
     # instead of OR'd in (endplay's own "pat1 - pat2" syntax) -- "shapes
     # matching any of `shapes` but none of `exclude_shapes`".
     exclude_shapes: list[str] = field(default_factory=list)
-    balanced: bool = False  # shorthand for shape(seat, BALANCED_SHAPE_FRAGMENT)
-    unbalanced: bool = False  # shorthand for not(shape(seat, BALANCED_SHAPE_FRAGMENT))
     free_text: str = ""
 
     def compile(self, seat: Player, trump: Optional[Denom] = None) -> list[str]:
@@ -383,9 +408,6 @@ class SeatConstraints:
         (via generate_deals' variadic *constraints, confirmed AND-combined
         in the Phase 0 spike). `trump` (the contract's trump suit, if any)
         only affects the free-text `keycards` macro."""
-        if self.balanced and self.unbalanced:
-            raise ConstraintError("a seat can't be both balanced and unbalanced")
-
         seat_name = _SEAT_NAMES[seat]
         fragments: list[str] = []
 
@@ -425,11 +447,6 @@ class SeatConstraints:
             fragment = f"shape({seat_name}, {combined})"
             _validate_fragment(fragment)
             fragments.append(fragment)
-
-        if self.balanced:
-            fragments.append(f"shape({seat_name}, {BALANCED_SHAPE_FRAGMENT})")
-        if self.unbalanced:
-            fragments.append(f"not(shape({seat_name}, {BALANCED_SHAPE_FRAGMENT}))")
 
         if self.free_text.strip():
             error = validate_free_text(self.free_text, seat, trump)

@@ -141,8 +141,6 @@ function snapshotSetupFields() {
     });
     snapshot[`${idPrefix}-shapes`] = document.getElementById(`${idPrefix}-shapes`).value;
     snapshot[`${idPrefix}-exclude-shapes`] = document.getElementById(`${idPrefix}-exclude-shapes`).value;
-    snapshot[`${idPrefix}-balanced`] = document.getElementById(`${idPrefix}-balanced`).checked;
-    snapshot[`${idPrefix}-unbalanced`] = document.getElementById(`${idPrefix}-unbalanced`).checked;
     snapshot[`${idPrefix}-freetext`] = document.getElementById(`${idPrefix}-freetext`).value;
   });
   return snapshot;

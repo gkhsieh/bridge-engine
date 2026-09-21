@@ -2,6 +2,12 @@
 // Defense). Panels are toggled via the "hidden" attribute rather than
 // rebuilt, so each tab's form fields are preserved when you switch away and
 // back -- nothing is re-rendered or reset.
+const TAB_SUBTITLES = {
+  declaring: "Declaring-mode assistant",
+  "opening-lead": "Opening-lead assistant",
+  defense: "Defense-mode assistant",
+};
+
 document.querySelectorAll(".mode-tab").forEach((tab) => {
   tab.addEventListener("click", () => {
     const target = tab.dataset.tab;
@@ -13,5 +19,6 @@ document.querySelectorAll(".mode-tab").forEach((tab) => {
     document.querySelectorAll(".tab-panel").forEach((panel) => {
       panel.hidden = panel.dataset.tabPanel !== target;
     });
+    document.getElementById("app-subtitle").textContent = TAB_SUBTITLES[target] || "";
   });
 });

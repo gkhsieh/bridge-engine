@@ -10,7 +10,7 @@
 
 <header class="app-header">
   <h1>Bridge Engine</h1>
-  <span class="subtitle" id="app-subtitle">Declaring-mode assistant</span>
+  <span class="subtitle" id="app-subtitle">Declaring helper</span>
 </header>
 
 <main>
@@ -346,9 +346,6 @@
               <option value="C">Clubs</option>
             </select>
           </div>
-          <label>Simulations
-            <input type="number" id="df-num-samples" value="1000" min="10" max="5000" step="10">
-          </label>
           <div class="field">
             <span class="field-label">Declarer</span>
             <div class="custom-select" id="df-declarer-select">
@@ -368,6 +365,9 @@
             <input type="text" id="df-opening-lead" placeholder="e.g. DK or KD" autocomplete="off" disabled>
           </label>
           <div class="field-error" id="df-opening-lead-error"></div>
+          <label>Simulations
+            <input type="number" id="df-num-samples" value="1000" min="10" max="5000" step="10">
+          </label>
         </fieldset>
 
       </div>

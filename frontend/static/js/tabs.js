@@ -3,9 +3,9 @@
 // rebuilt, so each tab's form fields are preserved when you switch away and
 // back -- nothing is re-rendered or reset.
 const TAB_SUBTITLES = {
-  declaring: "Declaring-mode assistant",
-  "opening-lead": "Opening-lead assistant",
-  defense: "Defense-mode assistant",
+  declaring: "Declaring helper",
+  "opening-lead": "Opening lead helper",
+  defense: "Defense helper",
 };
 
 document.querySelectorAll(".mode-tab").forEach((tab) => {

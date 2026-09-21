@@ -107,6 +107,10 @@
           </label>
         </fieldset>
 
+      </div>
+
+      <div class="constraints-row">
+
         <fieldset class="seat-constraints" data-seat="W">
           <legend>West constraints</legend>
         </fieldset>
@@ -212,7 +216,7 @@
 
       </div>
 
-      <div class="ol-constraints-row">
+      <div class="constraints-row">
 
         <fieldset class="ol-seat-constraints" data-seat="W">
           <legend>West constraints (dummy)</legend>
@@ -360,11 +364,15 @@
               <option value="W">West</option>
             </select>
           </div>
-          <label>Opening lead
+          <label>Opening lead (only if partner is on lead)
             <input type="text" id="df-opening-lead" placeholder="e.g. DK or KD" autocomplete="off" disabled>
           </label>
           <div class="field-error" id="df-opening-lead-error"></div>
         </fieldset>
+
+      </div>
+
+      <div class="constraints-row">
 
         <fieldset class="df-seat-constraints" data-seat="E">
           <legend id="df-declarer-constraints-legend">East constraints (declarer)</legend>

@@ -16,6 +16,10 @@
   --make-high: #2f9e44;
   --make-mid: #e8a33d;
   --make-low: #c0392b;
+  /* Every "one box" fieldset in a setup form (hands, contract, seat
+     constraints) across all three tabs shares this fixed width -- see
+     the .setup-grid/.constraints-row comment for why. */
+  --seat-box-width: 350px;
 }
 
 * { box-sizing: border-box; }
@@ -49,7 +53,10 @@ main { margin: 0 auto; padding: 20px; }
    hand whose dynamically-sized West/East columns needed much more than
    ~400px a side -- not a rare "small monitor" edge case, just a
    moderately uneven hand, which is common. */
-#setup-view { max-width: 1000px; margin: 0 auto; }
+/* Widened from 1000px so the Opening Lead tab's 3-box constraints row
+   (3 * --seat-box-width + 2 gaps, see below) has room to fit without
+   being forced to wrap early. */
+#setup-view { max-width: 1120px; margin: 0 auto; }
 
 /* --- Mode tabs (Declaring / Opening Lead / Defense) --- */
 
@@ -75,10 +82,41 @@ main { margin: 0 auto; padding: 20px; }
 
 /* --- Setup form --- */
 
-.setup-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+/* A grid/flex container's default width fills its parent regardless of
+   what its children actually need (the same rule documented in
+   UI_REQUIREMENTS.md #2/#8 for .compass/.suit-row) -- without
+   `width: max-content` here, a `1fr`-column grid also doesn't override
+   each column's implicit `min-width: auto`, so a column whose content
+   grows (e.g. a "Generate examples" result) forces that ONE column
+   wider than its fair 1fr share, unevenly, which can overflow the
+   container entirely. Confirmed directly: generating examples in all
+   three of the Opening Lead tab's constraint boxes made them 337px/
+   345px/322px instead of equal, overflowing the row's own 1000px-capped
+   width by about 44px.
+   Fixed by giving every "one box" fieldset a single shared, fixed
+   width (--seat-box-width) instead of a flexible share, switching the
+   row to `display: flex` (no min-content-vs-fr tension to begin with),
+   and sizing the row itself to its actual content via
+   `width: max-content` + `margin: 0 auto` -- same centering technique
+   as .compass. Each row of boxes (hands+contract, and separately the
+   seat-constraints boxes below it) is its own such row -- see
+   .constraints-row below -- rather than one grid holding all of a tab's
+   boxes together, specifically so a row with a different box COUNT
+   (Opening Lead's 3 vs. the other two tabs' 2) doesn't change how many
+   boxes per line the OTHER row gets: with everything in one shared flex
+   container, `flex-wrap` breaks lines by available width, not by which
+   boxes were meant to be grouped, so a 4-box tab could wrap as 3-then-1
+   instead of the intended 2-and-2. `flex-wrap` + `max-width: 100%` on
+   each row still lets it fall back to wrapping instead of overflowing
+   on a viewport too narrow for even its own boxes, rather than forcing
+   scroll. */
+.setup-grid, .constraints-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: 16px;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto;
 }
 
 fieldset {
@@ -86,6 +124,15 @@ fieldset {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px 16px;
+}
+
+.hands-fieldset,
+.contract-fieldset,
+.seat-constraints,
+.ol-seat-constraints,
+.df-seat-constraints {
+  width: var(--seat-box-width);
+  flex-shrink: 0;
 }
 
 /* A plain legend's default transparent background lets the page background
@@ -102,18 +149,13 @@ legend {
   border-radius: 6px;
 }
 
-.hands-fieldset, .contract-fieldset { grid-column: span 1; }
-
-/* Opening-lead tab only: West/East/North's constraint boxes get their own
-   3-column row, separate from .setup-grid's 2-column hands/contract row
-   above (declaring mode's .setup-grid still only ever has 2 boxes per
-   row -- this doesn't touch that). */
-.ol-constraints-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 16px;
-  margin-top: 16px;
-}
+/* Every tab's seat-constraints boxes (declaring: West/East; Opening Lead:
+   West/East/North; Defense: declarer/North) live in their own row below
+   .setup-grid's hands/contract row, not inside .setup-grid itself -- see
+   the big comment above .setup-grid for why. Layout itself (display/
+   width/centering) comes from the shared rule above; just the spacing
+   below the row it follows is specific to this one. */
+.constraints-row { margin-top: 16px; }
 
 /* A native <select>'s open dropdown is drawn by the OS on Windows
    Chrome/Edge, which ignores page CSS for hover/selected-option colors

@@ -300,9 +300,19 @@ input[type="text"], input[type="number"], select, textarea {
   padding: 0 3px;
   font-size: 0.82em;
 }
+/* min-height alone doesn't actually prevent layout shift when an error
+   appears: the browser's default line-height for real text (~1.2-1.4x
+   font-size depending on the font stack) rendered taller than the 1.1em
+   reserved here, so the box still grew a few px the instant an error
+   filled in -- confirmed directly this is what was pushing content below
+   it around (e.g. the Defense tab's declarer-constraints legend visibly
+   shifting when the opening-lead field's own validation error appeared).
+   An explicit line-height matching min-height exactly forces the box to
+   the same height whether it's empty or holding one line of text. */
 .field-error, .setup-error {
   color: var(--red-suit);
   font-size: 0.85rem;
+  line-height: 1.1em;
   min-height: 1.1em;
 }
 

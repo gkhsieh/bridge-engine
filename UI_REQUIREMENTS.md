@@ -172,37 +172,48 @@ Confirmed directly, in this order:
    covering them, and also made any content that overflowed the height
    cap permanently unscrollable (can't scroll what you can't click into).
    Both are real bugs, not a rare/wide-hand edge case.
-4. Opens **downward** instead (the ordinary `top:100%`, same as every
-   other seat's odds panel), capped to the compass's own middle-row gap
-   (North's bottom edge to South's top edge -- computed live in
-   `updateCompassColumnWidth`, since West/East's whole hand/summary
-   column already lives in that row). This gap is typically 250px+,
-   because it's real page content (a compass row), not empty margin above
-   the header -- capping to it (`overflow-y:auto` as the release valve for
-   the rare case content still doesn't fit) guarantees the panel never
-   reaches South's clickable hand, the same guarantee direction 3 was
-   chasing, just anchored to a gap that's actually usable.
-   `pointer-events` is left at the default (auto): now that the height
-   cap guarantees no overlap with anything clickable, there's nothing left
-   for click-passthrough to protect, and enabling it is what makes a rare
-   overflow actually scrollable instead of silently cut off.
-5. The **record panel** (the only way to record North's actual play --
-   must always be reliably clickable) keeps the ordinary downward
-   `top:100%` opening, uncapped, same as West/East's own record-panel:
+4. Tried opening **downward** instead (the ordinary `top:100%`, same as
+   every other seat's odds panel), capped to the compass's own middle-row
+   gap (North's bottom edge to South's top edge). This avoided South's
+   hand as intended, but shifted sideways (via
+   `.odds-panel-side-west`/`-east`) it landed exactly on top of whichever
+   of West/East is playing **dummy** -- confirmed directly this fully
+   covered a real, visible dummy hand, not an empty summary/margin the way
+   West/East's own odds panels safely overlap below. North's odds panel is
+   about the *other*, unknown seat, but its only two prior anchor points
+   (above/below North's own box) both put it on top of some seat's real,
+   currently-relevant content -- there's no direction from North itself
+   that's actually safe.
+5. Moved it out of `.seat-north` entirely, into `.history-controls` (the
+   undo/redo button row) as a plain sibling of the four buttons,
+   positioned absolutely (so it can't affect their centering) and shifted
+   to whichever side dummy is on: right of "Redo trick" when dummy is
+   East, left of "Undo card" when dummy is West. That row is centered in a
+   much wider page, leaving open margins on both sides that nothing else
+   ever uses -- the only place on this page with real, reliably-empty
+   space. Height is capped to the gap between the button row's own top and
+   the compass's West/East row below it (computed live in
+   `updateCompassColumnWidth`), `overflow-y:auto` as the release valve for
+   the rare case content still doesn't fit -- same reasoning as before,
+   just anchored to a gap that's actually empty rather than one that looks
+   empty but isn't.
+6. The **record panel** (the only way to record North's actual play --
+   must always be reliably clickable) stayed inside `.seat-north`, opening
+   downward (`top:100%`) uncapped, same as West/East's own record-panel:
    confirmed opening it upward could push it entirely above the viewport,
    unclickable. This is safe uncapped because whichever OTHER seat's hand
    it might visually overlap is never itself clickable at that exact
    moment (only one seat is ever interactive at a time) -- unlike the odds
-   panel, it doesn't need a height cap because it isn't reachable at the
-   same time South's hand is.
+   panel, which shows exactly while a real hand elsewhere is clickable, so
+   it can't rely on that same excuse.
 
-**Rule:** North's odds-panel and record-panel now both open downward, but
-are still NOT identical: the odds panel is height-capped (via
-`--north-odds-max-height`) and scrollable since it can be shown at the
-same time as South's clickable hand; the record panel is uncapped since
-it never is. Don't remove the odds panel's cap without re-confirming with
-Playwright that it still can't reach South's hand on a wide/early-trick
-hand.
+**Rule:** North's odds-panel and record-panel are NOT positioned the same
+way any more -- the odds panel lives in `.history-controls` (beside the
+undo/redo buttons, height-capped, scrollable), the record panel stays in
+`.seat-north` (below North's own box, uncapped). Don't "fix" this into
+matching without re-confirming both directly with Playwright: North's own
+seat box has no direction that's safe for an odds panel specifically to
+open in.
 
 ## CSS overflow gotcha (has caused 3 separate bugs so far)
 

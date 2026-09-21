@@ -768,77 +768,55 @@ input[type="text"], input[type="number"], select, textarea {
      more vertical space. */
   max-width: var(--north-panel-max-width, 300px);
 }
-/* The odds panel is deliberately NOT centered like the record panel above
-   -- it's shifted to sit over whichever COLUMN dummy is in (opposite the
-   declarer), via .odds-panel-side-west/.odds-panel-side-east (toggled in
-   table.js's renderAll from state.dummy). Centered, it routinely spanned
-   both West's and East's boxes at once on a wide/early-trick hand
-   (confirmed directly: "clips over everything").
-
-   --north-panel-shift (computed in table.js's updateCompassColumnWidth)
-   is the distance from the middle column's own center to a side column's
-   center, i.e. exactly far enough that translateX(-50% -+ that) recenters
-   the panel over West's or East's column instead of North's own. Anchoring
-   to north's own left/right edge (tried first) wasn't enough of a move --
-   north's own box is narrow and roughly page-centered already, so that
-   only shifted the panel by north's own width, nowhere near actually
-   reaching West or East's column; confirmed directly with real bounding
-   rects. Capped to --seat-column-width (that column's own current width)
-   now that it's sitting over that column instead of the narrower middle
-   track -- deliberately overlapping that seat's own (comparatively sparse,
-   since it's a plain hand or a short summary) content is the accepted
-   trade-off here, same as West/East's own panels already accept below. */
-.seat-north > .odds-panel {
+/* North's odds panel (informational only -- no clickable content) shows
+   probabilities for whichever seat is playing the unknown "partner" role
+   in defense mode. It used to be positioned relative to North's own seat
+   box, in one of two directions, and neither one actually had enough
+   free space: opening upward hit the control rows immediately above the
+   compass (confirmed only ~15px of real room there), and opening downward
+   landed squarely on top of whichever of West/East is playing DUMMY's
+   role -- confirmed directly it fully covered a real, visible dummy hand,
+   not just an empty summary/margin the way West/East's own odds panels
+   safely overlap below. The one place with genuine, reliably-empty space
+   is horizontal, beside the undo/redo button row: that row is centered in
+   a much wider page, leaving open margins on both sides nothing else ever
+   uses. Moved there instead (a sibling of the buttons inside
+   .history-controls in the HTML, not a child of .seat-north anymore),
+   positioned absolutely so it can't affect the buttons' own centering,
+   and shifted to whichever side dummy is on (via .odds-panel-side-west/
+   -east, toggled in table.js's renderAll from state.dummy) so it stays
+   spatially associated with that column below it: right of "Redo trick"
+   when dummy is East, left of "Undo card" when dummy is West. */
+.history-controls { position: relative; }
+.history-controls > .odds-panel {
+  top: 0;
+  margin-top: 0;
+  left: auto;
+  right: auto;
   width: max-content;
   max-width: var(--seat-column-width, 300px);
-  left: 50%;
-  right: auto;
-}
-.seat-north > .odds-panel.odds-panel-side-west {
-  transform: translateX(calc(-50% - var(--north-panel-shift, 0px)));
-}
-.seat-north > .odds-panel.odds-panel-side-east {
-  transform: translateX(calc(-50% + var(--north-panel-shift, 0px)));
-}
-/* An earlier version opened this UPWARD (bottom:100%) instead of the base
-   rule's top:100%, reasoning that a wide/early-trick odds panel tall
-   enough to need wrapping would otherwise land on top of South's own
-   clickable hand. That measured the wrong gap, though: capped to the
-   space between the page header and the compass, which LOOKS generous
-   (200+px) but is almost entirely eaten by the autoplay/highlight/history
-   control rows in between -- confirmed directly there's only ~15px of
-   actual free space above the compass on a real page, versus 300+px in
-   the compass's own middle row between North's bottom edge and South's
-   top edge (where West/East's whole hand+summary column already lives).
-   Opening upward there either had to cap to ~15px (unreadably short, even
-   though it finally stopped covering the header/controls) or ignore the
-   real gap and cover those controls anyway -- which is what "clips into
-   the top" turned out to mean, not a rare/wide-hand edge case but the
-   normal case. Opening downward and capping to the ACTUAL middle-row gap
-   (North's own bottom edge to South's top edge, computed in table.js's
-   updateCompassColumnWidth) gets both: no overlap with South's hand
-   (guaranteed by the cap, same technique as before, not by direction) and
-   a plausible amount of real room the rest of the time. */
-.seat-north > .odds-panel {
-  /* --north-odds-max-height (table.js) is that middle-row gap -- capping
-     to it (with overflow-y:auto as the release valve for the rare case
-     content still doesn't fit) is what actually GUARANTEES this never
-     overlaps South's hand, rather than just making it less likely.
-     Deliberately not "never scroll" here despite the project's usual rule
-     against it: the width is already capped and wrapped so nothing can
-     overflow horizontally (the overflow-x/y coupling gotcha this project
-     has hit before doesn't apply), and unlike a hand or a record panel,
-     there's no card here the user ever needs to click that scrolling
-     could hide. pointer-events stays at the default (auto) so the rare
-     overflow case is actually reachable by scrolling, not just visually
-     truncated -- confirmed directly that pointer-events:none (needed by
-     the old upward-opening version to let clicks reach the controls it
-     covered) also blocked scrolling into any cut-off content, which is
-     what "bottom is cut off" turned out to mean. */
+  /* --north-odds-max-height (table.js) is the gap from this row's own top
+     down to the compass's West/East row below -- capping to it (with
+     overflow-y:auto as the release valve for the rare case content still
+     doesn't fit) is what actually GUARANTEES this never overlaps a real
+     dummy hand there, rather than just making it less likely. Deliberately
+     not "never scroll" here despite the project's usual rule against it:
+     the width is already capped and wrapped so nothing can overflow
+     horizontally (the overflow-x/y coupling gotcha this project has hit
+     before doesn't apply), and unlike a hand or a record panel, there's no
+     card here the user ever needs to click that scrolling could hide. */
   max-height: var(--north-odds-max-height, 300px);
   overflow-y: auto;
 }
-.seat-north .odds-panel .suit-row {
+.history-controls > .odds-panel.odds-panel-side-west {
+  right: 100%;
+  margin-right: 12px;
+}
+.history-controls > .odds-panel.odds-panel-side-east {
+  left: 100%;
+  margin-left: 12px;
+}
+.history-controls .odds-panel .suit-row {
   flex-wrap: wrap;
   width: auto;
   max-width: var(--seat-column-width, 300px);
@@ -933,11 +911,22 @@ input[type="text"], input[type="number"], select, textarea {
 
 /* --- Undo/redo controls --- */
 
+/* width:max-content + margin:auto (not justify-content:center on a
+   full-width row) so the box itself hugs the 4 buttons -- same technique
+   as .compass, and for the same reason here too: North's odds panel (see
+   the .history-controls > .odds-panel comment below) is positioned via
+   left:100%/right:100%, which anchors to THIS element's own edge. A full-
+   width flex row centers its children without shrinking its own box, so
+   that edge would sit at the page's own margin, not next to the visible
+   buttons -- confirmed directly the panel landed almost entirely off the
+   right edge of the viewport this way, nowhere near "Redo trick". Falls
+   back to left-aligned (never negative overflow) on a viewport too narrow
+   to fit all 4 buttons, same as .compass's own margin:auto. */
 .history-controls {
   display: flex;
   gap: 8px;
-  justify-content: center;
-  margin-bottom: 14px;
+  width: max-content;
+  margin: 0 auto 14px;
   flex-wrap: wrap;
 }
 .history-button {
@@ -1077,17 +1066,21 @@ input[type="text"], input[type="number"], select, textarea {
 .trick-chip:hover .trick-popover { display: block; }
 
 /* Marks a trick that has an abandoned branch (an old line left behind by
-   undoing and playing something else instead -- see Game.branch_points) --
-   click-toggled (not hover, unlike .trick-popover above), since its own
-   dropdown holds genuinely clickable alternatives, not just a preview.
-   z-index must beat .trick-popover's own 10 -- it sits at the chip's
-   corner, inside .trick-popover's hover-reveal area, so a lower z-index
-   here left the marker visually covered (and unclickable) by the popover
-   the instant you hovered the chip to find it: confirmed directly this is
-   what made the dropdown seem to not exist at all. */
+   undoing and playing something else instead -- see Game.branch_points).
+   One marker PER branch, stacked vertically via --branch-marker-index (set
+   in table.js) rather than a single count badge that click-toggled a
+   dropdown listing all of them -- per feedback the dropdown "wasn't
+   working well" (users couldn't find/open it), so each branch now gets
+   its own directly hoverable+clickable marker instead, mirroring the
+   chip's own hover-preview/click-to-jump interaction one-for-one. z-index
+   must beat .trick-popover's own 10 -- a marker sits at the chip's corner,
+   inside .trick-popover's hover-reveal area, so a lower z-index here left
+   it visually covered (and unclickable) by the popover the instant you
+   hovered the chip to find it: confirmed directly this is what made the
+   old single marker seem to not exist at all. */
 .branch-marker {
   position: absolute;
-  top: -5px;
+  top: calc(-5px + var(--branch-marker-index, 0) * 16px);
   right: -5px;
   width: 14px;
   height: 14px;
@@ -1103,14 +1096,18 @@ input[type="text"], input[type="number"], select, textarea {
   z-index: 11;
 }
 .branch-marker:hover { filter: brightness(1.15); }
-.branch-dropdown {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* Hover-reveal preview of THIS branch's 4 cards, same idea as
+   .trick-popover but scoped to the individual marker (not the whole
+   chip) so each stacked marker previews only its own branch. Opens to the
+   side (right:100%) rather than above/below -- multiple stacked markers
+   each opening upward like .trick-popover does would overlap each other. */
+.branch-marker-preview {
+  display: none;
   position: absolute;
-  bottom: 30px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 50%;
+  right: 100%;
+  transform: translateY(-50%);
+  margin-right: 8px;
   background: white;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1118,17 +1115,7 @@ input[type="text"], input[type="number"], select, textarea {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
   z-index: 12;
 }
-/* Per the [hidden] gotcha (see UI_REQUIREMENTS.md): this sets display, so
-   without this explicit override, JS setting .hidden on it would have no
-   visible effect. */
-.branch-dropdown[hidden] { display: none; }
-.branch-dropdown-item {
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 4px;
-  border: 1px solid transparent;
-}
-.branch-dropdown-item:hover { border-color: var(--accent); background: var(--panel); }
+.branch-marker:hover .branch-marker-preview { display: block; }
 
 /* Same compass layout as the live center-trick, reused for history -- same
    fixed-track-size fix as .center-trick, for the same reason. */
@@ -1213,7 +1200,7 @@ input[type="text"], input[type="number"], select, textarea {
    panel precisely to the button instead of the seat's full width. z-index
    is deliberately higher than everything else that can overlap a seat
    (odds/record panels: 5, trick-popover: 10, branch-marker: 11,
-   branch-dropdown: 12, card-trick-popover: 15, custom-select-list: 20) so
+   branch-marker-preview: 12, card-trick-popover: 15, custom-select-list: 20) so
    it's always on top when open, per feedback. */
 .edit-info-wrap { position: relative; }
 

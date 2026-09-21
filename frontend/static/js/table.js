@@ -265,22 +265,17 @@ function renderCenterTrick(state) {
 // first card (null for the very first trick), not after its last card --
 // per feedback, clicking a trick should let you replay it, not just look
 // back at the position right after it finished.
-// Closes every open branch-dropdown except (optionally) one -- used both
-// by the document-level "click outside closes it" listener and by each
-// marker's own toggle, so opening one always closes any other left open.
-function closeAllBranchDropdowns(except) {
-  document.querySelectorAll(".branch-dropdown").forEach((el) => {
-    if (el !== except) el.hidden = true;
-  });
-}
-document.addEventListener("click", () => closeAllBranchDropdowns());
-
 // branches: this trick's entries from state.branch_points (possibly
 // several -- more than one old line can fork from the same trick) --
-// each {alt_cards: [{seat,card},...], jump_node_id}. Renders a small
-// marker on the chip if there are any, click-toggling a dropdown of
-// mini trick-grids (one per abandoned line) that jump there when clicked
-// -- see Game.branch_points for how these are found.
+// each {alt_cards: [{seat,card},...], jump_node_id}. Renders one small
+// marker PER branch, stacked vertically on the chip's corner, each with
+// its own hover-reveal preview of that branch's 4 cards and jumping there
+// on click -- see Game.branch_points for how these are found. An earlier
+// version rendered a single marker (a count badge) that click-toggled a
+// dropdown listing every branch -- per feedback this "wasn't working
+// well" (the dropdown was hard to discover/open at all), so this drops
+// the toggle/dropdown machinery entirely in favor of direct hover+click
+// per branch, the same interaction the chip itself already uses.
 function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branches) {
   const chip = document.createElement("div");
   chip.className = "trick-chip" + (isFuture ? " trick-chip-future" : "");
@@ -304,46 +299,32 @@ function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branc
 
   chip.addEventListener("click", () => jumpToNode(beforeNodeId));
 
-  if (branches && branches.length) {
+  (branches || []).forEach((branch, index) => {
     const marker = document.createElement("button");
     marker.type = "button";
     marker.className = "branch-marker";
-    marker.textContent = branches.length > 1 ? String(branches.length) : "";
-    marker.title = `${branches.length} abandoned line${branches.length === 1 ? "" : "s"} from this trick`;
+    marker.style.setProperty("--branch-marker-index", index);
+    marker.title = "Jump to abandoned line: " + branch.alt_cards.map((c) => c.card).join(" ");
 
-    const dropdown = document.createElement("div");
-    dropdown.className = "branch-dropdown";
-    dropdown.hidden = true;
-    branches.forEach((branch) => {
-      const item = document.createElement("div");
-      item.className = "branch-dropdown-item";
-      const miniGrid = document.createElement("div");
-      miniGrid.className = "trick-popover-grid";
-      branch.alt_cards.forEach(({ seat, card }) => {
-        const slot = document.createElement("div");
-        slot.className = `trick-slot trick-slot-${seat}`;
-        slot.appendChild(renderCardElement(card));
-        miniGrid.appendChild(slot);
-      });
-      item.appendChild(miniGrid);
-      item.addEventListener("click", (e) => {
-        e.stopPropagation();
-        dropdown.hidden = true;
-        jumpToNode(branch.jump_node_id);
-      });
-      dropdown.appendChild(item);
+    const preview = document.createElement("div");
+    preview.className = "branch-marker-preview";
+    const miniGrid = document.createElement("div");
+    miniGrid.className = "trick-popover-grid";
+    branch.alt_cards.forEach(({ seat, card }) => {
+      const slot = document.createElement("div");
+      slot.className = `trick-slot trick-slot-${seat}`;
+      slot.appendChild(renderCardElement(card));
+      miniGrid.appendChild(slot);
     });
+    preview.appendChild(miniGrid);
+    marker.appendChild(preview);
 
     marker.addEventListener("click", (e) => {
       e.stopPropagation(); // don't also trigger the chip's own "jump to before this trick"
-      const willOpen = dropdown.hidden;
-      closeAllBranchDropdowns(dropdown);
-      dropdown.hidden = !willOpen;
+      jumpToNode(branch.jump_node_id);
     });
-    dropdown.addEventListener("click", (e) => e.stopPropagation());
     chip.appendChild(marker);
-    chip.appendChild(dropdown);
-  }
+  });
 
   return chip;
 }
@@ -623,7 +604,17 @@ function updateCompassColumnWidth() {
   });
   const columnWidth = Math.max(130, maxWidth + 24);
   const compass = document.querySelector(".compass");
-  compass.style.setProperty("--seat-column-width", `${columnWidth}px`);
+  // Set on :root (document.documentElement), not .compass itself -- North's
+  // odds panel (--seat-column-width, --north-odds-max-height) now lives
+  // inside .history-controls, OUTSIDE the compass entirely (see the
+  // .history-controls > .odds-panel CSS comment), so a var set on .compass
+  // wouldn't be visible to it at all (CSS custom properties only inherit
+  // to descendants of the element they're set on) -- confirmed directly
+  // this silently fell back to each property's own default instead of the
+  // real computed value. :root is an ancestor of both, so every var set
+  // here stays visible to .compass's own descendants too.
+  const root = document.documentElement;
+  root.style.setProperty("--seat-column-width", `${columnWidth}px`);
 
   // North's odds/record panels (see the .seat-north CSS comment) are
   // capped to the compass's actual middle (1fr) grid track, so they never
@@ -638,36 +629,28 @@ function updateCompassColumnWidth() {
   const compassRect = compass.getBoundingClientRect();
   const columnGap = 32; // .compass's own `gap: 12px 32px`
   const middleWidth = compassRect.width - 2 * columnWidth - 2 * columnGap;
-  compass.style.setProperty("--north-panel-max-width", `${Math.max(160, middleWidth)}px`);
+  root.style.setProperty("--north-panel-max-width", `${Math.max(160, middleWidth)}px`);
 
-  // Distance from the middle column's own center to a side column's
-  // center -- translateX(-50% -+ this) is exactly what recenters North's
-  // odds panel over West's or East's column instead of North's own (see
-  // the .odds-panel-side-west/-east CSS comment).
-  const northPanelShift = middleWidth / 2 + columnGap + columnWidth / 2;
-  compass.style.setProperty("--north-panel-shift", `${northPanelShift}px`);
-
-  // Caps how tall the odds panel (which now opens DOWNWARD from North,
-  // like every other seat's) can grow before it would start covering
-  // South's own clickable hand -- see the .seat-north > .odds-panel CSS
-  // comment for why this is anchored to the compass's own middle-row gap
-  // (North's bottom edge to South's top edge) rather than the space above
-  // the compass, which sounded generous but was almost entirely eaten by
-  // the autoplay/highlight/history control rows in real layouts. Computed
-  // from actual page layout rather than a fixed guess, since that gap
-  // depends on the current hand's content (West/East's own hand/summary
-  // column lives in this same row). Since the panel's WIDTH is already
-  // capped and wrapped (never overflows sideways), overflow-y:auto here is
-  // safe -- it only ever scrolls vertically in the rare case content
-  // doesn't fit the available gap, never horizontally. No Math.max floor
-  // here: a floor can only force the panel PAST the real available gap,
-  // breaking the no-overlap guarantee on a short middle row instead of
-  // just looking cramped.
-  const seatNorthRect = document.getElementById("seat-north").getBoundingClientRect();
-  const seatSouthRect = document.getElementById("seat-south").getBoundingClientRect();
+  // Caps how tall North's odds panel can grow before it would start
+  // covering the compass's own West/East row below it -- see the
+  // .history-controls > .odds-panel CSS comment for why it now lives
+  // beside the undo/redo buttons (in the page's own wide open margins)
+  // instead of anywhere near North's actual seat box. West's and East's
+  // seat boxes share the same grid row, so either one's top edge is the
+  // relevant boundary regardless of which side the panel is shifted
+  // toward. Computed from actual page layout rather than a fixed guess,
+  // since that gap depends on the page's own content above the compass.
+  // Since the panel's WIDTH is already capped and wrapped (never overflows
+  // sideways), overflow-y:auto here is safe -- it only ever scrolls
+  // vertically in the rare case content doesn't fit the available gap,
+  // never horizontally. No Math.max floor here: a floor can only force the
+  // panel PAST the real available gap, breaking the no-overlap guarantee
+  // on a short gap instead of just looking cramped.
+  const controlsRect = document.querySelector(".history-controls").getBoundingClientRect();
+  const sideRowTop = document.getElementById("seat-west").getBoundingClientRect().top;
   const oddsMargin = 12;
-  const oddsMaxHeight = Math.max(0, seatSouthRect.top - seatNorthRect.bottom - oddsMargin);
-  compass.style.setProperty("--north-odds-max-height", `${oddsMaxHeight}px`);
+  const oddsMaxHeight = Math.max(0, sideRowTop - controlsRect.top - oddsMargin);
+  root.style.setProperty("--north-odds-max-height", `${oddsMaxHeight}px`);
 }
 
 // South's label never changes ("South (you)", set once in index.html).

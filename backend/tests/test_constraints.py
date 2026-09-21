@@ -212,8 +212,12 @@ def test_hcp_alias_does_not_disturb_already_qualified_two_arg_hcp():
     assert substitute_seat("hcp(spades)", Player.west) == "hcp(west,spades)"
 
 
+def test_hcp_suit_alias_expands_like_hcp_in_range_with_a_suit():
+    assert substitute_seat("hcp(spades, 1, 3)", Player.west) == "(hcp(west,spades) >= 1 and hcp(west,spades) <= 3)"
+
+
 def test_hcp_alias_and_balanced_family_aliases_are_usable_by_endplay():
-    sc = SeatConstraints(free_text="hcp(15, 17) and bal or semibal(12, 14) or unbal")
+    sc = SeatConstraints(free_text="hcp(15, 17) and hcp(spades, 1, 3) and bal or semibal(12, 14) or unbal")
     fragments = sc.compile(Player.west)
     generate_deal(*fragments, max_attempts=200_000)
 

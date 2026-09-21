@@ -30,10 +30,12 @@ ever reaches the parser -- e.g. `balanced`/`bal` becomes
 `shape(seat, any 4333 + any 4432 + any 5332)`; `balanced(15, 17)`,
 `semibalanced(15, 17)`, and `unbalanced(0, 11)` (or their aliased spellings)
 all additionally AND in an HCP range the same way; `hcp_in_range(15, 17)`
-becomes `hcp(seat) >= 15 and hcp(seat) <= 17`, and `hcp(15, 17)` is a plain
-alias for the same thing -- safe because a bare two-INTEGER-argument
-`hcp(...)` call has no other meaning (the real two-argument `hcp()` is
-always `hcp(seat, suit)`, never two numbers); `keycards` becomes
+becomes `hcp(seat) >= 15 and hcp(seat) <= 17`, and `hcp(15, 17)` /
+`hcp(spades, 1, 3)` are plain aliases for the no-suit/suit forms
+respectively -- safe because neither shape (two trailing integers, with
+or without a leading suit) has any other meaning: the real `hcp()` only
+ever takes `hcp(seat)` or `hcp(seat, suit)`, both identifiers, never
+integers in those positions; `keycards` becomes
 `aces(seat)` plus `hascard(seat, K<trump suit>)` if there's an actual trump
 suit (aces only, for notrump). This runs before substitute_seat's own
 hcp()/hascard()/suit-token rewriting, and since its output is already
@@ -129,12 +131,16 @@ _HCP_IN_RANGE_RE = re.compile(
     r"hcp_in_range\(\s*(?:(" + "|".join(_SUITS) + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
     re.IGNORECASE,
 )
-# hcp(min, max) is a convenience alias for hcp_in_range(min, max) -- safe
-# because a bare two-numeric-argument hcp(...) call has no meaning of its
-# own: the real two-argument form of hcp() is always seat(,suit)
-# (hcp(west), hcp(west,spades)), never two integers, so this shape isn't
-# ambiguous with anything else `hcp` already does.
-_HCP_ALIAS_RE = re.compile(r"\bhcp\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", re.IGNORECASE)
+# hcp(min, max) / hcp(suit, min, max) are convenience aliases for
+# hcp_in_range(min, max) / hcp_in_range(suit, min, max) -- safe because
+# neither shape has any meaning of its own otherwise: the real hcp() only
+# ever takes seat / seat,suit (both identifiers, never two-or-three
+# comma-separated args where the last two are integers), so this can't be
+# confused with hcp(west), hcp(west,spades), or hcp(spades).
+_HCP_ALIAS_RE = re.compile(
+    r"\bhcp\s*\(\s*(?:(" + "|".join(_SUITS) + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
+    re.IGNORECASE,
+)
 
 
 def _shape_macro_re(*names: str) -> "re.Pattern[str]":
@@ -227,11 +233,6 @@ def _expand_hcp_in_range(match: "re.Match[str]", seat_name: str) -> str:
     return f"(hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi})"
 
 
-def _expand_hcp_alias(match: "re.Match[str]", seat_name: str) -> str:
-    lo, hi = match.group(1), match.group(2)
-    return f"(hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi})"
-
-
 def _expand_shape_macro(match: "re.Match[str]", seat_name: str, shape_fragment: str) -> str:
     """Shared expansion for balanced/semibalanced/unbalanced: the bare shape
     check, optionally ANDed with an HCP range when called with (min, max)."""
@@ -306,7 +307,7 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     seat-qualified, so that later pass is a no-op on it, rather than
     double-processing it."""
     text = _HCP_IN_RANGE_RE.sub(lambda m: _expand_hcp_in_range(m, seat_name), text)
-    text = _HCP_ALIAS_RE.sub(lambda m: _expand_hcp_alias(m, seat_name), text)
+    text = _HCP_ALIAS_RE.sub(lambda m: _expand_hcp_in_range(m, seat_name), text)
     text = _SEMIBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, SEMIBALANCED_SHAPE_FRAGMENT), text)
     text = _BALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, BALANCED_SHAPE_FRAGMENT), text)
     text = _UNBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, UNBALANCED_SHAPE_FRAGMENT), text)

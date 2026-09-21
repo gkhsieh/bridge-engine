@@ -92,8 +92,7 @@ def test_generate_examples_excludes_north_south_cards():
         json={
             "seat": "W",
             "constraints": {},
-            "north_cards": ["SA", "SK"],
-            "south_cards": ["SQ"],
+            "fixed_cards": {"N": ["SA", "SK"], "S": ["SQ"]},
         },
     )
     assert resp.status_code == 200, resp.text
@@ -110,7 +109,7 @@ def test_generate_examples_excludes_other_defenders_known_cards():
         json={
             "seat": "W",
             "constraints": {},
-            "other_known_cards": ["SA", "SK"],
+            "fixed_cards": {"E": ["SA", "SK"]},
         },
     )
     assert resp.status_code == 200, resp.text
@@ -128,7 +127,7 @@ def test_generate_examples_rejects_known_card_already_in_north_south():
             "seat": "W",
             "constraints": {},
             "known_cards": ["SA"],
-            "north_cards": ["SA"],
+            "fixed_cards": {"N": ["SA"]},
         },
     )
     assert resp.status_code == 422, resp.text
@@ -148,9 +147,19 @@ def test_generate_examples_warns_when_none_found():
     assert body["warning"] is not None
 
 
-def test_generate_examples_rejects_north_south():
-    resp = client.post("/api/constraints/examples", json={"seat": "N", "constraints": {}})
+def test_generate_examples_rejects_south():
+    # South is always the fully-known real hand (declaring mode's declarer,
+    # or the opening-lead solver's known leader) -- never a seat you'd
+    # preview constraint-driven examples for.
+    resp = client.post("/api/constraints/examples", json={"seat": "S", "constraints": {}})
     assert resp.status_code == 422
+
+
+def test_generate_examples_allows_north():
+    # North/East/West are all valid preview seats for the opening-lead
+    # solver's three unknown-hand constraint boxes.
+    resp = client.post("/api/constraints/examples", json={"seat": "N", "constraints": {}})
+    assert resp.status_code == 200, resp.text
 
 
 def test_setup_rejects_invalid_free_text_with_422():

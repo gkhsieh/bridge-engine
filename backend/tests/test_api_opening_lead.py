@@ -47,7 +47,10 @@ def test_analyze_and_poll_returns_leads_for_a_known_hand():
 
     result = _poll_until_done(body["analysis_id"], body["job_id"])
     assert result["status"] == "done"
-    assert len(result["leads"]) == 13
+    # All 13 spades are one continuous touching run, so they collapse to a
+    # single DD-equivalent representative row (the ace).
+    assert len(result["leads"]) == 1
+    assert result["leads"][0]["card"] == "SA"
     for lead in result["leads"]:
         assert lead["avg_tricks"] == 13.0
         assert lead["make_pct"] == 100.0
@@ -85,3 +88,39 @@ def test_validate_constraint_endpoint_now_accepts_north():
     resp = client.post("/api/constraints/validate", json={"seat": "N", "text": "hcp(hearts) >= 3"})
     assert resp.status_code == 200
     assert resp.json() == {"valid": True, "error": None}
+
+
+def test_analyze_rejects_a_known_card_assigned_to_two_seats():
+    resp = client.post(
+        "/api/opening-lead/analyze",
+        json=_base_payload(north_known_cards=["HA"], east_known_cards=["HA"]),
+    )
+    assert resp.status_code == 422
+
+
+def test_analyze_uses_known_cards_to_narrow_the_predeal():
+    # Pin all 13 of North's cards directly -- with North fully fixed to
+    # hearts, East to diamonds, and West to clubs (via the suit-length
+    # constraints already in _base_payload), the deal is still the single
+    # determined shape, just specified a different way.
+    north_hearts = [f"H{r}" for r in "AKQJT98765432"]
+    resp = client.post(
+        "/api/opening-lead/analyze",
+        json=_base_payload(north_constraints={}, north_known_cards=north_hearts),
+    )
+    assert resp.status_code == 200, resp.text
+    result = _poll_until_done(resp.json()["analysis_id"], resp.json()["job_id"])
+    assert result["status"] == "done"
+    assert result["leads"][0]["avg_tricks"] == 13.0
+
+
+def test_analyze_collapses_equivalent_leads_to_one_row_each():
+    resp = client.post(
+        "/api/opening-lead/analyze",
+        json=_base_payload(south_hand="T532.QJ98532.3.2", strain="NT", num_samples=3),
+    )
+    assert resp.status_code == 200, resp.text
+    result = _poll_until_done(resp.json()["analysis_id"], resp.json()["job_id"])
+    assert result["status"] == "done"
+    cards = {lead["card"] for lead in result["leads"]}
+    assert cards == {"ST", "S5", "S3", "HQ", "H9", "H5", "H3", "D3", "C2"}

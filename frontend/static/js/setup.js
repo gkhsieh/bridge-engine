@@ -73,11 +73,13 @@ document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
     const northCards = parseHandShorthand(document.getElementById("north-hand").value, false).cards || new Set();
     const southCards = parseHandShorthand(document.getElementById("south-hand").value, false).cards || new Set();
     const otherPrefix = idPrefix === "w" ? "e" : "w";
+    const otherSeatChar = idPrefix === "w" ? "E" : "W";
     const otherKnownCards =
       parseHandShorthand(document.getElementById(`${otherPrefix}-known-cards`).value, false).cards || new Set();
     Api.generateExamples(
       seat, constraints, strain,
-      [...knownResult.cards], [...northCards], [...southCards], [...otherKnownCards]
+      [...knownResult.cards],
+      { N: [...northCards], S: [...southCards], [otherSeatChar]: [...otherKnownCards] }
     )
       .then((resp) => {
         examplesResult.innerHTML = "";

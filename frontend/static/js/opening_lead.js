@@ -1,9 +1,11 @@
-// Wires up the "Opening Lead" tab: builds the North/East/West constraint
-// fieldsets, validates South's hand, submits the analysis, polls it to
-// completion, and renders the 13-row results table. Shares
-// normalizeHandString/parseHandShorthand/intOrDefault/buildConstraintFields/
-// readConstraintFields/renderCardElement (api.js) and initCustomSelect
-// (also api.js) with the declaring-mode setup form.
+// Wires up the "Opening Lead" tab: builds the West/East/North constraint
+// fieldsets (each with its own known-cards field and "Generate examples"
+// preview, mirroring declaring mode's setup form), validates South's hand,
+// submits the analysis, polls it to completion, and renders the results
+// table. Shares normalizeHandString/parseHandShorthand/intOrDefault/
+// buildConstraintFields/readConstraintFields/renderCardElement/
+// renderExampleHandCells (api.js) and initCustomSelect (also api.js) with
+// the declaring-mode setup form.
 
 initCustomSelect(
   document.getElementById("ol-contract-strain-select"),
@@ -17,22 +19,95 @@ initCustomSelect(
   document.getElementById("ol-contract-level-list"),
   document.getElementById("ol-contract-level")
 );
-initCustomSelect(
-  document.getElementById("ol-declarer-select"),
-  document.getElementById("ol-declarer-trigger"),
-  document.getElementById("ol-declarer-list"),
-  document.getElementById("ol-declarer")
-);
 
 // North/East/West each get their own idPrefix ("oln"/"ole"/"olw") so their
 // field ids never collide with the declaring tab's East/West boxes ("e"/
-// "w"), which sit hidden in the same DOM. No "known cards" field here --
-// unlike declaring mode, nothing is known yet at this point (no lead has
-// been made, no dummy shown), so there's nothing to pin.
+// "w"), which sit hidden in the same DOM.
 document.querySelectorAll(".ol-seat-constraints").forEach((fieldset) => {
   const seat = fieldset.dataset.seat; // "N", "E", or "W"
   const idPrefix = "ol" + seat.toLowerCase();
+
+  const knownRow = document.createElement("div");
+  knownRow.className = "known-cards-row";
+  const knownLabel = document.createElement("label");
+  knownLabel.textContent = "Known cards";
+  const knownInput = document.createElement("input");
+  knownInput.type = "text";
+  knownInput.id = `${idPrefix}-known-cards`;
+  knownInput.autocomplete = "off";
+  knownInput.placeholder = "...";
+  knownRow.append(knownLabel, knownInput);
+  fieldset.appendChild(knownRow);
+  const knownError = document.createElement("div");
+  knownError.className = "field-error";
+  knownError.id = `${idPrefix}-known-cards-error`;
+  fieldset.appendChild(knownError);
+
   buildConstraintFields(fieldset, idPrefix, seat);
+
+  const examplesButton = document.createElement("button");
+  examplesButton.type = "button";
+  examplesButton.className = "examples-button";
+  examplesButton.textContent = "Generate examples";
+  const examplesResult = document.createElement("div");
+  examplesResult.className = "examples-result";
+  examplesButton.addEventListener("click", () => {
+    examplesResult.innerHTML = "";
+    const knownResult = parseHandShorthand(document.getElementById(`${idPrefix}-known-cards`).value, false);
+    if (knownResult.error) {
+      const errEl = document.createElement("div");
+      errEl.className = "field-error";
+      errEl.textContent = knownResult.error;
+      examplesResult.appendChild(errEl);
+      return;
+    }
+    examplesResult.textContent = "Generating...";
+    examplesButton.disabled = true;
+    const constraints = readConstraintFields(idPrefix);
+    const strain = document.getElementById("ol-contract-strain").value;
+    // South's hand is fully known; the other two unknown seats' own known
+    // cards (if any) are excluded too, same reasoning as declaring mode's
+    // "other defender" exclusion, just generalized to two others instead
+    // of one.
+    const southCards = parseHandShorthand(document.getElementById("ol-south-hand").value, false).cards || new Set();
+    const fixed = { S: [...southCards] };
+    ["N", "E", "W"]
+      .filter((s) => s !== seat)
+      .forEach((otherSeat) => {
+        const otherPrefix = "ol" + otherSeat.toLowerCase();
+        const otherKnown =
+          parseHandShorthand(document.getElementById(`${otherPrefix}-known-cards`).value, false).cards || new Set();
+        fixed[otherSeat] = [...otherKnown];
+      });
+    Api.generateExamples(seat, constraints, strain, [...knownResult.cards], fixed)
+      .then((resp) => {
+        examplesResult.innerHTML = "";
+        if (resp.warning) {
+          const warn = document.createElement("div");
+          warn.className = "field-error";
+          warn.textContent = resp.warning;
+          examplesResult.appendChild(warn);
+        }
+        if (resp.hands.length) {
+          const grid = document.createElement("div");
+          grid.className = "examples-grid";
+          resp.hands.forEach((hand) => renderExampleHandCells(grid, hand));
+          examplesResult.appendChild(grid);
+        }
+      })
+      .catch((err) => {
+        examplesResult.innerHTML = "";
+        const errEl = document.createElement("div");
+        errEl.className = "field-error";
+        errEl.textContent = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
+        examplesResult.appendChild(errEl);
+      })
+      .finally(() => {
+        examplesButton.disabled = false;
+      });
+  });
+  fieldset.appendChild(examplesButton);
+  fieldset.appendChild(examplesResult);
 });
 
 let currentAnalysisId = null;
@@ -69,39 +144,49 @@ function olShowWarning(message) {
   el.textContent = message;
 }
 
-// Renders one lead's frequency distribution as a hover popover attached to
-// its card element -- exact same CSS-only :hover-reveal mechanism as
-// Suggestions.applyBadges' per-card popover (.card .card-trick-popover in
-// style.css), just built directly here since this table has its own
-// avg-tricks/set% columns already and doesn't need the corner badges too.
-function olBuildLeadCell(lead) {
-  const cardEl = renderCardElement(lead.card);
-  const popover = document.createElement("div");
-  popover.className = "card-trick-popover";
-  Object.keys(lead.trick_distribution || {})
-    .map(Number)
-    .sort((a, b) => b - a)
-    .forEach((tricks) => {
-      const pct = lead.trick_distribution[tricks];
-      const line = document.createElement("div");
-      line.textContent = `${tricks} trick${tricks === 1 ? "" : "s"}: ${pct.toFixed(1)}%`;
-      popover.appendChild(line);
-    });
-  cardEl.appendChild(popover);
-  return cardEl;
+const OL_MAX_TRICKS = 13;
+
+function olBuildResultsHeader() {
+  const thead = document.getElementById("ol-results-head");
+  thead.innerHTML = "";
+
+  function th(text, rowSpan, colSpan) {
+    const el = document.createElement("th");
+    el.textContent = text;
+    if (rowSpan) el.rowSpan = rowSpan;
+    if (colSpan) el.colSpan = colSpan;
+    return el;
+  }
+
+  const row1 = document.createElement("tr");
+  row1.append(
+    th("Lead", 2),
+    th("Avg. defense tricks", 2),
+    th("Set %", 2),
+    th("Frequency of Tricks Taken", 1, OL_MAX_TRICKS + 1)
+  );
+  thead.appendChild(row1);
+
+  const row2 = document.createElement("tr");
+  for (let i = 0; i <= OL_MAX_TRICKS; i++) {
+    row2.appendChild(th(String(i)));
+  }
+  thead.appendChild(row2);
 }
 
 function olRenderResults(leads, sampleCount) {
+  olBuildResultsHeader();
   const body = document.getElementById("ol-results-body");
   body.innerHTML = "";
   const bestTricks = leads.length ? Math.max(...leads.map((l) => l.avg_tricks)) : 0;
   const EPS = 1e-9;
+
   leads.forEach((lead) => {
     const row = document.createElement("tr");
     if (lead.avg_tricks >= bestTricks - EPS) row.classList.add("ol-best-row");
 
     const leadCell = document.createElement("td");
-    leadCell.appendChild(olBuildLeadCell(lead));
+    leadCell.appendChild(renderCardElement(lead.card));
     row.appendChild(leadCell);
 
     const tricksCell = document.createElement("td");
@@ -109,10 +194,19 @@ function olRenderResults(leads, sampleCount) {
     row.appendChild(tricksCell);
 
     const setCell = document.createElement("td");
-    setCell.textContent = `${lead.make_pct.toFixed(1)}%`;
+    setCell.textContent = `${lead.make_pct.toFixed(2)}%`;
     setCell.style.color = Suggestions.colorForMakePct(lead.make_pct);
     setCell.style.fontWeight = "700";
     row.appendChild(setCell);
+
+    const dist = lead.trick_distribution || {};
+    for (let tricks = 0; tricks <= OL_MAX_TRICKS; tricks++) {
+      const cell = document.createElement("td");
+      cell.className = "ol-freq-cell";
+      const pct = dist[tricks];
+      cell.textContent = pct ? Math.round(pct) : "0";
+      row.appendChild(cell);
+    }
 
     body.appendChild(row);
   });
@@ -176,14 +270,67 @@ document.getElementById("opening-lead-form").addEventListener("submit", (e) => {
     return;
   }
 
+  const nKnownError = document.getElementById("oln-known-cards-error");
+  const eKnownError = document.getElementById("ole-known-cards-error");
+  const wKnownError = document.getElementById("olw-known-cards-error");
+  nKnownError.textContent = "";
+  eKnownError.textContent = "";
+  wKnownError.textContent = "";
+  const nKnownResult = parseHandShorthand(document.getElementById("oln-known-cards").value, false);
+  const eKnownResult = parseHandShorthand(document.getElementById("ole-known-cards").value, false);
+  const wKnownResult = parseHandShorthand(document.getElementById("olw-known-cards").value, false);
+
+  let hasError = false;
+  if (nKnownResult.error) {
+    nKnownError.textContent = nKnownResult.error;
+    hasError = true;
+  }
+  if (eKnownResult.error) {
+    eKnownError.textContent = eKnownResult.error;
+    hasError = true;
+  }
+  if (wKnownResult.error) {
+    wKnownError.textContent = wKnownResult.error;
+    hasError = true;
+  }
+  if (!hasError) {
+    const allKnown = [...nKnownResult.cards, ...eKnownResult.cards, ...wKnownResult.cards];
+    const clashesWithSouth = allKnown.filter((c) => southResult.cards.has(c));
+    if (clashesWithSouth.length) {
+      setupError.textContent = `${clashesWithSouth.join(", ")} already in South's hand`;
+      hasError = true;
+    }
+  }
+  if (!hasError) {
+    const seatSets = [
+      ["North", nKnownResult.cards],
+      ["East", eKnownResult.cards],
+      ["West", wKnownResult.cards],
+    ];
+    outer: for (let i = 0; i < seatSets.length && !hasError; i++) {
+      for (let j = i + 1; j < seatSets.length; j++) {
+        const clash = [...seatSets[i][1]].filter((c) => seatSets[j][1].has(c));
+        if (clash.length) {
+          setupError.textContent = `${seatSets[i][0]} and ${seatSets[j][0]} can't both hold ${clash.join(", ")}`;
+          hasError = true;
+          break outer;
+        }
+      }
+    }
+  }
+  if (hasError) return;
+
   const payload = {
     south_hand: southStr,
     level: intOrDefault(document.getElementById("ol-contract-level").value, 3),
     strain: document.getElementById("ol-contract-strain").value,
-    declarer: document.getElementById("ol-declarer").value,
+    declarer: "E", // this tool only covers South-on-lead (East as declarer)
     north_constraints: readConstraintFields("oln"),
     east_constraints: readConstraintFields("ole"),
     west_constraints: readConstraintFields("olw"),
+    north_known_cards: [...nKnownResult.cards],
+    east_known_cards: [...eKnownResult.cards],
+    west_known_cards: [...wKnownResult.cards],
     num_samples: intOrDefault(document.getElementById("ol-num-samples").value, 1000),
   };
 

@@ -705,15 +705,16 @@ const Api = (() => {
     setTricksNeeded: (gameId, tricksNeeded) =>
       request("POST", `/api/game/${gameId}/tricks-needed`, { tricks_needed: tricksNeeded }),
 
-    generateExamples: (seat, constraints, strain, knownCards, northCards, southCards, otherKnownCards) =>
+    // fixedCards: {seatChar: [cards]} -- cards already fixed to OTHER seats
+    // (not `seat` itself), excluded from the generated examples. See
+    // schemas.GenerateExamplesRequest.fixed_cards.
+    generateExamples: (seat, constraints, strain, knownCards, fixedCards) =>
       request("POST", "/api/constraints/examples", {
         seat,
         constraints,
         strain,
         known_cards: knownCards,
-        north_cards: northCards,
-        south_cards: southCards,
-        other_known_cards: otherKnownCards,
+        fixed_cards: fixedCards,
       }),
   };
 })();

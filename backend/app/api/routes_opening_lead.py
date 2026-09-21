@@ -28,6 +28,7 @@ from .schemas import (
     OpeningLeadAnalyzeRequest,
     OpeningLeadSimulateMoreRequest,
     card_to_str,
+    str_to_card,
     str_to_seat,
     str_to_strain,
 )
@@ -161,6 +162,25 @@ def analyze(request: OpeningLeadAnalyzeRequest) -> dict:
             detail={"errors": [{"field": "south_hand", "message": f"expected 13 cards, found {len(probe.south)}"}]},
         )
 
+    try:
+        south_cards = set(probe.south)
+        north_known = {str_to_card(c) for c in request.north_known_cards}
+        east_known = {str_to_card(c) for c in request.east_known_cards}
+        west_known = {str_to_card(c) for c in request.west_known_cards}
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    all_known = [south_cards, north_known, east_known, west_known]
+    seen: set = set()
+    for cards in all_known:
+        dup = seen & cards
+        if dup:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{', '.join(str(c) for c in dup)} assigned to more than one seat",
+            )
+        seen |= cards
+
     lead_request = build_opening_lead_request(
         south_hand=request.south_hand,
         trump=strain,
@@ -169,6 +189,9 @@ def analyze(request: OpeningLeadAnalyzeRequest) -> dict:
         east_constraints=east_constraints,
         west_constraints=west_constraints,
         num_samples=request.num_samples,
+        north_known_cards=north_known,
+        east_known_cards=east_known,
+        west_known_cards=west_known,
     )
 
     analysis_id = uuid.uuid4().hex

@@ -1093,18 +1093,27 @@ input[type="text"], input[type="number"], select, textarea {
 
 .ol-results { margin-top: 16px; }
 
+/* The results table can be much wider than #setup-view's 1000px cap once
+   the 14 frequency-of-tricks columns are added -- rather than compress
+   those columns unreadably to force a fit (the thing UI_REQUIREMENTS.md
+   #1 forbids for cards specifically), this wrapper scrolls horizontally.
+   `overflow: auto` (both axes) rather than just overflow-x, per the
+   documented overflow-x/y coupling gotcha. */
+.ol-table-scroll { overflow: auto; }
+
 .ol-results-table {
   width: 100%;
+  min-width: max-content;
   border-collapse: collapse;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
-  overflow: hidden;
 }
 .ol-results-table th, .ol-results-table td {
-  padding: 8px 14px;
+  padding: 6px 10px;
   text-align: center;
   border-bottom: 1px solid var(--border);
+  white-space: nowrap;
 }
 .ol-results-table th {
   background: var(--bg);
@@ -1114,4 +1123,5 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .ol-results-table tbody tr:last-child td { border-bottom: none; }
 .ol-results-table td:first-child { display: flex; justify-content: center; }
+.ol-freq-cell { font-size: 0.85rem; color: var(--muted); padding-left: 6px; padding-right: 6px; }
 .ol-best-row { background: #fff6d9; }

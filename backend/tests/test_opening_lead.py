@@ -1,5 +1,6 @@
 from endplay.types import Denom
 
+from backend.app.api.schemas import card_to_str
 from backend.app.domain.constraints import SeatConstraints, SuitLengthRange
 from backend.app.domain.opening_lead import build_opening_lead_request, run_opening_lead_analysis
 from backend.app.domain.sampler import DealSampler
@@ -33,11 +34,39 @@ def test_known_all_spade_trump_hand_the_defense_wins_every_trick():
     request = _fully_determined_request(level=1)  # defense needs 8-1=7 tricks to set; wins all 13
     *_, (_, result) = run_opening_lead_analysis(request, DealSampler(), DDSolver())
     assert result.sample_count == 3
-    assert len(result.leads) == 13  # every spade is a legal, equally-good opening lead
+    # All 13 spades are one continuous touching run (A down to 2, nothing
+    # missing between any of them), so they're all DD-equivalent and
+    # collapse to a single representative row: the ace.
+    assert len(result.leads) == 1
+    assert card_to_str(result.leads[0].card) == "SA"
     for lead in result.leads:
         assert lead.avg_tricks == 13.0
         assert lead.make_pct == 100.0
         assert lead.trick_distribution == {13: 100.0}
+
+
+# South's hand from a real user bug report: T532 spades, QJ98532 hearts, a
+# singleton diamond 3, a singleton club 2. Hand-verifiable equivalence
+# classes (a maximal run of touching -- consecutive-rank -- cards South
+# holds in a suit): spades {T} / {5} / {3,2}; hearts {Q,J} / {9,8} / {5} /
+# {3,2}; diamonds {3}; clubs {2} -- 9 classes total from 13 cards.
+EQUIVALENCE_TEST_HAND = "T532.QJ98532.3.2"
+
+
+def test_equivalent_cards_collapse_to_a_single_representative_row():
+    request = build_opening_lead_request(
+        south_hand=EQUIVALENCE_TEST_HAND,
+        trump=Denom.nt,
+        level=3,
+        north_constraints=SeatConstraints(),
+        east_constraints=SeatConstraints(),
+        west_constraints=SeatConstraints(),
+        num_samples=3,
+    )
+    *_, (_, result) = run_opening_lead_analysis(request, DealSampler(), DDSolver())
+    leads = {card_to_str(lead.card) for lead in result.leads}
+    assert len(result.leads) == 9
+    assert leads == {"ST", "S5", "S3", "HQ", "H9", "H5", "H3", "D3", "C2"}
 
 
 def test_set_pct_reflects_the_defenses_required_trick_count():

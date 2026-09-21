@@ -2,11 +2,12 @@
 North (partner), East, and West are all completely unknown -- no dummy has
 been revealed and no card has been played yet, since this is exactly the
 decision of what to lead before any of that happens. Each of the three
-unseen hands gets its own bidding-derived SeatConstraints. Monte Carlo
-double-dummy-solves every one of South's 13 candidate opening leads and
-reports, for each, the average number of tricks the defense (South+North)
-takes and the % of samples in which the defense takes enough tricks to set
-the contract.
+unseen hands gets its own bidding-derived SeatConstraints, plus optionally
+some already-known/pinned cards (e.g. an inference from the auction that
+places a specific card). Monte Carlo double-dummy-solves every one of
+South's candidate opening leads and reports, for each, the average number
+of tricks the defense (South+North) takes and the % of samples in which
+the defense takes enough tricks to set the contract.
 
 Deliberately NOT built on Game/TrickState, which model an in-progress,
 partially-known N/S-declaring hand with undo/redo/branching history -- none
@@ -18,16 +19,33 @@ all that's needed. The underlying sampler/solver machinery is already fully
 seat-agnostic -- DealSampler.sample() takes any predeal, and
 DDSolver.solve()'s `first`/`ns_tricks_won`/`tricks_needed` already report
 tricks for whichever side is on lead, not hardcoded to declarer -- so
-neither needed any changes to be reused here."""
-import threading
-from dataclasses import dataclass
-from typing import Optional
+neither needed any changes to be reused here.
 
-from endplay.types import Deal, Denom, Player
+Double-dummy-equivalent leads (e.g. holding the 3 and 2 of a suit with
+nothing outstanding between them) are collapsed to a single row, keeping
+only the highest card of each equivalence class -- see
+_filter_to_representatives.
+"""
+import threading
+from dataclasses import dataclass, field
+from typing import Iterable, Optional
+
+from endplay.types import Card, Deal, Denom, Player, Rank
 
 from .constraints import SeatConstraints
 from .sampler import DEFAULT_MAX_ATTEMPTS, DealSampler
 from .solver import CardSuggestion, DDSolver
+from .trick_state import hand_string
+
+_SUITS = (Denom.spades, Denom.hearts, Denom.diamonds, Denom.clubs)
+# High to low; used only to find each suit's ADJACENT ranks (index distance
+# of exactly 1) -- Rank's own .value is a bitmask (R2=4, R3=8, ... doubling
+# each step), not a simple ordinal, so it can't be compared by subtraction.
+_RANK_ORDER_HIGH_TO_LOW = (
+    Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.RT,
+    Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4, Rank.R3, Rank.R2,
+)
+_RANK_POSITION = {rank: i for i, rank in enumerate(_RANK_ORDER_HIGH_TO_LOW)}
 
 
 @dataclass(frozen=True)
@@ -48,6 +66,9 @@ class OpeningLeadRequest:
     tricks_needed_for_defense: int  # tricks South+North need to take to set the contract
     fragments: tuple[str, ...]
     num_samples: int
+    north_known: frozenset = field(default_factory=frozenset)
+    east_known: frozenset = field(default_factory=frozenset)
+    west_known: frozenset = field(default_factory=frozenset)
     max_attempts: int = DEFAULT_MAX_ATTEMPTS
 
 
@@ -59,6 +80,9 @@ def build_opening_lead_request(
     east_constraints: SeatConstraints,
     west_constraints: SeatConstraints,
     num_samples: int,
+    north_known_cards: Iterable[Card] = (),
+    east_known_cards: Iterable[Card] = (),
+    west_known_cards: Iterable[Card] = (),
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
 ) -> OpeningLeadRequest:
     fragments = tuple(
@@ -74,8 +98,44 @@ def build_opening_lead_request(
         tricks_needed_for_defense=8 - level,
         fragments=fragments,
         num_samples=num_samples,
+        north_known=frozenset(north_known_cards),
+        east_known=frozenset(east_known_cards),
+        west_known=frozenset(west_known_cards),
         max_attempts=max_attempts,
     )
+
+
+def _equivalence_representatives(south_hand: str) -> dict[Card, Card]:
+    """Maps every one of South's own cards to its equivalence-class
+    representative: the highest card in the maximal run of touching
+    (consecutive-rank) cards South holds in that suit. Two cards are
+    DD-equivalent for the purposes of choosing an opening lead iff no card
+    of any rank strictly between them exists ANYWHERE in the deck -- for
+    directly-adjacent ranks that's automatically true (nothing can be
+    between two adjacent ranks), and it closes transitively along a whole
+    run, e.g. holding Q,J,9,8 of a suit forms two separate two-card runs
+    {Q,J} and {9,8} (not one four-card run), since the missing T breaks the
+    chain between J and 9."""
+    hand = Deal()
+    hand.south = south_hand
+    representative: dict[Card, Card] = {}
+    for suit in _SUITS:
+        held = sorted((c.rank for c in hand.south if c.suit == suit), key=lambda r: _RANK_POSITION[r])
+        run_leader = None
+        prev_pos = None
+        for rank in held:
+            pos = _RANK_POSITION[rank]
+            if prev_pos is None or pos - prev_pos != 1:
+                run_leader = rank
+            representative[Card(rank=rank, suit=suit)] = Card(rank=run_leader, suit=suit)
+            prev_pos = pos
+    return representative
+
+
+def _filter_to_representatives(south_hand: str, leads: list[CardSuggestion]) -> list[CardSuggestion]:
+    representative = _equivalence_representatives(south_hand)
+    keep = set(representative.values())
+    return [lead for lead in leads if lead.card in keep]
 
 
 def run_opening_lead_analysis(
@@ -94,6 +154,12 @@ def run_opening_lead_analysis(
 
     predeal = Deal()
     predeal.south = request.south_hand
+    if request.north_known:
+        predeal.north = hand_string(set(request.north_known))
+    if request.east_known:
+        predeal.east = hand_string(set(request.east_known))
+    if request.west_known:
+        predeal.west = hand_string(set(request.west_known))
 
     sample_result = sampler.sample(
         predeal, list(request.fragments), request.num_samples, max_attempts=request.max_attempts
@@ -119,6 +185,8 @@ def run_opening_lead_analysis(
             if cancel_event is not None and cancel_event.is_set():
                 yield ("cancelled", None)
                 return
+
+    leads = _filter_to_representatives(request.south_hand, leads)
     yield (
         "done",
         OpeningLeadResult(leads=leads, warning=sample_result.warning, sample_count=len(sample_result.deals)),

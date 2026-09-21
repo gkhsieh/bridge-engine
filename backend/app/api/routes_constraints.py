@@ -56,8 +56,8 @@ def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesRespo
         seat = str_to_seat(request.seat)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    if seat.name not in ("east", "west"):
-        raise HTTPException(status_code=422, detail="examples can only be generated for East/West")
+    if seat.name not in ("north", "east", "west"):
+        raise HTTPException(status_code=422, detail="examples can only be generated for North/East/West")
 
     trump = None
     if request.strain:
@@ -71,29 +71,40 @@ def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesRespo
 
     try:
         known_cards = {str_to_card(c) for c in request.known_cards}
-        north_cards = {str_to_card(c) for c in request.north_cards}
-        south_cards = {str_to_card(c) for c in request.south_cards}
-        other_cards = {str_to_card(c) for c in request.other_known_cards}
+        fixed_cards: dict[Player, set] = {}
+        for seat_str, cards in request.fixed_cards.items():
+            fixed_seat = str_to_seat(seat_str)
+            if fixed_seat is seat:
+                raise HTTPException(
+                    status_code=422, detail="fixed_cards can't include the seat being previewed"
+                )
+            fixed_cards[fixed_seat] = {str_to_card(c) for c in cards}
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 
-    overlap = known_cards & (north_cards | south_cards | other_cards)
+    all_fixed = set().union(*fixed_cards.values()) if fixed_cards else set()
+    overlap = known_cards & all_fixed
     if overlap:
         raise HTTPException(
             status_code=422,
             detail=f"{', '.join(str(c) for c in overlap)} already assigned to another seat",
         )
+    seen: set = set()
+    for cards in fixed_cards.values():
+        dup = seen & cards
+        if dup:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{', '.join(str(c) for c in dup)} assigned to more than one seat",
+            )
+        seen |= cards
 
     predeal = Deal()
     if known_cards:
         setattr(predeal, seat.name, hand_string(known_cards))
-    if north_cards:
-        predeal.north = hand_string(north_cards)
-    if south_cards:
-        predeal.south = hand_string(south_cards)
-    if other_cards:
-        other_seat = Player.east if seat == Player.west else Player.west
-        setattr(predeal, other_seat.name, hand_string(other_cards))
+    for fixed_seat, cards in fixed_cards.items():
+        if cards:
+            setattr(predeal, fixed_seat.name, hand_string(cards))
 
     try:
         result = DealSampler().sample_without_fallback(
@@ -105,5 +116,5 @@ def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesRespo
             warning=f"no deals satisfying these constraints were found in {EXAMPLES_MAX_ATTEMPTS} attempts",
         )
 
-    hands = [str(deal.west if seat.name == "west" else deal.east) for deal in result.deals]
+    hands = [str(getattr(deal, seat.name)) for deal in result.deals]
     return GenerateExamplesResponse(hands=hands, warning=result.warning)

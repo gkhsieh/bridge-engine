@@ -120,6 +120,12 @@ class OpeningLeadAnalyzeRequest(BaseModel):
     north_constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
     east_constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
     west_constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
+    # Cards already known/pinned to that seat (e.g. an inference from the
+    # auction), fixed into the predeal alongside the constraints -- same
+    # concept as declaring mode's known_east_cards/known_west_cards.
+    north_known_cards: list[str] = Field(default_factory=list)
+    east_known_cards: list[str] = Field(default_factory=list)
+    west_known_cards: list[str] = Field(default_factory=list)
     num_samples: int = Field(1000, ge=1, le=5000)
 
 
@@ -181,17 +187,13 @@ class GenerateExamplesRequest(BaseModel):
     # Cards already pinned to this seat (the setup form's "known cards"
     # field) -- fixed into the preview's predeal, same as a real game does.
     known_cards: list[str] = Field(default_factory=list)
-    # Whatever's currently entered in the setup form's North/South hand
-    # fields (possibly partial, mid-edit) -- pinned into the preview's
-    # predeal too, so a generated example can never show this seat holding
-    # a card North or South already has.
-    north_cards: list[str] = Field(default_factory=list)
-    south_cards: list[str] = Field(default_factory=list)
-    # Whatever's currently pinned as "known cards" for the OTHER defender
-    # (e.g. generating West examples excludes East's known cards too) --
-    # pinned into the predeal on that other seat, same reasoning as
-    # north_cards/south_cards above.
-    other_known_cards: list[str] = Field(default_factory=list)
+    # Cards already fixed to OTHER seats -- North/South's real hands in
+    # declaring mode, or another unknown seat's own known-but-unpinned
+    # cards in opening-lead mode -- so a generated example can never show
+    # this seat holding a card someone else already has. Keyed by seat char
+    # (any of N/E/S/W other than `seat` itself); a seat with nothing fixed
+    # can simply be omitted.
+    fixed_cards: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class GenerateExamplesResponse(BaseModel):

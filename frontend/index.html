@@ -154,12 +154,12 @@
       <div class="setup-grid">
 
         <fieldset class="hands-fieldset">
-          <legend>Your hand</legend>
-          <label>South (you)
+          <legend>Hands</legend>
+          <label>South (you, opening leader)
             <input type="text" id="ol-south-hand" placeholder="e.g. 432.AKQ2.AK.KQJT" autocomplete="off">
           </label>
           <div class="field-error" id="ol-south-hand-error"></div>
-          <p class="hint">North, East, and West are all unknown at this point &mdash; nothing has been led and dummy hasn't been shown yet. Use the constraint boxes below to encode what the bidding tells you about each of them.</p>
+          <p class="hint">Shorthand format: spades.hearts.diamonds.clubs, e.g. <code>AKQ.JT98.765.432</code>. Use a dash or leave empty for a void suit.</p>
         </fieldset>
 
         <fieldset class="contract-fieldset">
@@ -205,37 +205,21 @@
               <option value="C">Clubs</option>
             </select>
           </div>
-          <div class="field">
-            <span class="field-label">Declarer</span>
-            <div class="custom-select" id="ol-declarer-select">
-              <button type="button" class="custom-select-trigger" id="ol-declarer-trigger"
-                      aria-haspopup="listbox" aria-expanded="false">East</button>
-              <ul class="custom-select-list" id="ol-declarer-list" role="listbox" hidden>
-                <li role="option" data-value="E" aria-selected="true">East</li>
-                <li role="option" data-value="W">West</li>
-              </ul>
-            </div>
-            <select id="ol-declarer" hidden tabindex="-1" aria-hidden="true">
-              <option value="E" selected>East</option>
-              <option value="W">West</option>
-            </select>
-          </div>
-          <p class="hint">This tool only analyzes South's opening lead, which only happens when East declares. If West declares, North (your partner) leads instead &mdash; not yet supported.</p>
           <label>Simulations
             <input type="number" id="ol-num-samples" value="1000" min="10" max="5000" step="10">
           </label>
         </fieldset>
 
-        <fieldset class="ol-seat-constraints" data-seat="N">
-          <legend>North constraints (partner)</legend>
+        <fieldset class="ol-seat-constraints" data-seat="W">
+          <legend>West constraints (dummy)</legend>
         </fieldset>
 
         <fieldset class="ol-seat-constraints" data-seat="E">
           <legend>East constraints (declarer)</legend>
         </fieldset>
 
-        <fieldset class="ol-seat-constraints" data-seat="W">
-          <legend>West constraints (dummy)</legend>
+        <fieldset class="ol-seat-constraints" data-seat="N">
+          <legend>North constraints (partner)</legend>
         </fieldset>
 
       </div>
@@ -280,16 +264,12 @@
 
     <div class="ol-results" id="ol-results" hidden>
       <h3>Opening lead analysis</h3>
+      <div class="ol-table-scroll">
       <table class="ol-results-table">
-        <thead>
-          <tr>
-            <th>Lead</th>
-            <th>Avg. defense tricks</th>
-            <th>Set %</th>
-          </tr>
-        </thead>
+        <thead id="ol-results-head"></thead>
         <tbody id="ol-results-body"></tbody>
       </table>
+      </div>
       <div class="simulation-info" id="ol-simulation-info">
         <span id="ol-simulation-count-label"></span>
         <button type="button" id="ol-simulate-more-button">Simulate more</button>

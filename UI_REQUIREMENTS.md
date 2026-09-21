@@ -155,7 +155,11 @@ anything ever sets `.hidden`/`hidden` on an element with that class --
 and `.result-banner` were all checked and don't set `display` at all, so
 they're unaffected; `.warning-banner` and `.simulation-info` did and
 needed the fix. Worth a quick audit of every `display`-setting rule
-whenever a new hide/show toggle is added anywhere.
+whenever a new hide/show toggle is added anywhere. The setup view's
+`.tab-panel` (Declaring/Opening Lead/Defense tabs, toggled via `hidden` in
+tabs.js) and `.ol-results` were both deliberately given NO `display` rule
+at all specifically to sidestep this -- checked and confirmed both still
+correctly disappear via the UA default.
 
 ## Dropdowns
 

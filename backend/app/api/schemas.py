@@ -112,6 +112,24 @@ class GameSetupRequest(BaseModel):
     num_samples: int = Field(500, ge=1, le=5000)
 
 
+class OpeningLeadAnalyzeRequest(BaseModel):
+    south_hand: str
+    level: int = Field(ge=1, le=7)
+    strain: str
+    declarer: str  # "E" or "W" -- only "E" (South on lead) is currently supported
+    north_constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
+    east_constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
+    west_constraints: SeatConstraintsModel = Field(default_factory=SeatConstraintsModel)
+    num_samples: int = Field(1000, ge=1, le=5000)
+
+
+class OpeningLeadSimulateMoreRequest(BaseModel):
+    # Same reasoning as StartSuggestionsRequest.max_attempts: raises the
+    # deal-search budget above the sampler's default for a retry after an
+    # earlier attempt only found some of the requested samples.
+    max_attempts: Optional[int] = Field(None, ge=1_000, le=5_000_000)
+
+
 class PlayCardRequest(BaseModel):
     seat: str
     card: str

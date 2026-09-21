@@ -1,0 +1,202 @@
+"""Defense mode, phase 1: a stateless opening-lead analyzer. Unlike
+routes_game.py, there's no persisted Game/TrickState here -- an analysis is
+just South's hand + the contract + three seats' bidding constraints, and
+"simulate more" just re-runs the same analysis with another batch of
+samples, weighted-merged into the last result. `analysis_id` exists purely
+so a "simulate more" call doesn't have to resend the whole request; it maps
+to nothing more than the immutable OpeningLeadRequest built at /analyze
+time."""
+import threading
+import uuid
+from dataclasses import replace
+
+from fastapi import APIRouter, HTTPException
+from endplay.types import Deal, Player
+
+from backend.app.domain.errors import DomainError
+from backend.app.domain.opening_lead import (
+    OpeningLeadRequest,
+    build_opening_lead_request,
+    run_opening_lead_analysis,
+)
+from backend.app.domain.sampler import DealSampler
+from backend.app.domain.solver import DDSolver
+
+from .constraint_building import build_seat_constraints
+from .merge_utils import merge_trick_distributions, merge_weighted
+from .schemas import (
+    OpeningLeadAnalyzeRequest,
+    OpeningLeadSimulateMoreRequest,
+    card_to_str,
+    str_to_seat,
+    str_to_strain,
+)
+
+router = APIRouter(prefix="/api/opening-lead", tags=["opening-lead"])
+
+_sampler = DealSampler()
+_solver = DDSolver()
+
+# Single-process, localhost-only tool -- see routes_game.py's identical
+# reasoning for _games. analysis_id is a real identifier so this could grow
+# multi-session support later without a rewrite.
+_analyses: dict[str, OpeningLeadRequest] = {}
+
+_jobs: dict[str, dict] = {}
+_jobs_lock = threading.Lock()
+_active_job_by_analysis: dict[str, str] = {}
+_accumulated_by_analysis: dict[str, dict] = {}
+
+
+def _cancel_active_job(analysis_id: str) -> None:
+    with _jobs_lock:
+        job_id = _active_job_by_analysis.get(analysis_id)
+        if job_id is None:
+            return
+        job = _jobs.get(job_id)
+        if job is not None and job["status"] in ("sampling", "running"):
+            job["cancel_event"].set()
+
+
+def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.Event, analysis_id: str, accumulate: bool) -> None:
+    try:
+        for kind, payload in run_opening_lead_analysis(request, _sampler, _solver, cancel_event):
+            with _jobs_lock:
+                job = _jobs[job_id]
+                if kind == "progress":
+                    completed, total = payload
+                    job["status"] = "running"
+                    job["completed"] = completed
+                    job["total"] = total
+                elif kind == "cancelled":
+                    job["status"] = "cancelled"
+                else:
+                    new_leads = [
+                        {
+                            "card": card_to_str(s.card),
+                            "avg_tricks": s.avg_tricks,
+                            "make_pct": s.make_pct,
+                            "trick_distribution": {str(k): v for k, v in s.trick_distribution.items()},
+                        }
+                        for s in payload.leads
+                    ]
+                    new_count = payload.sample_count
+
+                    prev = _accumulated_by_analysis.get(analysis_id) if accumulate else None
+                    if prev:
+                        leads, merged_count = merge_weighted(
+                            prev["leads"], prev["sample_count"], new_leads, new_count,
+                            ("avg_tricks", "make_pct"),
+                        )
+                        merged_dist = merge_trick_distributions(
+                            prev["leads"], prev["sample_count"], new_leads, new_count,
+                        )
+                        for lead in leads:
+                            lead["trick_distribution"] = merged_dist.get(lead["card"], {})
+                    else:
+                        leads, merged_count = new_leads, new_count
+
+                    leads.sort(key=lambda lead: (-lead["avg_tricks"], lead["card"]))
+
+                    job["status"] = "done"
+                    job["leads"] = leads
+                    job["warning"] = payload.warning
+                    job["sample_count"] = merged_count
+                    _accumulated_by_analysis[analysis_id] = {"leads": leads, "sample_count": merged_count}
+    except DomainError as e:
+        with _jobs_lock:
+            _jobs[job_id]["status"] = "error"
+            _jobs[job_id]["message"] = str(e)
+
+
+def _start_job(analysis_id: str, request: OpeningLeadRequest, accumulate: bool) -> str:
+    _cancel_active_job(analysis_id)
+    job_id = uuid.uuid4().hex
+    cancel_event = threading.Event()
+    with _jobs_lock:
+        _jobs[job_id] = {
+            "status": "sampling",
+            "completed": 0,
+            "total": request.num_samples,
+            "cancel_event": cancel_event,
+        }
+        _active_job_by_analysis[analysis_id] = job_id
+    threading.Thread(
+        target=_run_job,
+        args=(job_id, request, cancel_event, analysis_id, accumulate),
+        daemon=True,
+    ).start()
+    return job_id
+
+
+@router.post("/analyze")
+def analyze(request: OpeningLeadAnalyzeRequest) -> dict:
+    try:
+        strain = str_to_strain(request.strain)
+        declarer = str_to_seat(request.declarer)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if declarer is not Player.east:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "opening-lead analysis only applies when South is on lead (East as declarer) -- "
+                "when West declares, North (your partner) makes the opening lead instead, which "
+                "this tool doesn't cover yet"
+            ),
+        )
+
+    north_constraints = build_seat_constraints(request.north_constraints, Player.north, "north_constraints", strain)
+    east_constraints = build_seat_constraints(request.east_constraints, Player.east, "east_constraints", strain)
+    west_constraints = build_seat_constraints(request.west_constraints, Player.west, "west_constraints", strain)
+
+    probe = Deal()
+    try:
+        probe.south = request.south_hand
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail={"errors": [{"field": "south_hand", "message": str(e)}]})
+    if len(probe.south) != 13:
+        raise HTTPException(
+            status_code=422,
+            detail={"errors": [{"field": "south_hand", "message": f"expected 13 cards, found {len(probe.south)}"}]},
+        )
+
+    lead_request = build_opening_lead_request(
+        south_hand=request.south_hand,
+        trump=strain,
+        level=request.level,
+        north_constraints=north_constraints,
+        east_constraints=east_constraints,
+        west_constraints=west_constraints,
+        num_samples=request.num_samples,
+    )
+
+    analysis_id = uuid.uuid4().hex
+    _analyses[analysis_id] = lead_request
+    job_id = _start_job(analysis_id, lead_request, accumulate=False)
+    return {"analysis_id": analysis_id, "job_id": job_id}
+
+
+@router.post("/{analysis_id}/simulate-more")
+def simulate_more(
+    analysis_id: str, request_body: OpeningLeadSimulateMoreRequest = OpeningLeadSimulateMoreRequest()
+) -> dict:
+    lead_request = _analyses.get(analysis_id)
+    if lead_request is None:
+        raise HTTPException(status_code=404, detail=f"no such analysis: {analysis_id}")
+    if request_body.max_attempts is not None:
+        lead_request = replace(lead_request, max_attempts=request_body.max_attempts)
+        _analyses[analysis_id] = lead_request
+    job_id = _start_job(analysis_id, lead_request, accumulate=True)
+    return {"job_id": job_id}
+
+
+@router.get("/{analysis_id}/poll/{job_id}")
+def poll(analysis_id: str, job_id: str) -> dict:
+    if analysis_id not in _analyses:
+        raise HTTPException(status_code=404, detail=f"no such analysis: {analysis_id}")
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail=f"no such job: {job_id}")
+        return {k: v for k, v in job.items() if k != "cancel_event"}

@@ -10,6 +10,7 @@ from backend.app.domain.errors import DomainError
 from backend.app.domain.game import Game, run_suggestions
 
 from .constraint_building import build_seat_constraints, seat_constraints_to_dict
+from .merge_utils import merge_trick_distributions, merge_weighted
 from .schemas import (
     CardHoldingModel,
     CardSuggestionModel,
@@ -91,29 +92,6 @@ def _clear_accumulator(game_id: str) -> None:
         _accumulated_by_game.pop(game_id, None)
 
 
-def _merge_weighted(
-    prev_items: list[dict], prev_count: int, new_items: list[dict], new_count: int, fields: tuple[str, ...]
-) -> tuple[list[dict], int]:
-    """Combines two batches of per-card percentage/average results into a
-    single sample-count-weighted result, e.g. avg_tricks or make_pct for the
-    same card across two separate simulation runs. A card missing from one
-    batch (e.g. a holding-probability entry that was 100%/0% -- and so
-    omitted -- in one batch purely by small-sample chance) contributes 0 for
-    that batch's share; rare, and only slightly under-weights that one card
-    in that edge case."""
-    total = prev_count + new_count
-    if total == 0:
-        return [], 0
-    sums: dict[str, dict[str, float]] = {}
-    for items, count in ((prev_items, prev_count), (new_items, new_count)):
-        for item in items:
-            entry = sums.setdefault(item["card"], {f: 0.0 for f in fields})
-            for f in fields:
-                entry[f] += item[f] * count
-    merged = [{"card": card, **{f: v / total for f, v in vals.items()}} for card, vals in sums.items()]
-    return merged, total
-
-
 def _merge_suit_length_stats(
     prev_items: list[dict], prev_count: int, new_items: list[dict], new_count: int
 ) -> tuple[list[dict], int]:
@@ -150,26 +128,6 @@ def _merge_suit_length_stats(
         for suit, vals in sums.items()
     ]
     return merged, total
-
-
-def _merge_trick_distributions(
-    prev_items: list[dict], prev_count: int, new_items: list[dict], new_count: int
-) -> dict[str, dict[str, float]]:
-    """Merges each card's trick_distribution (tricks -> %) across two
-    batches, sample-count-weighted. Returns {card: {tricks: pct}}, meant to
-    be stitched back onto the _merge_weighted-computed avg_tricks/make_pct
-    for the same cards -- kept separate from _merge_weighted since that
-    helper only handles flat scalar fields, not a nested distribution."""
-    total = prev_count + new_count
-    if total == 0:
-        return {}
-    sums: dict[str, dict[str, float]] = {}
-    for items, count in ((prev_items, prev_count), (new_items, new_count)):
-        for item in items:
-            entry = sums.setdefault(item["card"], {})
-            for tricks, pct in item.get("trick_distribution", {}).items():
-                entry[tricks] = entry.get(tricks, 0.0) + pct * count
-    return {card: {t: v / total for t, v in dist.items()} for card, dist in sums.items()}
 
 
 def _get_game(game_id: str) -> Game:
@@ -378,16 +336,16 @@ def _run_suggestions_job(job_id, request, sampler, solver, cancel_event, game_id
 
                     prev = _accumulated_by_game.get(game_id) if accumulate else None
                     if prev:
-                        suggestions, _ = _merge_weighted(
+                        suggestions, _ = merge_weighted(
                             prev["suggestions"], prev["sample_count"], new_suggestions, new_count,
                             ("avg_tricks", "make_pct"),
                         )
-                        merged_dist = _merge_trick_distributions(
+                        merged_dist = merge_trick_distributions(
                             prev["suggestions"], prev["sample_count"], new_suggestions, new_count,
                         )
                         for s in suggestions:
                             s["trick_distribution"] = merged_dist.get(s["card"], {})
-                        holdings, _ = _merge_weighted(
+                        holdings, _ = merge_weighted(
                             prev["holding_probabilities"], prev["sample_count"], new_holdings, new_count,
                             ("west_pct", "east_pct"),
                         )

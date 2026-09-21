@@ -636,9 +636,47 @@ const Api = (() => {
     }
   }
 
+  // Same polling shape/reasoning as pollSuggestions, for the stateless
+  // opening-lead analyzer: onDone(leads, warning, sampleCount).
+  async function pollOpeningLead(analysisId, jobId, onProgress, onDone, onError, shouldContinue) {
+    try {
+      const poll = async () => {
+        if (!shouldContinue()) return;
+        const resp = await fetch(`/api/opening-lead/${analysisId}/poll/${jobId}`);
+        if (!resp.ok) {
+          onError(new Error(`polling opening-lead analysis failed (${resp.status})`));
+          return;
+        }
+        const body = await resp.json();
+        if (!shouldContinue()) return;
+        if (body.status === "sampling") {
+          onProgress(null, null);
+          setTimeout(poll, 120);
+        } else if (body.status === "running") {
+          onProgress(body.completed, body.total);
+          setTimeout(poll, 120);
+        } else if (body.status === "done") {
+          onDone(body.leads, body.warning, body.sample_count || 0);
+        } else if (body.status === "cancelled") {
+          // superseded by a later "simulate more" call; quiet no-op
+        } else {
+          onError(new Error(body.message || "opening-lead analysis failed"));
+        }
+      };
+      poll();
+    } catch (err) {
+      onError(err);
+    }
+  }
+
   return {
     validateConstraint: (seat, text) =>
       request("POST", "/api/constraints/validate", { seat, text }),
+
+    analyzeOpeningLead: (payload) => request("POST", "/api/opening-lead/analyze", payload),
+    simulateMoreOpeningLead: (analysisId, maxAttempts) =>
+      request("POST", `/api/opening-lead/${analysisId}/simulate-more`, { max_attempts: maxAttempts || null }),
+    pollOpeningLead,
 
     setupGame: (payload) => request("POST", "/api/game/setup", payload),
 

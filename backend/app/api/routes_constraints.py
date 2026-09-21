@@ -29,8 +29,8 @@ def validate_constraint(request: ConstraintValidateRequest) -> ConstraintValidat
         seat = str_to_seat(request.seat)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    if seat.name not in ("east", "west"):
-        raise HTTPException(status_code=422, detail="constraints can only be validated for East/West")
+    if seat.name not in ("north", "east", "west"):
+        raise HTTPException(status_code=422, detail="constraints can only be validated for North/East/West")
 
     trump = None
     if request.strain:

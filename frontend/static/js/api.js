@@ -347,26 +347,33 @@ function addHcpInSuitRow(container, initial, onChange) {
   if (onChange) onChange();
 }
 
-// Appends a small "Clear" button right after `input` (or after its
-// enclosing <label>, if any -- these hand fields are all `<label>text
-// <input></label>`, and per the dropdown <label>-wrapping pitfall
-// elsewhere in this file, a button placed INSIDE a label is best avoided
-// even though the actual forwarding behavior that bites custom dropdowns
-// doesn't apply to a real nested <button>) that resets its value and
-// clears `errorId`'s error text -- used for the hand-entry fields across
-// all three tabs' setup forms.
-function addClearHandButton(input, errorId) {
+// Appends a single small "Clear" button right after the LAST field's
+// input (or its enclosing <label>, if any -- these hand fields are all
+// `<label>text <input></label>`, and per the dropdown <label>-wrapping
+// pitfall elsewhere in this file, a button placed INSIDE a label is best
+// avoided even though the actual forwarding behavior that bites custom
+// dropdowns doesn't apply to a real nested <button>) that resets every
+// field passed in and clears each one's error text -- used for the
+// hand-entry fields across all three tabs' setup forms. Takes an array of
+// {input, errorId} so declaring/defense's two hand fields share ONE
+// button that clears both, instead of a separate button per field
+// (confirmed the separate-buttons version was confusing -- clicking one
+// looked like it should reset the whole "Hands" fieldset).
+function addClearHandsButton(fields) {
   const button = document.createElement("button");
   button.type = "button";
   button.className = "clear-button clear-hand-button";
-  button.textContent = "Clear";
+  button.textContent = fields.length > 1 ? "Clear hands" : "Clear";
   button.addEventListener("click", () => {
-    input.value = "";
-    const errorEl = document.getElementById(errorId);
-    if (errorEl) errorEl.textContent = "";
+    fields.forEach(({ input, errorId }) => {
+      input.value = "";
+      const errorEl = document.getElementById(errorId);
+      if (errorEl) errorEl.textContent = "";
+    });
   });
-  const label = input.closest("label");
-  (label || input).insertAdjacentElement("afterend", button);
+  const lastInput = fields[fields.length - 1].input;
+  const label = lastInput.closest("label");
+  (label || lastInput).insertAdjacentElement("afterend", button);
 }
 
 // Builds the full set of structured constraint fields (suit-length grid,

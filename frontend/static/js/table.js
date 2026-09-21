@@ -647,19 +647,26 @@ function updateCompassColumnWidth() {
   const northPanelShift = middleWidth / 2 + columnGap + columnWidth / 2;
   compass.style.setProperty("--north-panel-shift", `${northPanelShift}px`);
 
-  // Caps how tall the odds panel (which opens upward from North) can grow
-  // before it would start overlapping the header bar -- confirmed directly
-  // that it could reach the header on a wide/early-trick hand otherwise.
-  // Computed from actual page layout (header's bottom edge to North's own
-  // top edge) rather than a fixed guess, since that gap depends on the
-  // page's own content above the compass. Since the panel's WIDTH is
-  // already capped and wrapped (never overflows sideways), overflow-y:auto
-  // here is safe -- it only ever scrolls vertically in the rare case
-  // content doesn't fit the available gap, never horizontally.
-  const headerRect = document.querySelector(".app-header").getBoundingClientRect();
+  // Caps how tall the odds panel (which now opens DOWNWARD from North,
+  // like every other seat's) can grow before it would start covering
+  // South's own clickable hand -- see the .seat-north > .odds-panel CSS
+  // comment for why this is anchored to the compass's own middle-row gap
+  // (North's bottom edge to South's top edge) rather than the space above
+  // the compass, which sounded generous but was almost entirely eaten by
+  // the autoplay/highlight/history control rows in real layouts. Computed
+  // from actual page layout rather than a fixed guess, since that gap
+  // depends on the current hand's content (West/East's own hand/summary
+  // column lives in this same row). Since the panel's WIDTH is already
+  // capped and wrapped (never overflows sideways), overflow-y:auto here is
+  // safe -- it only ever scrolls vertically in the rare case content
+  // doesn't fit the available gap, never horizontally. No Math.max floor
+  // here: a floor can only force the panel PAST the real available gap,
+  // breaking the no-overlap guarantee on a short middle row instead of
+  // just looking cramped.
   const seatNorthRect = document.getElementById("seat-north").getBoundingClientRect();
+  const seatSouthRect = document.getElementById("seat-south").getBoundingClientRect();
   const oddsMargin = 12;
-  const oddsMaxHeight = Math.max(80, seatNorthRect.top - headerRect.bottom - oddsMargin);
+  const oddsMaxHeight = Math.max(0, seatSouthRect.top - seatNorthRect.bottom - oddsMargin);
   compass.style.setProperty("--north-odds-max-height", `${oddsMaxHeight}px`);
 }
 
@@ -711,7 +718,12 @@ function renderAll(state) {
 
   // South is always the known, real hand -- rendered directly, never
   // toggled against a summary role the way N/E/W are (they can each play
-  // either role depending on the current mode/declarer).
+  // either role depending on the current mode/declarer). Only the label
+  // varies: when East declares, South is on lead for trick 1 (East's LHO)
+  // instead of just defending on the side -- called out explicitly since
+  // it's easy to miss that South leads at all in that case.
+  document.getElementById("seat-label-south").textContent =
+    state.declarer === "E" ? "South (you, opening leader)" : "South (you)";
   renderHand("hand-south", state.known_hands.S, "S", state);
 
   ["N", "E", "W"].forEach((seat) => {

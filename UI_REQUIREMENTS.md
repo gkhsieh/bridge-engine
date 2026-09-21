@@ -158,23 +158,51 @@ Confirmed directly, in this order:
    safe for North specifically, since North is horizontally centered
    right over South's clickable cards, not off to the side over empty
    margin.
-3. The **odds panel** (informational only, no clickable content) opens
-   **upward** instead (`bottom:100%`) and gets `pointer-events:none` --
-   confirmed this can still reach the undo/redo controls row above the
-   compass in the wide/early-trick case, and without `pointer-events:
-   none` it silently ate clicks meant for "Undo trick".
-4. The **record panel** (the only way to record North's actual play --
+3. Tried opening the **odds panel** (informational only, no clickable
+   content) **upward** instead (`bottom:100%`) with `pointer-events:none`,
+   capped to the gap between the page header and the compass -- this
+   *looked* like a generous ~200px+ of room, but that gap is almost
+   entirely eaten by the autoplay/highlight/history control rows sitting
+   in between; confirmed directly there's only ~15px of genuinely free
+   space above the compass on a real page. Capping to the true gap made
+   the panel an unreadable sliver on basically every hand; not capping to
+   it (or flooring the height, an earlier attempt) made it silently cover
+   those control rows instead -- `pointer-events:none` kept them
+   clickable through the panel, but didn't stop the panel from visually
+   covering them, and also made any content that overflowed the height
+   cap permanently unscrollable (can't scroll what you can't click into).
+   Both are real bugs, not a rare/wide-hand edge case.
+4. Opens **downward** instead (the ordinary `top:100%`, same as every
+   other seat's odds panel), capped to the compass's own middle-row gap
+   (North's bottom edge to South's top edge -- computed live in
+   `updateCompassColumnWidth`, since West/East's whole hand/summary
+   column already lives in that row). This gap is typically 250px+,
+   because it's real page content (a compass row), not empty margin above
+   the header -- capping to it (`overflow-y:auto` as the release valve for
+   the rare case content still doesn't fit) guarantees the panel never
+   reaches South's clickable hand, the same guarantee direction 3 was
+   chasing, just anchored to a gap that's actually usable.
+   `pointer-events` is left at the default (auto): now that the height
+   cap guarantees no overlap with anything clickable, there's nothing left
+   for click-passthrough to protect, and enabling it is what makes a rare
+   overflow actually scrollable instead of silently cut off.
+5. The **record panel** (the only way to record North's actual play --
    must always be reliably clickable) keeps the ordinary downward
-   `top:100%` opening instead, same as West/East's own record-panel:
+   `top:100%` opening, uncapped, same as West/East's own record-panel:
    confirmed opening it upward could push it entirely above the viewport,
-   unclickable. This is safe downward because whichever OTHER seat's hand
+   unclickable. This is safe uncapped because whichever OTHER seat's hand
    it might visually overlap is never itself clickable at that exact
-   moment (only one seat is ever interactive at a time).
+   moment (only one seat is ever interactive at a time) -- unlike the odds
+   panel, it doesn't need a height cap because it isn't reachable at the
+   same time South's hand is.
 
-**Rule:** North's odds-panel and record-panel are NOT symmetric with each
-other the way West's and East's own two panels are -- one opens up, one
-opens down, for the reasons above. Don't "fix" this into matching without
-re-confirming both directly with Playwright.
+**Rule:** North's odds-panel and record-panel now both open downward, but
+are still NOT identical: the odds panel is height-capped (via
+`--north-odds-max-height`) and scrollable since it can be shown at the
+same time as South's clickable hand; the record panel is uncapped since
+it never is. Don't remove the odds panel's cap without re-confirming with
+Playwright that it still can't reach South's hand on a wide/early-trick
+hand.
 
 ## CSS overflow gotcha (has caused 3 separate bugs so far)
 

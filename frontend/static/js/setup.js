@@ -26,8 +26,10 @@ initCustomSelect(
   document.getElementById("on-lead")
 );
 
-addClearHandButton(document.getElementById("north-hand"), "north-hand-error");
-addClearHandButton(document.getElementById("south-hand"), "south-hand-error");
+addClearHandsButton([
+  { input: document.getElementById("north-hand"), errorId: "north-hand-error" },
+  { input: document.getElementById("south-hand"), errorId: "south-hand-error" },
+]);
 
 document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
   const seat = fieldset.dataset.seat; // "E" or "W"

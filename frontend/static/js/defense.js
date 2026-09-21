@@ -33,8 +33,10 @@ initCustomSelect(
   document.getElementById("df-declarer")
 );
 
-addClearHandButton(document.getElementById("df-south-hand"), "df-south-hand-error");
-addClearHandButton(document.getElementById("df-dummy-hand"), "df-dummy-hand-error");
+addClearHandsButton([
+  { input: document.getElementById("df-south-hand"), errorId: "df-south-hand-error" },
+  { input: document.getElementById("df-dummy-hand"), errorId: "df-dummy-hand-error" },
+]);
 
 // The declarer's own constraint box always validates its free text as
 // seat "E" internally -- harmless, since a constraint string's syntax
@@ -221,28 +223,33 @@ function dfApplyDeclarer(declarer) {
   dfSyncOpeningLead();
 }
 
-// The Opening Lead tab only ever covers South-on-lead hands (its own
-// backend schema literally only supports declarer="E" -- see
-// OpeningLeadAnalyzeRequest), so copying its South hand/East/North boxes
-// into Defense mode only makes sense when Defense's own declarer is also
-// East -- otherwise "declarer" and "partner" here wouldn't line up with
-// what Opening Lead actually analyzed.
-function dfUpdateCopyButtonState() {
-  document.getElementById("df-copy-from-opening-lead-button").disabled =
-    document.getElementById("df-declarer").value !== "E";
-}
-dfUpdateCopyButtonState();
-
 document.getElementById("df-declarer").addEventListener("change", (e) => {
   dfApplyDeclarer(e.target.value);
-  dfUpdateCopyButtonState();
 });
 
+// The Opening Lead tab only ever covers South-on-lead hands (its own
+// backend schema literally only supports declarer="E" -- see
+// OpeningLeadAnalyzeRequest), so copying its East/North constraint boxes
+// only lines up with Defense's own East/North boxes when declarer is also
+// East here. Left enabled regardless, though -- East and West are mirror
+// images of the same hand (just swap which side is dummy), and a user
+// simming from their partner's perspective may still want South's hand
+// and the opening lead pulled across even with West as declarer; only the
+// constraint copy is skipped in that case.
 document.getElementById("df-copy-from-opening-lead-button").addEventListener("click", () => {
   document.getElementById("df-south-hand").value = document.getElementById("ol-south-hand").value;
   document.getElementById("df-south-hand-error").textContent = "";
-  copyConstraintFields("ole", "dfd");
-  copyConstraintFields("oln", "dfn");
+  if (document.getElementById("df-declarer").value === "E") {
+    copyConstraintFields("ole", "dfd");
+    copyConstraintFields("oln", "dfn");
+  }
+  // Auto-fill the opening lead with whichever card Opening Lead's own
+  // analysis found gives the defense the best chance of setting the
+  // contract (highest "Set %"), if that analysis has actually been run.
+  if (olLastLeads.length) {
+    const best = olLastLeads.reduce((a, b) => (b.make_pct > a.make_pct ? b : a));
+    document.getElementById("df-opening-lead").value = best.card;
+  }
   // The partner (North) box's known cards may have just changed, which
   // feeds the opening-lead field's own known-cards ledger -- keep them in
   // sync rather than leaving a stale auto-added entry behind.

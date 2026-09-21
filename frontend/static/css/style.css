@@ -164,7 +164,7 @@ legend {
   flex-wrap: wrap;
   width: max-content;
   max-width: 100%;
-  margin: 16px auto 0;
+  margin: 0 auto 16px;
 }
 .copy-from-opening-lead-row button {
   padding: 6px 12px;
@@ -175,9 +175,7 @@ legend {
   cursor: pointer;
   white-space: nowrap;
 }
-.copy-from-opening-lead-row button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.copy-from-opening-lead-row button:disabled { opacity: 0.5; cursor: default; }
-.copy-from-opening-lead-row .hint { margin: 0; }
+.copy-from-opening-lead-row button:hover { border-color: var(--accent); color: var(--accent); }
 
 /* A native <select>'s open dropdown is drawn by the OS on Windows
    Chrome/Edge, which ignores page CSS for hover/selected-option colors
@@ -802,44 +800,41 @@ input[type="text"], input[type="number"], select, textarea {
 .seat-north > .odds-panel.odds-panel-side-east {
   transform: translateX(calc(-50% + var(--north-panel-shift, 0px)));
 }
-/* Opens UPWARD, unlike the base rule's top:100%: North sits directly
-   above South, so a wide-hand/early-trick odds panel tall enough to need
-   wrapping (see above) would otherwise land on top of South's own
-   clickable hand right when the user needs to click it (the odds panel
-   shows exactly while South is deciding a card) -- confirmed directly,
-   this blocked real clicks, not just a cosmetic overlap. Opening upward
-   instead overlaps the page's control row above the compass in that same
-   rare case, which the user doesn't need to click mid-decision. The
-   record panel (the ONLY way to record North's own actual play -- must
-   always be reliably clickable, never allowed to scroll off-screen) keeps
-   the base rule's top:100% instead, matching West/East's own record-panel
-   precedent of occasionally overlapping the row below in the same rare
-   wide-early-trick case -- confirmed directly that opening upward here
-   could push it entirely above the viewport, unreachable without the test
-   finding it by scroll. */
+/* An earlier version opened this UPWARD (bottom:100%) instead of the base
+   rule's top:100%, reasoning that a wide/early-trick odds panel tall
+   enough to need wrapping would otherwise land on top of South's own
+   clickable hand. That measured the wrong gap, though: capped to the
+   space between the page header and the compass, which LOOKS generous
+   (200+px) but is almost entirely eaten by the autoplay/highlight/history
+   control rows in between -- confirmed directly there's only ~15px of
+   actual free space above the compass on a real page, versus 300+px in
+   the compass's own middle row between North's bottom edge and South's
+   top edge (where West/East's whole hand+summary column already lives).
+   Opening upward there either had to cap to ~15px (unreadably short, even
+   though it finally stopped covering the header/controls) or ignore the
+   real gap and cover those controls anyway -- which is what "clips into
+   the top" turned out to mean, not a rare/wide-hand edge case but the
+   normal case. Opening downward and capping to the ACTUAL middle-row gap
+   (North's own bottom edge to South's top edge, computed in table.js's
+   updateCompassColumnWidth) gets both: no overlap with South's hand
+   (guaranteed by the cap, same technique as before, not by direction) and
+   a plausible amount of real room the rest of the time. */
 .seat-north > .odds-panel {
-  top: auto;
-  bottom: 100%;
-  margin-top: 0;
-  margin-bottom: 6px;
-  /* This panel has no interactive content at all (just badges -- unlike
-     the summary panel's hover-reveal suit-expected-count popovers), so it
-     can safely let clicks pass through to whatever it's overlapping.
-     Needed in practice: opening upward can still reach the undo/redo
-     controls row above the compass in the wide/early-trick case (see the
-     comment above), and without this it intercepted clicks meant for
-     "Undo trick" -- confirmed directly. */
-  pointer-events: none;
-  /* --north-odds-max-height (table.js) is the actual gap between the
-     header's bottom edge and North's own top edge -- capping to it (with
-     overflow-y:auto as the release valve for the rare case content
-     doesn't fit) is what actually GUARANTEES this never overlaps the
-     header, rather than just making it less likely. Deliberately not
-     "never scroll" here despite the project's usual rule against it: the
-     width is already capped and wrapped so nothing can overflow
-     horizontally (the overflow-x/y coupling gotcha this project has hit
-     before doesn't apply), and unlike a hand or a record panel, there's
-     no card here the user ever needs to click that scrolling could hide. */
+  /* --north-odds-max-height (table.js) is that middle-row gap -- capping
+     to it (with overflow-y:auto as the release valve for the rare case
+     content still doesn't fit) is what actually GUARANTEES this never
+     overlaps South's hand, rather than just making it less likely.
+     Deliberately not "never scroll" here despite the project's usual rule
+     against it: the width is already capped and wrapped so nothing can
+     overflow horizontally (the overflow-x/y coupling gotcha this project
+     has hit before doesn't apply), and unlike a hand or a record panel,
+     there's no card here the user ever needs to click that scrolling
+     could hide. pointer-events stays at the default (auto) so the rare
+     overflow case is actually reachable by scrolling, not just visually
+     truncated -- confirmed directly that pointer-events:none (needed by
+     the old upward-opening version to let clicks reach the controls it
+     covered) also blocked scrolling into any cut-off content, which is
+     what "bottom is cut off" turned out to mean. */
   max-height: var(--north-odds-max-height, 300px);
   overflow-y: auto;
 }
@@ -1084,7 +1079,12 @@ input[type="text"], input[type="number"], select, textarea {
 /* Marks a trick that has an abandoned branch (an old line left behind by
    undoing and playing something else instead -- see Game.branch_points) --
    click-toggled (not hover, unlike .trick-popover above), since its own
-   dropdown holds genuinely clickable alternatives, not just a preview. */
+   dropdown holds genuinely clickable alternatives, not just a preview.
+   z-index must beat .trick-popover's own 10 -- it sits at the chip's
+   corner, inside .trick-popover's hover-reveal area, so a lower z-index
+   here left the marker visually covered (and unclickable) by the popover
+   the instant you hovered the chip to find it: confirmed directly this is
+   what made the dropdown seem to not exist at all. */
 .branch-marker {
   position: absolute;
   top: -5px;
@@ -1100,7 +1100,7 @@ input[type="text"], input[type="number"], select, textarea {
   padding: 0;
   border: 1px solid white;
   cursor: pointer;
-  z-index: 7;
+  z-index: 11;
 }
 .branch-marker:hover { filter: brightness(1.15); }
 .branch-dropdown {
@@ -1116,7 +1116,7 @@ input[type="text"], input[type="number"], select, textarea {
   border-radius: 6px;
   padding: 8px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
-  z-index: 11;
+  z-index: 12;
 }
 /* Per the [hidden] gotcha (see UI_REQUIREMENTS.md): this sets display, so
    without this explicit override, JS setting .hidden on it would have no
@@ -1212,8 +1212,9 @@ input[type="text"], input[type="number"], select, textarea {
    compass. position:relative on the wrap (not the whole seat) anchors the
    panel precisely to the button instead of the seat's full width. z-index
    is deliberately higher than everything else that can overlap a seat
-   (odds/record panels: 5, trick-popover: 10, card-trick-popover: 15,
-   custom-select-list: 20) so it's always on top when open, per feedback. */
+   (odds/record panels: 5, trick-popover: 10, branch-marker: 11,
+   branch-dropdown: 12, card-trick-popover: 15, custom-select-list: 20) so
+   it's always on top when open, per feedback. */
 .edit-info-wrap { position: relative; }
 
 .edit-info-button {

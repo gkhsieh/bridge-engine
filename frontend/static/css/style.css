@@ -1123,5 +1123,41 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .ol-results-table tbody tr:last-child td { border-bottom: none; }
 .ol-lead-cards { display: flex; gap: 4px; justify-content: center; align-items: center; }
-.ol-freq-cell { font-size: 0.85rem; color: var(--muted); padding-left: 6px; padding-right: 6px; cursor: default; }
+
+.ol-sortable-th { cursor: pointer; user-select: none; }
+.ol-sortable-th:hover { color: var(--accent); }
+.ol-sort-arrow { font-size: 0.7rem; }
+
+/* Instant hover tooltip for a frequency cell's exact deal count (e.g.
+   "500/1000") -- a plain `title` attribute works but Chrome/Edge delay it
+   by ~1s, so this uses the same CSS-only :hover-reveal pattern as
+   .card-trick-popover elsewhere, which shows immediately. */
+.ol-freq-cell {
+  position: relative;
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding-left: 6px;
+  padding-right: 6px;
+  cursor: default;
+}
+.ol-freq-tooltip {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  color: var(--ink);
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  z-index: 20;
+}
+.ol-freq-cell:hover .ol-freq-tooltip { display: block; }
+
 .ol-best-row { background: #fff6d9; }

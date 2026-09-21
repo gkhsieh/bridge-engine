@@ -146,6 +146,31 @@ function olShowWarning(message) {
 
 const OL_MAX_TRICKS = 13;
 
+// Remembers the last-rendered raw data (untouched by sort) so clicking a
+// sortable header can just re-render in a new order without re-fetching.
+let olLastLeads = [];
+let olLastSampleCount = 0;
+let olSortState = { column: "avg_tricks", direction: "desc" }; // matches the backend's own default order
+
+function olCompareCards(a, b) {
+  const sa = SUIT_ORDER.indexOf(a[0]);
+  const sb = SUIT_ORDER.indexOf(b[0]);
+  if (sa !== sb) return sa - sb;
+  return RANK_ORDER.indexOf(a[1]) - RANK_ORDER.indexOf(b[1]);
+}
+
+const OL_SORT_COMPARATORS = {
+  lead: (a, b) => olCompareCards(a.card, b.card),
+  avg_tricks: (a, b) => a.avg_tricks - b.avg_tricks,
+  make_pct: (a, b) => a.make_pct - b.make_pct,
+};
+
+function olSortedLeads(leads) {
+  const compare = OL_SORT_COMPARATORS[olSortState.column];
+  const sorted = [...leads].sort(compare);
+  return olSortState.direction === "asc" ? sorted : sorted.reverse();
+}
+
 function olBuildResultsHeader() {
   const thead = document.getElementById("ol-results-head");
   thead.innerHTML = "";
@@ -158,11 +183,39 @@ function olBuildResultsHeader() {
     return el;
   }
 
+  // Ascending is the more useful default first-click direction for "Lead"
+  // (spades-to-clubs, ace-to-two), descending for the two numeric columns
+  // (best leads first) -- matches how each column already reads.
+  const SORT_DEFAULT_DIRECTION = { lead: "asc", avg_tricks: "desc", make_pct: "desc" };
+
+  function sortableTh(text, column, rowSpan) {
+    const el = th("", rowSpan);
+    el.className = "ol-sortable-th";
+    const label = document.createElement("span");
+    label.textContent = text;
+    el.appendChild(label);
+    if (olSortState.column === column) {
+      const arrow = document.createElement("span");
+      arrow.className = "ol-sort-arrow";
+      arrow.textContent = olSortState.direction === "asc" ? " ▲" : " ▼";
+      el.appendChild(arrow);
+    }
+    el.addEventListener("click", () => {
+      if (olSortState.column === column) {
+        olSortState.direction = olSortState.direction === "asc" ? "desc" : "asc";
+      } else {
+        olSortState = { column, direction: SORT_DEFAULT_DIRECTION[column] };
+      }
+      olRenderResults(olLastLeads, olLastSampleCount);
+    });
+    return el;
+  }
+
   const row1 = document.createElement("tr");
   row1.append(
-    th("Lead", 2),
-    th("Avg. defense tricks", 2),
-    th("Set %", 2),
+    sortableTh("Lead", "lead", 2),
+    sortableTh("Avg. defense tricks", "avg_tricks", 2),
+    sortableTh("Set %", "make_pct", 2),
     th("Frequency of Tricks Taken", 1, OL_MAX_TRICKS + 1)
   );
   thead.appendChild(row1);
@@ -175,13 +228,15 @@ function olBuildResultsHeader() {
 }
 
 function olRenderResults(leads, sampleCount) {
+  olLastLeads = leads;
+  olLastSampleCount = sampleCount;
   olBuildResultsHeader();
   const body = document.getElementById("ol-results-body");
   body.innerHTML = "";
   const bestTricks = leads.length ? Math.max(...leads.map((l) => l.avg_tricks)) : 0;
   const EPS = 1e-9;
 
-  leads.forEach((lead) => {
+  olSortedLeads(leads).forEach((lead) => {
     const row = document.createElement("tr");
     if (lead.avg_tricks >= bestTricks - EPS) row.classList.add("ol-best-row");
 
@@ -208,12 +263,17 @@ function olRenderResults(leads, sampleCount) {
     for (let tricks = 0; tricks <= OL_MAX_TRICKS; tricks++) {
       const cell = document.createElement("td");
       cell.className = "ol-freq-cell";
-      const pct = dist[tricks] || 0;
-      cell.textContent = `${pct.toFixed(1)}%`;
+      const rawPct = dist[tricks];
+      if (rawPct) {
+        cell.textContent = `${rawPct.toFixed(1)}%`;
+      }
       // sample_count-weighted merging (see merge_utils.py) makes this exact
       // up to floating-point rounding, not just an approximation.
-      const count = Math.round((pct / 100) * sampleCount);
-      cell.title = `${count}/${sampleCount}`;
+      const count = Math.round(((rawPct || 0) / 100) * sampleCount);
+      const tooltip = document.createElement("div");
+      tooltip.className = "ol-freq-tooltip";
+      tooltip.textContent = `${count}/${sampleCount}`;
+      cell.appendChild(tooltip);
       row.appendChild(cell);
     }
 

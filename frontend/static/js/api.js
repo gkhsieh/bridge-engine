@@ -586,44 +586,57 @@ function clearConstraintFields(idPrefix) {
 // Copies every field buildConstraintFields builds (plus known-cards) from
 // one box to another, keyed by their idPrefix -- e.g. the Opening Lead
 // tab's East/North boxes into the Defense tab's declarer/partner boxes.
-// Both boxes must already exist (built by buildConstraintFields).
+// Both boxes must already exist (built by buildConstraintFields). A blank
+// field on the FROM side leaves the TO side's own value untouched instead
+// of blanking it out -- per feedback, an Opening Lead box left entirely
+// empty (no analysis run yet) shouldn't wipe out constraints the user had
+// already typed into the Defense box directly.
 function copyConstraintFields(fromPrefix, toPrefix) {
+  const copyIfSet = (fromId, toId) => {
+    const value = document.getElementById(fromId).value;
+    if (value.trim()) document.getElementById(toId).value = value;
+  };
+
   SUIT_ORDER.forEach((s) => {
-    document.getElementById(`${toPrefix}-suit-${s}-min`).value =
-      document.getElementById(`${fromPrefix}-suit-${s}-min`).value;
-    document.getElementById(`${toPrefix}-suit-${s}-max`).value =
-      document.getElementById(`${fromPrefix}-suit-${s}-max`).value;
+    copyIfSet(`${fromPrefix}-suit-${s}-min`, `${toPrefix}-suit-${s}-min`);
+    copyIfSet(`${fromPrefix}-suit-${s}-max`, `${toPrefix}-suit-${s}-max`);
   });
-  document.getElementById(`${toPrefix}-hcp-min`).value = document.getElementById(`${fromPrefix}-hcp-min`).value;
-  document.getElementById(`${toPrefix}-hcp-max`).value = document.getElementById(`${fromPrefix}-hcp-max`).value;
+  copyIfSet(`${fromPrefix}-hcp-min`, `${toPrefix}-hcp-min`);
+  copyIfSet(`${fromPrefix}-hcp-max`, `${toPrefix}-hcp-max`);
 
-  const toContainer = document.getElementById(`${toPrefix}-hcp-in-suit-rows`);
-  toContainer.innerHTML = "";
-  const toAddButton = document.getElementById(`${toPrefix}-add-hcp-row`);
-  function refreshToAddButton() {
-    if (toAddButton) {
-      toAddButton.disabled = toContainer.querySelectorAll(".hcp-in-suit-row").length >= SUIT_ORDER.length;
+  const fromHcpRows = document.querySelectorAll(`#${fromPrefix}-hcp-in-suit-rows .hcp-in-suit-row`);
+  if (fromHcpRows.length) {
+    const toContainer = document.getElementById(`${toPrefix}-hcp-in-suit-rows`);
+    toContainer.innerHTML = "";
+    const toAddButton = document.getElementById(`${toPrefix}-add-hcp-row`);
+    function refreshToAddButton() {
+      if (toAddButton) {
+        toAddButton.disabled = toContainer.querySelectorAll(".hcp-in-suit-row").length >= SUIT_ORDER.length;
+      }
     }
+    fromHcpRows.forEach((row) => {
+      const select = row.querySelector("select");
+      const inputs = row.querySelectorAll("input");
+      addHcpInSuitRow(toContainer, { suit: select.value, min: inputs[0].value, max: inputs[1].value }, refreshToAddButton);
+    });
+    refreshToAddButton();
   }
-  document.querySelectorAll(`#${fromPrefix}-hcp-in-suit-rows .hcp-in-suit-row`).forEach((row) => {
-    const select = row.querySelector("select");
-    const inputs = row.querySelectorAll("input");
-    addHcpInSuitRow(toContainer, { suit: select.value, min: inputs[0].value, max: inputs[1].value }, refreshToAddButton);
-  });
-  refreshToAddButton();
 
-  document.getElementById(`${toPrefix}-shapes`).value = document.getElementById(`${fromPrefix}-shapes`).value;
-  document.getElementById(`${toPrefix}-exclude-shapes`).value =
-    document.getElementById(`${fromPrefix}-exclude-shapes`).value;
-  document.getElementById(`${toPrefix}-freetext`).value = document.getElementById(`${fromPrefix}-freetext`).value;
-  const toMsg = document.getElementById(`${toPrefix}-freetext-msg`);
-  if (toMsg) toMsg.textContent = "";
+  copyIfSet(`${fromPrefix}-shapes`, `${toPrefix}-shapes`);
+  copyIfSet(`${fromPrefix}-exclude-shapes`, `${toPrefix}-exclude-shapes`);
+  if (document.getElementById(`${fromPrefix}-freetext`).value.trim()) {
+    copyIfSet(`${fromPrefix}-freetext`, `${toPrefix}-freetext`);
+    const toMsg = document.getElementById(`${toPrefix}-freetext-msg`);
+    if (toMsg) toMsg.textContent = "";
+  }
 
   const toKnown = document.getElementById(`${toPrefix}-known-cards`);
   const fromKnown = document.getElementById(`${fromPrefix}-known-cards`);
-  if (toKnown && fromKnown) toKnown.value = fromKnown.value;
-  const toKnownError = document.getElementById(`${toPrefix}-known-cards-error`);
-  if (toKnownError) toKnownError.textContent = "";
+  if (toKnown && fromKnown && fromKnown.value.trim()) {
+    toKnown.value = fromKnown.value;
+    const toKnownError = document.getElementById(`${toPrefix}-known-cards-error`);
+    if (toKnownError) toKnownError.textContent = "";
+  }
 }
 
 // Reads back the fields built by buildConstraintFields() into a

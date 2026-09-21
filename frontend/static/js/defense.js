@@ -237,8 +237,16 @@ document.getElementById("df-declarer").addEventListener("change", (e) => {
 // and the opening lead pulled across even with West as declarer; only the
 // constraint copy is skipped in that case.
 document.getElementById("df-copy-from-opening-lead-button").addEventListener("click", () => {
-  document.getElementById("df-south-hand").value = document.getElementById("ol-south-hand").value;
-  document.getElementById("df-south-hand-error").textContent = "";
+  // A blank Opening Lead field leaves the matching Defense field alone --
+  // per feedback, an Opening Lead tab left entirely empty (no hand entered,
+  // no analysis run) shouldn't wipe out anything already filled in on the
+  // Defense tab. See copyConstraintFields for the same rule applied to the
+  // constraint boxes below.
+  const olSouthHand = document.getElementById("ol-south-hand").value;
+  if (olSouthHand.trim()) {
+    document.getElementById("df-south-hand").value = olSouthHand;
+    document.getElementById("df-south-hand-error").textContent = "";
+  }
   if (document.getElementById("df-declarer").value === "E") {
     copyConstraintFields("ole", "dfd");
     copyConstraintFields("oln", "dfn");

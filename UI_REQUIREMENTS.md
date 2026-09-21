@@ -191,13 +191,28 @@ Confirmed directly, in this order:
    East, left of "Undo card" when dummy is West. That row is centered in a
    much wider page, leaving open margins on both sides that nothing else
    ever uses -- the only place on this page with real, reliably-empty
-   space. Height is capped to the gap between the button row's own top and
-   the compass's West/East row below it (computed live in
-   `updateCompassColumnWidth`), `overflow-y:auto` as the release valve for
-   the rare case content still doesn't fit -- same reasoning as before,
-   just anchored to a gap that's actually empty rather than one that looks
-   empty but isn't.
-6. The **record panel** (the only way to record North's actual play --
+   space. `.history-controls` itself had to change from a full-width
+   centered flex row to a `width:max-content` one (mirroring `.compass`'s
+   own pattern) for this to work at all: a full-width row centers its
+   children without shrinking its own box, so the panel's
+   `left:100%`/`right:100%` anchor landed at the page's own edge instead of
+   next to the visible buttons -- confirmed directly it rendered almost
+   entirely off the right side of a 2560px-wide viewport. The relevant CSS
+   custom properties (`--seat-column-width` etc., computed in
+   `updateCompassColumnWidth`) also had to move from being set on
+   `.compass` to `:root`, since custom properties only inherit to
+   descendants of the element they're set on and the panel is no longer a
+   descendant of `.compass` -- confirmed this silently fell back to each
+   property's own unhelpful default instead of erroring.
+6. Height/top are capped to the gap between `.highlight-control`'s own top
+   (one row above the buttons, not `.history-controls`' own top) and the
+   compass's West/East row below, computed live -- starting at
+   `.history-controls`' own top left just enough less room that the last
+   suit row needed a scroll to reach, when `.highlight-control` right
+   above it is otherwise empty space; per feedback, align with that row
+   instead. `overflow-y:auto` stays as the release valve for the rare case
+   content still doesn't fit.
+7. The **record panel** (the only way to record North's actual play --
    must always be reliably clickable) stayed inside `.seat-north`, opening
    downward (`top:100%`) uncapped, same as West/East's own record-panel:
    confirmed opening it upward could push it entirely above the viewport,

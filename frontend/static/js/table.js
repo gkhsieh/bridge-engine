@@ -257,36 +257,23 @@ function renderCenterTrick(state) {
   });
 }
 
-// Builds one trick chip. `trick` is 4 {node_id, seat, card} entries.
-// isFuture styles it grayed-out and clicking still jumps there (a
-// multi-step redo into that branch) -- jumping never discards anything, so
-// this is always safe to click regardless of past/future. beforeNodeId is
-// the node to jump to on click: the position right BEFORE this trick's
-// first card (null for the very first trick), not after its last card --
-// per feedback, clicking a trick should let you replay it, not just look
-// back at the position right after it finished.
-// branches: this trick's entries from state.branch_points (possibly
-// several -- more than one old line can fork from the same trick) --
-// each {alt_cards: [{seat,card},...], jump_node_id}. Renders one small
-// marker PER branch, stacked vertically on the chip's corner, each with
-// its own hover-reveal preview of that branch's 4 cards and jumping there
-// on click -- see Game.branch_points for how these are found. An earlier
-// version rendered a single marker (a count badge) that click-toggled a
-// dropdown listing every branch -- per feedback this "wasn't working
-// well" (the dropdown was hard to discover/open at all), so this drops
-// the toggle/dropdown machinery entirely in favor of direct hover+click
-// per branch, the same interaction the chip itself already uses.
-function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branches) {
+// Builds a single round chip: `cards` is up to 4 {seat, card} entries (a
+// completed trick always has exactly 4; a branch's alt_cards can have
+// fewer if the abandoned line was cut short right after diverging -- see
+// Game.branch_points). Shared by the real trick chips and the branch-
+// alternate chips below, since both need the identical number label,
+// hover-reveal card popover, and click-to-jump behavior.
+function buildOneChip(cards, label, isFuture, trump, onClick, extraClass) {
   const chip = document.createElement("div");
-  chip.className = "trick-chip" + (isFuture ? " trick-chip-future" : "");
-  chip.textContent = String(trickNumber);
+  chip.className = "trick-chip" + (isFuture ? " trick-chip-future" : "") + (extraClass ? ` ${extraClass}` : "");
+  chip.textContent = label;
 
-  const winnerSeat = trickWinnerSeat(trick, trump);
+  const winnerSeat = cards.length === 4 ? trickWinnerSeat(cards, trump) : null;
   const popover = document.createElement("div");
   popover.className = "trick-popover";
   const grid = document.createElement("div");
   grid.className = "trick-popover-grid";
-  trick.forEach(({ seat, card }) => {
+  cards.forEach(({ seat, card }) => {
     const slot = document.createElement("div");
     slot.className = `trick-slot trick-slot-${seat}`;
     const cardEl = renderCardElement(card);
@@ -297,36 +284,47 @@ function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branc
   popover.appendChild(grid);
   chip.appendChild(popover);
 
-  chip.addEventListener("click", () => jumpToNode(beforeNodeId));
+  chip.addEventListener("click", onClick);
+  return chip;
+}
 
-  (branches || []).forEach((branch, index) => {
-    const marker = document.createElement("button");
-    marker.type = "button";
-    marker.className = "branch-marker";
-    marker.style.setProperty("--branch-marker-index", index);
-    marker.title = "Jump to abandoned line: " + branch.alt_cards.map((c) => c.card).join(" ");
+// Builds one trick's whole column: the real chip on top, plus one more
+// chip stacked directly under it per abandoned branch from that trick (an
+// old line left behind by undoing and playing something else instead --
+// see Game.branch_points) -- each labeled the same trick number, since
+// it's an alternate version of that same trick, not a different one. An
+// earlier version marked a branch with a small corner dot/badge on the
+// real chip instead; per feedback that "isn't what I meant" -- this
+// matches the literal ask ("another 7 under the original 7") by reusing
+// the exact same chip look or the real trick, not a distinct visual style.
+// `trick` is the real trick's 4 {node_id, seat, card} entries. isFuture
+// styles the real chip grayed-out and clicking still jumps there (a
+// multi-step redo into that branch) -- jumping never discards anything, so
+// this is always safe to click regardless of past/future. beforeNodeId is
+// the node to jump to on click: the position right BEFORE this trick's
+// first card (null for the very first trick), not after its last card --
+// per feedback, clicking a trick should let you replay it, not just look
+// back at the position right after it finished. branches: this trick's
+// entries from state.branch_points (possibly several -- more than one old
+// line can fork from the same trick), each {alt_cards, jump_node_id}.
+function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branches) {
+  const column = document.createElement("div");
+  column.className = "trick-chip-column";
 
-    const preview = document.createElement("div");
-    preview.className = "branch-marker-preview";
-    const miniGrid = document.createElement("div");
-    miniGrid.className = "trick-popover-grid";
-    branch.alt_cards.forEach(({ seat, card }) => {
-      const slot = document.createElement("div");
-      slot.className = `trick-slot trick-slot-${seat}`;
-      slot.appendChild(renderCardElement(card));
-      miniGrid.appendChild(slot);
-    });
-    preview.appendChild(miniGrid);
-    marker.appendChild(preview);
+  column.appendChild(
+    buildOneChip(trick, String(trickNumber), isFuture, trump, () => jumpToNode(beforeNodeId))
+  );
 
-    marker.addEventListener("click", (e) => {
-      e.stopPropagation(); // don't also trigger the chip's own "jump to before this trick"
-      jumpToNode(branch.jump_node_id);
-    });
-    chip.appendChild(marker);
+  (branches || []).forEach((branch) => {
+    column.appendChild(
+      buildOneChip(branch.alt_cards, String(trickNumber), true, trump, (e) => {
+        e.stopPropagation();
+        jumpToNode(branch.jump_node_id);
+      }, "trick-chip-branch")
+    );
   });
 
-  return chip;
+  return column;
 }
 
 function renderTricksRow(state) {
@@ -631,11 +629,24 @@ function updateCompassColumnWidth() {
   const middleWidth = compassRect.width - 2 * columnWidth - 2 * columnGap;
   root.style.setProperty("--north-panel-max-width", `${Math.max(160, middleWidth)}px`);
 
+  // North's odds panel lives inside .history-controls (see the
+  // .history-controls > .odds-panel CSS comment for why), but starts its
+  // TOP a row higher, aligned with .highlight-control instead -- per
+  // feedback, starting at .history-controls' own top left just enough
+  // slack that the last suit row needed a scroll to reach, when the
+  // .highlight-control row directly above is otherwise just empty space
+  // above the buttons. --north-odds-top-offset shifts the panel up by
+  // exactly the gap between the two rows' own top edges (however tall
+  // .highlight-control happens to be, not a fixed guess), and the height
+  // cap below is measured from that same higher starting point so the
+  // no-overlap guarantee against the compass's West/East row still holds.
+  const highlightRect = document.querySelector(".highlight-control").getBoundingClientRect();
+  const controlsRect = document.querySelector(".history-controls").getBoundingClientRect();
+  const topOffset = Math.max(0, controlsRect.top - highlightRect.top);
+  root.style.setProperty("--north-odds-top-offset", `${topOffset}px`);
+
   // Caps how tall North's odds panel can grow before it would start
-  // covering the compass's own West/East row below it -- see the
-  // .history-controls > .odds-panel CSS comment for why it now lives
-  // beside the undo/redo buttons (in the page's own wide open margins)
-  // instead of anywhere near North's actual seat box. West's and East's
+  // covering the compass's own West/East row below it. West's and East's
   // seat boxes share the same grid row, so either one's top edge is the
   // relevant boundary regardless of which side the panel is shifted
   // toward. Computed from actual page layout rather than a fixed guess,
@@ -646,10 +657,9 @@ function updateCompassColumnWidth() {
   // never horizontally. No Math.max floor here: a floor can only force the
   // panel PAST the real available gap, breaking the no-overlap guarantee
   // on a short gap instead of just looking cramped.
-  const controlsRect = document.querySelector(".history-controls").getBoundingClientRect();
   const sideRowTop = document.getElementById("seat-west").getBoundingClientRect().top;
   const oddsMargin = 12;
-  const oddsMaxHeight = Math.max(0, sideRowTop - controlsRect.top - oddsMargin);
+  const oddsMaxHeight = Math.max(0, sideRowTop - highlightRect.top - oddsMargin);
   root.style.setProperty("--north-odds-max-height", `${oddsMaxHeight}px`);
 }
 

@@ -9,6 +9,7 @@ from typing import Optional
 from endplay.types import Deal
 from endplay.dealer import generate_deals
 
+from .constraints import compile_fragment
 from .errors import DealGenerationError
 from .native_lock import dds_native_lock
 
@@ -106,12 +107,20 @@ class DealSampler:
     def _generate(
         self, predeal: Deal, constraint_fragments: list[str], num_samples: int, max_attempts: int
     ) -> list[Deal]:
+        # Pre-compiled via the shared cache rather than handed to
+        # generate_deals as raw strings -- otherwise it lambdifies (parses)
+        # each fragment itself, from scratch, on every single call, which
+        # is the whole cost this cache exists to avoid for an expensive
+        # fragment (see compile_fragment's docstring) reused across many
+        # calls, e.g. the same seat constraint recompiled on every card
+        # played during a hand.
+        compiled = [compile_fragment(f) for f in constraint_fragments]
         with warnings.catch_warnings(record=True):
             warnings.simplefilter("ignore")
             with dds_native_lock:
                 return list(
                     generate_deals(
-                        *constraint_fragments,
+                        *compiled,
                         predeal=predeal,
                         produce=num_samples,
                         max_attempts=max_attempts,

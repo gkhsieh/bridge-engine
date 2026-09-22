@@ -65,10 +65,11 @@ _expand_suitlead/_expand_ntlead for the current, feedback-corrected
 definition of each (an earlier version wrongly shared one template
 between them; suit contracts and notrump actually use different rules for
 which suits get which ladder)."""
+import functools
 import re
 import sys
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional
 
 from endplay.types import Deal, Denom, Player
 from endplay.dealer.constraint import ConstraintInterpreter
@@ -566,11 +567,45 @@ def _validate_fragment(fragment: str) -> None:
     syntax, e.g. a compiled shape() call) doesn't parse -- used for
     structured fields built from raw user text (shape patterns), which,
     unlike the other structured fields, aren't otherwise guaranteed valid
-    just by construction."""
+    just by construction. Goes through the same compile_fragment cache as
+    everything else, not a fresh ConstraintInterpreter().parse() -- this
+    runs on every single call to SeatConstraints.compile() (i.e. every
+    card played in a hand, per Game.build_suggestions_request()), so an
+    unchanged shape fragment shouldn't be reparsed from scratch every
+    time, same reasoning as compile_fragment's own docstring."""
     try:
-        ConstraintInterpreter().parse(fragment)
+        compile_fragment(fragment)
     except Exception as e:  # pyparsing raises plain ParseException/ValueError
         raise ConstraintError(f"invalid shape constraint: {e}")
+
+
+@functools.lru_cache(maxsize=512)
+def compile_fragment(fragment: str) -> Callable[[Deal], object]:
+    """Parses already seat-qualified dealer-syntax text (as produced by
+    substitute_seat) into an evaluatable callable, cached by exact text.
+
+    Confirmed directly this matters a lot: pyparsing's grammar (which
+    ConstraintInterpreter is built on) takes over a second to parse the
+    largest expressions this DSL can produce -- e.g. suitlead()/NTlead()
+    for the lowest card in a suit, the worst case, since a "2" has every
+    other rank above it, expanding to multiple duplicated ~12-term
+    hascard() sums (thirdfifth()'s two position checks, plus suitlead()
+    combining highest() with thirdfifth(), each embedding the same sum
+    again) -- roughly 6x the cost of parsing just one such sum on its own,
+    not the ~3x flat multiple its size would suggest, so this scales worse
+    than linearly with expression size. That cost was being paid
+    repeatedly for the exact same unchanged text: validate_free_text()
+    parsed it twice (once directly, once again inside lambdify()),
+    SeatConstraints.compile() called validate_free_text() again, and
+    generate_deals() parsed the resulting fragment string a third time --
+    and since Game.build_suggestions_request() calls compile() fresh on
+    every single card played, that multi-second cost was being paid again
+    on every move for the whole rest of the hand, not just once. Caching
+    by text turns every one of those into an instant lookup after the
+    first, with no correctness risk: this DSL never uses set_env(), so a
+    given fragment's compiled meaning never depends on anything other than
+    its own text."""
+    return ConstraintInterpreter().lambdify(fragment)
 
 
 def validate_free_text(text: str, seat: Player, trump: Optional[Denom] = None) -> Optional[str]:
@@ -604,11 +639,11 @@ def validate_free_text(text: str, seat: Player, trump: Optional[Denom] = None) -
         )
     expanded = substitute_seat(text, seat, trump)
     try:
-        ConstraintInterpreter().parse(expanded)
+        fn = compile_fragment(expanded)
     except Exception as e:  # pyparsing raises plain ParseException/ValueError
         return str(e)
     try:
-        ConstraintInterpreter().lambdify(expanded)(Deal())
+        fn(Deal())
     except KeyError as e:
         return f"unknown name or function: {e}"
     except Exception as e:

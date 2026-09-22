@@ -46,20 +46,50 @@ endplay's own `hascard(seat, card)` only accepts rank-then-suit card tokens
 normalizes either order before handing it to the real parser, and also
 seat-qualifies a bare `hascard(card)`.
 
-`fourth(card)`/`3rd5th(card)` (also spelled `fourth`/`thirdfifth`, since
-these are plain regex macros expanded on raw text and so aren't bound by
-the real parser's identifier rules) are true iff this seat holds `card`
-and exactly the right number of cards in that same suit outrank it (3 for
-"fourth", 2 or 4 for "3rd5th") -- expanded to a sum of `hascard()` calls
-for every higher rank in that suit, since there's no notion of card rank
-position in endplay's grammar at all.
+`fourth(card)`/`3rd5th(card)` (also spelled `fourth`/`thirdfifth`, plus
+the rest of the same family -- `highest`/`1st`, `second`/`2nd`,
+`third`/`3rd`, `fifth`/`5th`, `secondfourth`/`2nd4th` -- since these are
+plain regex macros expanded on raw text and so aren't bound by the real
+parser's identifier rules) are true iff this seat holds `card` and
+exactly the right number of cards in that same suit outrank it -- expanded
+to a sum of `hascard()` calls for every higher rank in that suit, since
+there's no notion of card rank position in endplay's grammar at all.
+
+`suitlead(card)`/`NTlead(card)` build a standard 4th-best-style opening-
+lead convention on top of that family: singleton (nothing to choose),
+doubleton (top of a worthless pair), 3+ with an honor (3rd/5th in a suit
+contract, 4th-best at notrump), or 3+ with no honor (2nd/4th in a suit
+contract, 2nd-best at notrump). See _expand_lead_convention.
 """
 import re
+import sys
 from dataclasses import dataclass, field
 from typing import Optional
 
 from endplay.types import Denom, Player
 from endplay.dealer.constraint import ConstraintInterpreter
+
+# pyparsing (which ConstraintInterpreter is built on) recurses deeply per
+# term in a long "+"-chain -- confirmed directly that even a single
+# pre-existing fourth()/thirdfifth() call for a low card (e.g. fourth(H2),
+# a worst-case 12-term hascard() sum, needed since a "2" has every other
+# rank above it) sits close enough to Python's default 1000-frame
+# recursion limit that ordinary extra call-stack depth -- running under
+# pytest rather than a bare script, or composing several of these sums
+# into one larger expression the way suitlead()/NTlead() do -- is enough
+# to tip it into a RecursionError, even though the expression is fully
+# valid and evaluates correctly once given more headroom (confirmed by
+# reproducing the exact same failure by simply padding the call stack with
+# extra no-op frames before an otherwise-identical, otherwise-succeeding
+# call). Raised once here at import time, covering every call site
+# (validate_free_text, SeatConstraints.compile, and deal sampling) rather
+# than locally around each parse call, since every one of them can hit
+# this. max() avoids lowering some larger limit an embedding application
+# might have already set. 10000 is comfortably above what's ever been
+# observed needed here (confirmed safe -- no crash -- padded with 6000
+# extra frames beyond that in testing) while still catching a genuine
+# runaway/infinite recursion bug, just after more frames than the default.
+sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
 
 from .errors import ConstraintError
 
@@ -176,18 +206,38 @@ _STOPPER_RE = re.compile(
 # Highest to lowest -- used to count how many cards in a suit outrank a
 # given one, which is what "the Nth-highest card is X" comes down to.
 _RANK_ORDER_HIGH_TO_LOW = "AKQJT98765432"
-# fourth()/thirdfifth() (also 4th()/3rd5th() -- these are macros expanded by
-# regex on raw text before it ever reaches the real parser, so they aren't
-# constrained by that parser's identifier rules the way a real function name
-# would be) each map to which 1-based positions count as a match.
+# highest()/second()/third()/fourth()/fifth() (single positions) and
+# secondfourth()/thirdfifth() (either-of-two positions), plus each's
+# numeral spelling (1st/2nd/3rd/4th/5th, 2nd4th/3rd5th) -- these are macros
+# expanded by regex on raw text before it ever reaches the real parser, so
+# they aren't constrained by that parser's identifier rules the way a real
+# function name would be -- each maps to which 1-based positions count as
+# a match.
 _NTH_HIGHEST_POSITIONS = {
+    "1st": (1,),
+    "highest": (1,),
+    "2nd": (2,),
+    "second": (2,),
+    "3rd": (3,),
+    "third": (3,),
     "4th": (4,),
     "fourth": (4,),
+    "5th": (5,),
+    "fifth": (5,),
+    "2nd4th": (2, 4),
+    "secondfourth": (2, 4),
     "3rd5th": (3, 5),
     "thirdfifth": (3, 5),
 }
+# Multi-position names listed before the single-position names they'd
+# otherwise share a prefix with (2nd4th before 2nd, 3rd5th before 3rd) --
+# doesn't actually change which one can match a given input (each
+# alternative still needs `\s*\(` to immediately follow it, which a
+# partial prefix match never satisfies), but keeps the intent obvious
+# without relying on that.
 _NTH_HIGHEST_RE = re.compile(
-    r"\b(4th|fourth|3rd5th|thirdfifth)\s*\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?([A-Za-z0-9]{2})\s*\)",
+    r"\b(2nd4th|secondfourth|3rd5th|thirdfifth|1st|highest|2nd|second|3rd|third|4th|fourth|5th|fifth)"
+    r"\s*\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?([A-Za-z0-9]{2})\s*\)",
     re.IGNORECASE,
 )
 
@@ -276,9 +326,11 @@ def _expand_nth_highest(match: "re.Match[str]", default_seat_name: str) -> str:
     card counting from the top of a longer holding vs. a void above it --
     "position" here means "N-1 higher cards are also held", the only
     definition of "Nth highest" that's actually checkable from what a hand
-    holds). `thirdfifth(card)` is the same idea but true at position 3 OR
-    5. Expanded entirely to hascard() sums since endplay's own grammar has
-    no notion of card rank position at all."""
+    holds). `highest`/`second`/`third`/`fifth` are the same idea at
+    positions 1/2/3/5; `secondfourth`/`thirdfifth` are true at EITHER of
+    two positions (2 or 4, 3 or 5). Expanded entirely to hascard() sums
+    since endplay's own grammar has no notion of card rank position at
+    all."""
     func_name = match.group(1).lower()
     explicit_seat, card_token = match.group(2), match.group(3)
     seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
@@ -298,11 +350,70 @@ def _expand_nth_highest(match: "re.Match[str]", default_seat_name: str) -> str:
     return f"(hascard({seat_name},{card}) and ({position_checks}))"
 
 
+_SUIT_LETTER_TO_WORD = {v: k for k, v in _SUIT_WORD_TO_LETTER.items()}
+
+_SUITLEAD_RE = re.compile(
+    r"\bsuitlead\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?([A-Za-z0-9]{2})\s*\)",
+    re.IGNORECASE,
+)
+_NTLEAD_RE = re.compile(
+    r"\bNTlead\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?([A-Za-z0-9]{2})\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _expand_lead_convention(
+    match: "re.Match[str]", default_seat_name: str, strong_macro: str, weak_macro: str
+) -> str:
+    """Shared expansion for suitlead()/NTlead(): a standard 4th-best-style
+    leads convention, covering every length a suit can be led from --
+    singleton (nothing to choose), doubleton (top of a worthless pair),
+    length 3+ with an honor (a "strong" holding, where the traditional
+    ladder -- 3rd/5th in a suit contract, 4th-best at notrump -- applies),
+    or length 3+ with no honor (a "weak" holding, where the ladder
+    inverts to 2nd/4th in a suit contract, 2nd-best at notrump, since
+    there's no honor's location to signal). `strong_macro`/`weak_macro`
+    are which position macro (already expanded by _NTH_HIGHEST_RE below,
+    since this runs first in _expand_macros and just emits more macro-call
+    text of its own) implements each ladder for the given convention --
+    suitlead: thirdfifth/secondfourth; NTlead: fourth/second. "No honor"
+    is approximated as hcp(suit)==0 (ace/king/queen/jack all worth points,
+    same as everywhere else in this app's constraint language) -- doesn't
+    distinguish "which" of a suit's remaining honors are held, just
+    whether the suit is honor-free at all, which is what the ladder
+    actually hinges on. The strong/weak clauses both need an explicit
+    length>=3 guard: a position macro alone doesn't imply any particular
+    length (e.g. a plain T6 doubleton has `card` sitting at position 2
+    with 0 HCP in the suit, same as a legitimate weak 3+-card holding
+    would), so without it a doubleton could satisfy the weak ladder
+    despite the doubleton case just above already covering every
+    doubleton on its own -- confirmed directly with a T6 doubleton
+    before adding this guard."""
+    explicit_seat, card_token = match.group(1), match.group(2)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
+    card = _normalize_card_token(card_token)
+    if len(card) != 2 or card[0] not in _RANK_CHARS or card[1] not in _SUIT_CHARS:
+        return match.group(0)  # unrecognized shape; let the parser raise on it
+    suit = _SUIT_LETTER_TO_WORD[card[1]]
+    return (
+        f"({suit}({seat_name})==1"
+        f" or ({suit}({seat_name})==2 and highest({seat_name},{card}))"
+        f" or ({strong_macro}({seat_name},{card}) and {suit}({seat_name})>=3 and hcp({seat_name},{suit})>=1)"
+        f" or ({weak_macro}({seat_name},{card}) and {suit}({seat_name})>=3 and hcp({seat_name},{suit})==0))"
+    )
+
+
 def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     """Expands the `balanced`/`semibalanced`/`unbalanced` (and their
     `bal`/`semibal`/`unbal` aliases), `hcp`-as-`hcp_in_range` alias,
-    `hcp_in_range`, `keycards`, and `stopper` macros into endplay's real
-    dealer syntax. Must run before substitute_seat's own
+    `hcp_in_range`, `keycards`, `stopper`, `suitlead`/`NTlead`, and the
+    Nth-highest-position family (`highest`/`second`/.../`fourth`/`fifth`,
+    `secondfourth`/`thirdfifth`) macros into endplay's real dealer syntax.
+    `suitlead`/`NTlead` must run BEFORE the Nth-highest pass, not after --
+    they expand into text that itself contains more Nth-highest macro
+    calls (e.g. `highest(west,H6)`), relying on the following pass over
+    the same string to expand those too, rather than re-implementing that
+    logic inline. Must run before substitute_seat's own
     hcp()/hascard()/suit-token rewriting -- its output is already
     seat-qualified, so that later pass is a no-op on it, rather than
     double-processing it."""
@@ -313,6 +424,8 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     text = _UNBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, UNBALANCED_SHAPE_FRAGMENT), text)
     text = _KEYCARDS_RE.sub(_expand_keycards(seat_name, trump), text)
     text = _STOPPER_RE.sub(lambda m: _expand_stopper(m, seat_name), text)
+    text = _SUITLEAD_RE.sub(lambda m: _expand_lead_convention(m, seat_name, "thirdfifth", "secondfourth"), text)
+    text = _NTLEAD_RE.sub(lambda m: _expand_lead_convention(m, seat_name, "fourth", "second"), text)
     text = _NTH_HIGHEST_RE.sub(lambda m: _expand_nth_highest(m, seat_name), text)
     return text
 

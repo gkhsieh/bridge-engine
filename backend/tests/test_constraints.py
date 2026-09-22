@@ -404,3 +404,78 @@ def test_fourth_macro_is_usable_via_seat_constraints_compile():
     sc = SeatConstraints(free_text="fourth(h4)")
     fragments = sc.compile(Player.west)
     generate_deal(*fragments, max_attempts=200_000)
+
+
+@pytest.mark.parametrize(
+    "spelling,position,deal",
+    [
+        ("1st", 1, _WEST_HEARTS_A9642),
+        ("highest", 1, _WEST_HEARTS_A9642),
+        ("2nd", 2, _WEST_HEARTS_A9642),
+        ("second", 2, _WEST_HEARTS_A9642),
+        ("3rd", 3, _WEST_HEARTS_A9642),
+        ("third", 3, _WEST_HEARTS_A9642),
+        ("5th", 5, _WEST_HEARTS_A9642),
+        ("fifth", 5, _WEST_HEARTS_A9642),
+    ],
+)
+def test_single_position_macros_match_only_their_own_position(spelling, position, deal):
+    # A9642: A=1st, 9=2nd, 6=3rd, 4=4th, 2=5th.
+    ranks_by_position = {1: "A", 2: "9", 3: "6", 4: "4", 5: "2"}
+    for p, rank in ranks_by_position.items():
+        expected = p == position
+        assert _evaluate(f"{spelling}(H{rank})", deal) is expected
+
+
+@pytest.mark.parametrize("spelling", ["2nd4th", "secondfourth"])
+def test_secondfourth_macro_matches_second_or_fourth_highest_card(spelling):
+    # A9642: 9 is 2nd, 4 is 4th; A (1st) and 6 (3rd) shouldn't match.
+    assert _evaluate(f"{spelling}(H9)", _WEST_HEARTS_A9642) is True
+    assert _evaluate(f"{spelling}(H4)", _WEST_HEARTS_A9642) is True
+    assert _evaluate(f"{spelling}(HA)", _WEST_HEARTS_A9642) is False
+    assert _evaluate(f"{spelling}(H6)", _WEST_HEARTS_A9642) is False
+
+
+# suitlead(card)/NTlead(card): a standard 4th-best-style leads convention
+# covering every suit length -- see _expand_lead_convention. One fixed deal
+# per case (West's hearts are the interesting holding in each).
+_WEST_HEARTS_SINGLETON_6 = "N:3.AQJT72.6.AQ987 Q76.K9853.AK2.J4 AJT94.4.73.KT632 K852.6.QJT9854.5"
+_WEST_HEARTS_DOUBLETON_63 = "N:43.QT8.K943.JT76 QT.AKJ52.AJ82.K2 962.974.7.AQ8543 AKJ875.63.QT65.9"
+_WEST_HEARTS_DOUBLETON_Q6 = "N:8.972.AQT43.Q985 Q5.KJ853.K95.J72 AK9763.AT4.8.K63 JT42.Q6.J762.AT4"
+_WEST_HEARTS_DOUBLETON_T6 = "N:Q6543.A2.Q986.A3 J2.KQJ4.AJ7.JT72 9.98753.T3.KQ854 AKT87.T6.K542.96"
+_WEST_HEARTS_HONOR_THIRD_Q86 = "N:Q8632.94.Q97.K86 T94.AJT72.K43.QJ KJ5.K53.AJ62.A53 A7.Q86.T85.T9742"
+_WEST_HEARTS_WEAK_THIRD_986 = "N:T54.J53.QJ9.T852 AJ6.AKQT42.73.63 K73.7.AT865.AJ94 Q982.986.K42.KQ7"
+_WEST_HEARTS_K876 = "N:AT65.AQJT5.Q.A92 KQ3.94.K943.QT65 98742.32.AJ872.K J.K876.T65.J8743"
+_WEST_HEARTS_QJ876 = "N:KJ9.K3.KT8.KQJ98 AT852.A42.A532.5 3.T95.QJ976.A743 Q764.QJ876.4.T62"
+_WEST_HEARTS_WEAK_FOURTH_T876 = "N:QJT3.A4.K872.Q92 7652.K9.AJ3.AT85 K98.QJ532.T95.KJ A4.T876.Q64.7643"
+
+
+@pytest.mark.parametrize(
+    "deal,suitlead,ntlead",
+    [
+        (_WEST_HEARTS_SINGLETON_6, True, True),  # nothing to choose
+        (_WEST_HEARTS_DOUBLETON_63, True, True),  # top of a worthless doubleton
+        (_WEST_HEARTS_DOUBLETON_Q6, False, False),  # 6 isn't the TOP of the doubleton (Q outranks it)
+        (_WEST_HEARTS_DOUBLETON_T6, False, False),  # ditto -- and mustn't fall through to the weak 3+ ladder
+        (_WEST_HEARTS_HONOR_THIRD_Q86, True, False),  # low from an honor third: suit-contract ladder only
+        (_WEST_HEARTS_WEAK_THIRD_986, False, False),  # weak third's OWN ladder card is the middle one, not this
+        (_WEST_HEARTS_K876, False, True),  # 4th-best card: NT ladder only (suit contracts use 3rd/5th)
+        (_WEST_HEARTS_QJ876, True, False),  # 5th-best card: suit-contract ladder only (NT uses 4th)
+        (_WEST_HEARTS_WEAK_FOURTH_T876, True, False),  # weak 4-card suit's 4th card: suit-contract ladder only
+    ],
+)
+def test_suitlead_and_ntlead_macros(deal, suitlead, ntlead):
+    assert _evaluate("suitlead(H6)", deal) is suitlead
+    assert _evaluate("NTlead(H6)", deal) is ntlead
+
+
+def test_suitlead_macro_supports_explicit_seat_and_lowercase():
+    expanded = substitute_seat("suitlead(east, h6)", Player.west)
+    assert expanded.startswith("(hearts(east)==1")
+
+
+def test_suitlead_and_ntlead_macros_are_usable_via_seat_constraints_compile():
+    for text in ("suitlead(h6)", "NTlead(h6)"):
+        sc = SeatConstraints(free_text=text)
+        fragments = sc.compile(Player.west)
+        generate_deal(*fragments, max_attempts=200_000)

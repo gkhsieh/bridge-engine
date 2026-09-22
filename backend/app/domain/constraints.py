@@ -439,7 +439,13 @@ def _expand_ntlead(match: "re.Match[str]", default_seat_name: str) -> str:
     4th-best from a suit with an honor OR the ten (per feedback, the ten
     counts as enough of a strength indicator on its own -- T876/JT876-
     style holdings lead 4th-best too, not just genuine A/K/Q/J honors);
-    or 2nd-best from a suit with neither an honor nor the ten."""
+    or 2nd-or-4th-best from a suit of length 4+ with neither an honor nor
+    the ten (per feedback, correcting an earlier version that used a bare
+    `second()` here with no length guard -- a plain doubleton whose higher
+    card happened to be a non-ten zero-HCP rank, e.g. 9-6, satisfied
+    `second()` and hcp==0 just as a genuine weak 4+-card holding would,
+    bleeding through even though the doubleton clause above already
+    covers every doubleton on its own)."""
     parsed = _card_and_seat(match, default_seat_name)
     if parsed is None:
         return match.group(0)  # unrecognized shape; let the parser raise on it
@@ -450,7 +456,8 @@ def _expand_ntlead(match: "re.Match[str]", default_seat_name: str) -> str:
         f"({suit}({seat_name})==1"
         f" or ({suit}({seat_name})>=2 and {suit}({seat_name})<=3 and highest({seat_name},{card}))"
         f" or (fourth({seat_name},{card}) and (hcp({seat_name},{suit})>=1 or hascard({seat_name},{ten})))"
-        f" or (second({seat_name},{card}) and hcp({seat_name},{suit})==0 and not(hascard({seat_name},{ten}))))"
+        f" or ({suit}({seat_name})>=4 and secondfourth({seat_name},{card})"
+        f" and hcp({seat_name},{suit})==0 and not(hascard({seat_name},{ten}))))"
     )
 
 

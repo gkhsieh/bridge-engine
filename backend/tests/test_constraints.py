@@ -462,14 +462,14 @@ _WEST_HEARTS_WEAK_SECOND_NO_TEN_96543 = "N:QT4.QT72.A42.AQ7 J6.AK.KQ87.86543 AK8
         (_WEST_HEARTS_DOUBLETON_63, True, True),  # top of a worthless doubleton
         (_WEST_HEARTS_DOUBLETON_Q6, False, False),  # 6 isn't the TOP of the doubleton (Q outranks it)
         (_WEST_HEARTS_DOUBLETON_T6, False, False),  # ditto -- NTlead's weak branch is saved by the "not the ten" guard, since T IS the ten here
-        (_WEST_HEARTS_DOUBLETON_96, False, True),  # KNOWN gap: NTlead's weak branch has no length guard, so a non-ten zero-HCP doubleton bleeds through -- see conversation
-        (_WEST_HEARTS_HONOR_THIRD_Q86, True, False),  # honor third: suit-contract ladder is unconditional now; NT's ladder still needs length 4+ for fourth()
+        (_WEST_HEARTS_DOUBLETON_96, False, False),  # fixed gap: NT's weak branch now requires length>=4, so a non-ten zero-HCP doubleton no longer bleeds through
+        (_WEST_HEARTS_HONOR_THIRD_Q86, True, False),  # honor third: suit-contract ladder is unconditional now; NT's ladder still needs length 4+ for fourth()/secondfourth()
         (_WEST_HEARTS_WEAK_THIRD_986, True, False),  # suit contracts use 3rd/5th-best REGARDLESS of strength now -- this is the corrected behavior, not a bug
         (_WEST_HEARTS_K876, False, True),  # 4th-best card: NT ladder only (suit contracts use 3rd/5th)
         (_WEST_HEARTS_QJ876, True, False),  # 5th-best card: suit-contract ladder only (NT uses 4th)
         (_WEST_HEARTS_WEAK_FOURTH_WITH_TEN_T876, False, True),  # NT: the ten counts as strength on its own, even with 0 real HCP
-        (_WEST_HEARTS_WEAK_FOURTH_NO_TEN_9876, False, False),  # same position (4th) but no ten -- NT's strong branch no longer applies, and position4 isn't the weak branch's (2nd) position either
-        (_WEST_HEARTS_WEAK_SECOND_NO_TEN_96543, False, True),  # NT's weak (2nd-best) ladder, no ten
+        (_WEST_HEARTS_WEAK_FOURTH_NO_TEN_9876, False, True),  # NT's weak ladder is now secondfourth (2nd OR 4th), length>=4, no ten -- this is 4th-highest
+        (_WEST_HEARTS_WEAK_SECOND_NO_TEN_96543, False, True),  # same weak ladder, this time 2nd-highest
     ],
 )
 def test_suitlead_and_ntlead_macros(deal, suitlead, ntlead):

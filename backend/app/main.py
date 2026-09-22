@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,14 @@ class NoCacheStaticFiles(StaticFiles):
         return response
 
 
-_FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+# When frozen into the desktop .exe (see bridge_engine.spec), the source
+# tree doesn't exist on disk -- PyInstaller extracts bundled data next to
+# the executable/into a temp dir instead, exposed as sys._MEIPASS. Falls
+# back to the normal source-relative path otherwise (dev server, tests).
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    _FRONTEND_DIR = Path(sys._MEIPASS) / "frontend"
+else:
+    _FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 if (_FRONTEND_DIR / "static").is_dir():
     app.mount("/static", NoCacheStaticFiles(directory=_FRONTEND_DIR / "static"), name="static")
 if (_FRONTEND_DIR / "index.html").is_file():

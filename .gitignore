@@ -5,3 +5,9 @@
 .claude/settings.local.json
 dump.txt
 
+# PyInstaller build output (see bridge_engine.spec) -- rebuild with
+# `python -m PyInstaller bridge_engine.spec --noconfirm` rather than
+# committing the .exe itself.
+/build/
+/dist/
+

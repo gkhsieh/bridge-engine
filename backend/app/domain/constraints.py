@@ -54,13 +54,17 @@ parser's identifier rules) are true iff this seat holds `card` and
 exactly the right number of cards in that same suit outrank it -- expanded
 to a sum of `hascard()` calls for every higher rank in that suit, since
 there's no notion of card rank position in endplay's grammar at all.
+`lowest(card)` is the mirror image (true iff no held card in that suit
+ranks below it) but isn't part of that family's fixed-position lookup --
+"the bottom" isn't a fixed position, it depends on the suit's length --
+so it has its own expansion (_expand_lowest) built the same way.
 
-`suitlead(card)`/`NTlead(card)` build a standard 4th-best-style opening-
-lead convention on top of that family: singleton (nothing to choose),
-doubleton (top of a worthless pair), 3+ with an honor (3rd/5th in a suit
-contract, 4th-best at notrump), or 3+ with no honor (2nd/4th in a suit
-contract, 2nd-best at notrump). See _expand_lead_convention.
-"""
+`suitlead(card)`/`NTlead(card)` each build a standard opening-lead
+convention on top of that family, but NOT the same one -- see
+_expand_suitlead/_expand_ntlead for the current, feedback-corrected
+definition of each (an earlier version wrongly shared one template
+between them; suit contracts and notrump actually use different rules for
+which suits get which ladder)."""
 import re
 import sys
 from dataclasses import dataclass, field
@@ -352,6 +356,10 @@ def _expand_nth_highest(match: "re.Match[str]", default_seat_name: str) -> str:
 
 _SUIT_LETTER_TO_WORD = {v: k for k, v in _SUIT_WORD_TO_LETTER.items()}
 
+_LOWEST_RE = re.compile(
+    r"\blowest\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?([A-Za-z0-9]{2})\s*\)",
+    re.IGNORECASE,
+)
 _SUITLEAD_RE = re.compile(
     r"\bsuitlead\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?([A-Za-z0-9]{2})\s*\)",
     re.IGNORECASE,
@@ -362,61 +370,107 @@ _NTLEAD_RE = re.compile(
 )
 
 
-def _expand_lead_convention(
-    match: "re.Match[str]", default_seat_name: str, strong_macro: str, weak_macro: str
-) -> str:
-    """Shared expansion for suitlead()/NTlead(): a standard 4th-best-style
-    leads convention, covering every length a suit can be led from --
-    singleton (nothing to choose), doubleton (top of a worthless pair),
-    length 3+ with an honor (a "strong" holding, where the traditional
-    ladder -- 3rd/5th in a suit contract, 4th-best at notrump -- applies),
-    or length 3+ with no honor (a "weak" holding, where the ladder
-    inverts to 2nd/4th in a suit contract, 2nd-best at notrump, since
-    there's no honor's location to signal). `strong_macro`/`weak_macro`
-    are which position macro (already expanded by _NTH_HIGHEST_RE below,
-    since this runs first in _expand_macros and just emits more macro-call
-    text of its own) implements each ladder for the given convention --
-    suitlead: thirdfifth/secondfourth; NTlead: fourth/second. "No honor"
-    is approximated as hcp(suit)==0 (ace/king/queen/jack all worth points,
-    same as everywhere else in this app's constraint language) -- doesn't
-    distinguish "which" of a suit's remaining honors are held, just
-    whether the suit is honor-free at all, which is what the ladder
-    actually hinges on. The strong/weak clauses both need an explicit
-    length>=3 guard: a position macro alone doesn't imply any particular
-    length (e.g. a plain T6 doubleton has `card` sitting at position 2
-    with 0 HCP in the suit, same as a legitimate weak 3+-card holding
-    would), so without it a doubleton could satisfy the weak ladder
-    despite the doubleton case just above already covering every
-    doubleton on its own -- confirmed directly with a T6 doubleton
-    before adding this guard."""
+def _card_and_seat(match: "re.Match[str]", default_seat_name: str) -> Optional[tuple[str, str]]:
+    """Shared arg-parsing for lowest()/suitlead()/NTlead(): returns
+    (seat_name, normalized_card) from a `(seat, card)` or `(card)` match,
+    or None if the card token isn't recognizable (the caller then returns
+    the match unchanged, same as _expand_nth_highest, letting the real
+    parser raise on it)."""
     explicit_seat, card_token = match.group(1), match.group(2)
     seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
     card = _normalize_card_token(card_token)
     if len(card) != 2 or card[0] not in _RANK_CHARS or card[1] not in _SUIT_CHARS:
+        return None
+    return seat_name, card
+
+
+def _expand_lowest(match: "re.Match[str]", default_seat_name: str) -> str:
+    """`lowest(card)` is true iff this seat holds `card` AND no card of
+    LOWER rank in that suit is also held -- the mirror image of
+    `highest()`. Expanded to a sum of hascard() calls over every lower
+    rank, same technique as _expand_nth_highest (which only ever counts
+    UP from a fixed position, not down to "whatever the bottom happens to
+    be" -- length-independent, so it isn't part of that macro family)."""
+    parsed = _card_and_seat(match, default_seat_name)
+    if parsed is None:
         return match.group(0)  # unrecognized shape; let the parser raise on it
+    seat_name, card = parsed
+    rank, suit = card[0], card[1]
+
+    lower_ranks = _RANK_ORDER_HIGH_TO_LOW[_RANK_ORDER_HIGH_TO_LOW.index(rank) + 1 :]
+    if lower_ranks:
+        lower_count_expr = " + ".join(f"hascard({seat_name},{r}{suit})" for r in lower_ranks)
+    else:
+        lower_count_expr = "0"  # the deuce: nothing can rank below it
+    return f"(hascard({seat_name},{card}) and (({lower_count_expr}) == 0))"
+
+
+def _expand_suitlead(match: "re.Match[str]", default_seat_name: str) -> str:
+    """suitlead(card): true if leading `card` from this hand fits the
+    standard leads convention for a SUIT contract -- singleton (nothing to
+    choose), top of a worthless doubleton, or (any length 3+, regardless
+    of whether the suit has an honor) 3rd-or-5th-best. Unlike NTlead,
+    strength doesn't change the ladder here -- 3rd/5th-best is used
+    uniformly in suit contracts, honor or not (per feedback correcting an
+    earlier version of this macro that wrongly split strong/weak the same
+    way NTlead does, using 2nd/4th-best for a weak suit -- that split is
+    an NT-specific convention, not a suit-contract one). thirdfifth()
+    can't be satisfied by a doubleton on its own (position 3 needs 2
+    HELD higher cards, i.e. 3+ cards total), so unlike the old strong/weak
+    split this doesn't need an explicit length guard to avoid double-
+    counting the doubleton case above."""
+    parsed = _card_and_seat(match, default_seat_name)
+    if parsed is None:
+        return match.group(0)  # unrecognized shape; let the parser raise on it
+    seat_name, card = parsed
     suit = _SUIT_LETTER_TO_WORD[card[1]]
     return (
         f"({suit}({seat_name})==1"
         f" or ({suit}({seat_name})==2 and highest({seat_name},{card}))"
-        f" or ({strong_macro}({seat_name},{card}) and {suit}({seat_name})>=3 and hcp({seat_name},{suit})>=1)"
-        f" or ({weak_macro}({seat_name},{card}) and {suit}({seat_name})>=3 and hcp({seat_name},{suit})==0))"
+        f" or thirdfifth({seat_name},{card}))"
+    )
+
+
+def _expand_ntlead(match: "re.Match[str]", default_seat_name: str) -> str:
+    """NTlead(card): true if leading `card` from this hand fits the
+    standard leads convention at NOTRUMP -- singleton; top of the suit
+    with only 2 or 3 cards (per feedback, extended from doubleton-only:
+    "top of nothing" from a worthless tripleton is also standard at NT);
+    4th-best from a suit with an honor OR the ten (per feedback, the ten
+    counts as enough of a strength indicator on its own -- T876/JT876-
+    style holdings lead 4th-best too, not just genuine A/K/Q/J honors);
+    or 2nd-best from a suit with neither an honor nor the ten."""
+    parsed = _card_and_seat(match, default_seat_name)
+    if parsed is None:
+        return match.group(0)  # unrecognized shape; let the parser raise on it
+    seat_name, card = parsed
+    suit = _SUIT_LETTER_TO_WORD[card[1]]
+    ten = f"T{card[1]}"
+    return (
+        f"({suit}({seat_name})==1"
+        f" or ({suit}({seat_name})>=2 and {suit}({seat_name})<=3 and highest({seat_name},{card}))"
+        f" or (fourth({seat_name},{card}) and (hcp({seat_name},{suit})>=1 or hascard({seat_name},{ten})))"
+        f" or (second({seat_name},{card}) and hcp({seat_name},{suit})==0 and not(hascard({seat_name},{ten}))))"
     )
 
 
 def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     """Expands the `balanced`/`semibalanced`/`unbalanced` (and their
     `bal`/`semibal`/`unbal` aliases), `hcp`-as-`hcp_in_range` alias,
-    `hcp_in_range`, `keycards`, `stopper`, `suitlead`/`NTlead`, and the
+    `hcp_in_range`, `keycards`, `stopper`, `suitlead`/`NTlead`, the
     Nth-highest-position family (`highest`/`second`/.../`fourth`/`fifth`,
-    `secondfourth`/`thirdfifth`) macros into endplay's real dealer syntax.
-    `suitlead`/`NTlead` must run BEFORE the Nth-highest pass, not after --
-    they expand into text that itself contains more Nth-highest macro
-    calls (e.g. `highest(west,H6)`), relying on the following pass over
-    the same string to expand those too, rather than re-implementing that
-    logic inline. Must run before substitute_seat's own
-    hcp()/hascard()/suit-token rewriting -- its output is already
-    seat-qualified, so that later pass is a no-op on it, rather than
-    double-processing it."""
+    `secondfourth`/`thirdfifth`), and `lowest` macros into endplay's real
+    dealer syntax. `suitlead`/`NTlead` must run BEFORE the Nth-highest
+    pass, not after -- they expand into text that itself contains more
+    Nth-highest macro calls (e.g. `highest(west,H6)`), relying on the
+    following pass over the same string to expand those too, rather than
+    re-implementing that logic inline. `lowest` doesn't interact with
+    either (it's not part of the Nth-highest family -- see _expand_lowest
+    -- and no macro here expands into a `lowest(...)` call), so its own
+    position in this sequence doesn't matter. Must run before
+    substitute_seat's own hcp()/hascard()/suit-token rewriting -- its
+    output is already seat-qualified, so that later pass is a no-op on
+    it, rather than double-processing it."""
     text = _HCP_IN_RANGE_RE.sub(lambda m: _expand_hcp_in_range(m, seat_name), text)
     text = _HCP_ALIAS_RE.sub(lambda m: _expand_hcp_in_range(m, seat_name), text)
     text = _SEMIBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, SEMIBALANCED_SHAPE_FRAGMENT), text)
@@ -424,9 +478,10 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     text = _UNBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, UNBALANCED_SHAPE_FRAGMENT), text)
     text = _KEYCARDS_RE.sub(_expand_keycards(seat_name, trump), text)
     text = _STOPPER_RE.sub(lambda m: _expand_stopper(m, seat_name), text)
-    text = _SUITLEAD_RE.sub(lambda m: _expand_lead_convention(m, seat_name, "thirdfifth", "secondfourth"), text)
-    text = _NTLEAD_RE.sub(lambda m: _expand_lead_convention(m, seat_name, "fourth", "second"), text)
+    text = _SUITLEAD_RE.sub(lambda m: _expand_suitlead(m, seat_name), text)
+    text = _NTLEAD_RE.sub(lambda m: _expand_ntlead(m, seat_name), text)
     text = _NTH_HIGHEST_RE.sub(lambda m: _expand_nth_highest(m, seat_name), text)
+    text = _LOWEST_RE.sub(lambda m: _expand_lowest(m, seat_name), text)
     return text
 
 

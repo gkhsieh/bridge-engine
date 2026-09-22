@@ -142,7 +142,9 @@
             <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the given card sits at exactly that position (counting only cards THIS hand holds above it), e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
-            <li><code>suitlead(card)</code> / <code>NTlead(card)</code> &mdash; true if leading this card from this hand fits the standard 4th-best-style convention: a singleton, top of a worthless doubleton, or (in a suit contract) 3rd/5th-best from an honor suit and 2nd/4th-best from a suit with none &mdash; or, at notrump, 4th-best from an honor suit and 2nd-best from a suit with none</li>
+            <li><code>lowest(card)</code> &mdash; true if the given card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
+            <li><code>suitlead(card)</code> &mdash; true if leading this card fits standard suit-contract leads: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
+            <li><code>NTlead(card)</code> &mdash; true if leading this card fits standard notrump leads: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit with an honor OR the ten, or 2nd-best from a suit with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p>Example: <code>not(bal and hcp(15,17))</code></p>
@@ -254,7 +256,9 @@
             <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the given card sits at exactly that position (counting only cards THIS hand holds above it), e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
-            <li><code>suitlead(card)</code> / <code>NTlead(card)</code> &mdash; true if leading this card from this hand fits the standard 4th-best-style convention: a singleton, top of a worthless doubleton, or (in a suit contract) 3rd/5th-best from an honor suit and 2nd/4th-best from a suit with none &mdash; or, at notrump, 4th-best from an honor suit and 2nd-best from a suit with none</li>
+            <li><code>lowest(card)</code> &mdash; true if the given card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
+            <li><code>suitlead(card)</code> &mdash; true if leading this card fits standard suit-contract leads: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
+            <li><code>NTlead(card)</code> &mdash; true if leading this card fits standard notrump leads: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit with an honor OR the ten, or 2nd-best from a suit with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p>Example: <code>not(bal and hcp(15,17))</code></p>
@@ -411,7 +415,9 @@
             <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the given card sits at exactly that position (counting only cards THIS hand holds above it), e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
-            <li><code>suitlead(card)</code> / <code>NTlead(card)</code> &mdash; true if leading this card from this hand fits the standard 4th-best-style convention: a singleton, top of a worthless doubleton, or (in a suit contract) 3rd/5th-best from an honor suit and 2nd/4th-best from a suit with none &mdash; or, at notrump, 4th-best from an honor suit and 2nd-best from a suit with none</li>
+            <li><code>lowest(card)</code> &mdash; true if the given card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
+            <li><code>suitlead(card)</code> &mdash; true if leading this card fits standard suit-contract leads: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
+            <li><code>NTlead(card)</code> &mdash; true if leading this card fits standard notrump leads: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit with an honor OR the ten, or 2nd-best from a suit with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p>Example: <code>not(bal and hcp(15,17))</code></p>

@@ -49,6 +49,11 @@ exe = EXE(
     exclude_binaries=True,
     name="BridgeEngine",
     console=False,
+    # Sets both the .exe file's own Explorer icon and (on Windows, absent
+    # any toolkit-level override -- confirmed pywebview's own `icon`
+    # param on start() is GTK/QT-only, a no-op here) the running window's
+    # taskbar/title-bar icon, since that defaults to the host .exe's icon.
+    icon="frontend/static/icon.ico",
 )
 coll = COLLECT(
     exe,

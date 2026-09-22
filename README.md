@@ -1,0 +1,78 @@
+# Bridge Engine
+
+A double-dummy bridge analysis tool: play out a hand card-by-card and get
+live, double-dummy-solved suggestions for every choice, from three angles.
+
+![Bridge Engine screenshot](docs/screenshot.png)
+
+## Modes
+
+- **Declaring** — you hold South and see dummy (North); East/West are
+  built from bidding-derived constraints you set (suit lengths, HCP,
+  shape, or free-text custom constraints) and sampled via Monte Carlo.
+- **Opening Lead** — a standalone tool: given your hand and constraints
+  on the other three, ranks every candidate opening lead by average
+  tricks and chance of setting the contract.
+- **Defense** — you hold South and defend against a declarer to your
+  left or right; dummy is tabled and visible, partner and declarer's
+  remaining cards are inferred the same way as Declaring mode.
+
+Every suggestion is backed by a real double-dummy solve (via
+[endplay](https://github.com/dominicprice/endplay), which wraps Bo
+Haglund's DDS library) over a batch of sampled deals consistent with
+whatever's known and constrained — not a heuristic.
+
+Other things worth knowing about:
+- Undo/redo and a chess-notation-style branch history: nothing you've
+  tried is ever discarded, and old lines are still one click away.
+- A small custom constraint language on top of the usual suit-length/HCP
+  boxes — `balanced(15,17)`, `suitlead(H6)`, `hcp>=16 ? shape(any 4432) :
+  shape(any 5332)`, and more. See the "Custom constraint syntax
+  reference" on any tab for the full list.
+
+## Running it
+
+### Desktop app (Windows)
+
+Download the latest release from the
+[Releases page](https://github.com/gkhsieh/bridge-engine/releases),
+unzip it, and run `BridgeEngine.exe` inside the folder. No install, no
+Python required.
+
+### From source
+
+Requires Python 3.11+.
+
+```
+pip install -e .
+python run_noreload.py
+```
+
+Then open `http://127.0.0.1:8420`. (`run_noreload.py` runs a single
+process with no auto-reload; use this rather than `uvicorn --reload` if
+you're on Windows, since the reload child process can leave a stale
+worker bound to the port.)
+
+### Building the desktop app yourself
+
+```
+pip install -e ".[build]"
+python -m PyInstaller bridge_engine.spec --noconfirm
+```
+
+Output goes to `dist/BridgeEngine/` — a one-dir build (run
+`BridgeEngine.exe` inside that folder), which starts faster than a
+one-file build and is the more common shape for a Windows desktop app.
+
+## Tech
+
+FastAPI backend, vanilla JS/HTML/CSS frontend (no build step), packaged
+for the desktop via [pywebview](https://pywebview.flowrl.com/) (a native
+window instead of a browser tab) and PyInstaller.
+
+## Tests
+
+```
+pip install -e ".[dev]"
+pytest
+```

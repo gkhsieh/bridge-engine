@@ -11,3 +11,6 @@ dump.txt
 /build/
 /dist/
 
+# `pip install -e .` metadata -- regenerated on every install, not source.
+*.egg-info/
+

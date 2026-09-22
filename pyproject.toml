@@ -1,3 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# Only backend/ is actual importable Python -- frontend/ is static
+# assets read from disk at runtime (see backend/app/main.py), not a
+# package. Without this, setuptools' automatic package discovery finds
+# both backend/ and frontend/ as top-level candidates and refuses to
+# guess which one(s) to install (confirmed directly: "Multiple top-level
+# packages discovered in a flat-layout").
+packages = ["backend", "backend.app", "backend.app.api", "backend.app.domain"]
+
 [project]
 name = "bridge-engine"
 version = "0.1.0"

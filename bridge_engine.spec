@@ -1,8 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller build spec for the standalone desktop .exe.
+"""PyInstaller build spec for the standalone desktop app.
 
 Build: .venv\\Scripts\\python.exe -m PyInstaller bridge_engine.spec --noconfirm
-Output: dist\\BridgeEngine.exe (a single portable file)
+Output: dist\\BridgeEngine\\ (a folder -- run BridgeEngine.exe inside it).
+A "one-dir" build, not "one-file": starts faster (no self-extraction on
+every launch) and is the conventional shape for a Windows desktop app
+release (zip the whole folder as the release asset), at the cost of
+shipping a folder instead of a single file.
 """
 import os
 
@@ -41,9 +45,14 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name="BridgeEngine",
     console=False,
+)
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    name="BridgeEngine",
 )

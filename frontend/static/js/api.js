@@ -543,6 +543,13 @@ function buildConstraintFields(container, idPrefix, seat, initial) {
         msgEl.textContent = `couldn't validate: ${err.message}`;
       });
   });
+  // The "✓ valid"/error message reflects whatever was last actually
+  // checked, not necessarily what's in the box right now -- clear it as
+  // soon as the text changes so a stale "✓ valid" can't linger over an
+  // edit that was never itself validated.
+  freeTextArea.addEventListener("input", () => {
+    msgEl.textContent = "";
+  });
   freeTextRow.append(freeTextArea, validateButton, msgEl);
   container.appendChild(freeTextRow);
 

@@ -453,6 +453,8 @@ _WEST_HEARTS_QJ876 = "N:KJ9.K3.KT8.KQJ98 AT852.A42.A532.5 3.T95.QJ976.A743 Q764.
 _WEST_HEARTS_WEAK_FOURTH_WITH_TEN_T876 = "N:QJT3.A4.K872.Q92 7652.K9.AJ3.AT85 K98.QJ532.T95.KJ A4.T876.Q64.7643"
 _WEST_HEARTS_WEAK_FOURTH_NO_TEN_9876 = "N:54.JT2.K965.7632 A97632.A53.8.KQ8 T.KQ4.QJ742.JT54 KQJ8.9876.AT3.A9"
 _WEST_HEARTS_WEAK_SECOND_NO_TEN_96543 = "N:QT4.QT72.A42.AQ7 J6.AK.KQ87.86543 AK852.J8.T965.J9 973.96543.J3.KT2"
+# A singleton heart, but it's the KING, not the H6 being tested.
+_WEST_HEARTS_SINGLETON_K_NOT_6 = "N:.A862.AK432.AKQ3 KT73.QJ975.Q96.7 AJ965.T43.J.JT86 Q842.K.T875.9542"
 
 
 @pytest.mark.parametrize(
@@ -470,6 +472,7 @@ _WEST_HEARTS_WEAK_SECOND_NO_TEN_96543 = "N:QT4.QT72.A42.AQ7 J6.AK.KQ87.86543 AK8
         (_WEST_HEARTS_WEAK_FOURTH_WITH_TEN_T876, False, True),  # NT: the ten counts as strength on its own, even with 0 real HCP
         (_WEST_HEARTS_WEAK_FOURTH_NO_TEN_9876, False, True),  # NT's weak ladder is now secondfourth (2nd OR 4th), length>=4, no ten -- this is 4th-highest
         (_WEST_HEARTS_WEAK_SECOND_NO_TEN_96543, False, True),  # same weak ladder, this time 2nd-highest
+        (_WEST_HEARTS_SINGLETON_K_NOT_6, False, False),  # per feedback: a singleton in the suit isn't enough -- it has to actually BE the card asked about
     ],
 )
 def test_suitlead_and_ntlead_macros(deal, suitlead, ntlead):
@@ -479,12 +482,12 @@ def test_suitlead_and_ntlead_macros(deal, suitlead, ntlead):
 
 def test_suitlead_macro_supports_explicit_seat_and_lowercase():
     expanded = substitute_seat("suitlead(east, h6)", Player.west)
-    assert expanded.startswith("(hearts(east)==1")
+    assert expanded.startswith("(hascard(east,6H) and (hearts(east)==1")
 
 
 def test_ntlead_macro_supports_explicit_seat_and_lowercase():
     expanded = substitute_seat("NTlead(east, h6)", Player.west)
-    assert expanded.startswith("(hearts(east)==1")
+    assert expanded.startswith("(hascard(east,6H) and (hearts(east)==1")
 
 
 def test_suitlead_and_ntlead_macros_are_usable_via_seat_constraints_compile():

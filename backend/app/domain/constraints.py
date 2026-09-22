@@ -418,16 +418,23 @@ def _expand_suitlead(match: "re.Match[str]", default_seat_name: str) -> str:
     can't be satisfied by a doubleton on its own (position 3 needs 2
     HELD higher cards, i.e. 3+ cards total), so unlike the old strong/weak
     split this doesn't need an explicit length guard to avoid double-
-    counting the doubleton case above."""
+    counting the doubleton case above.
+
+    Wrapped in an explicit hascard(card) -- per feedback, the singleton
+    clause (`hearts==1`) doesn't itself check WHICH card the singleton is,
+    so without this a hand with any singleton in that suit at all,
+    holding some entirely different card, satisfied suitlead(card) too;
+    confirmed directly this let deal generation produce hands that didn't
+    actually hold the card being asked about."""
     parsed = _card_and_seat(match, default_seat_name)
     if parsed is None:
         return match.group(0)  # unrecognized shape; let the parser raise on it
     seat_name, card = parsed
     suit = _SUIT_LETTER_TO_WORD[card[1]]
     return (
-        f"({suit}({seat_name})==1"
+        f"(hascard({seat_name},{card}) and ({suit}({seat_name})==1"
         f" or ({suit}({seat_name})==2 and highest({seat_name},{card}))"
-        f" or thirdfifth({seat_name},{card}))"
+        f" or thirdfifth({seat_name},{card})))"
     )
 
 
@@ -445,7 +452,14 @@ def _expand_ntlead(match: "re.Match[str]", default_seat_name: str) -> str:
     card happened to be a non-ten zero-HCP rank, e.g. 9-6, satisfied
     `second()` and hcp==0 just as a genuine weak 4+-card holding would,
     bleeding through even though the doubleton clause above already
-    covers every doubleton on its own)."""
+    covers every doubleton on its own).
+
+    Wrapped in an explicit hascard(card) -- per feedback, the singleton
+    clause (`hearts==1`) doesn't itself check WHICH card the singleton is,
+    so without this a hand with any singleton in that suit at all,
+    holding some entirely different card, satisfied NTlead(card) too;
+    confirmed directly this let deal generation produce hands that didn't
+    actually hold the card being asked about."""
     parsed = _card_and_seat(match, default_seat_name)
     if parsed is None:
         return match.group(0)  # unrecognized shape; let the parser raise on it
@@ -453,11 +467,11 @@ def _expand_ntlead(match: "re.Match[str]", default_seat_name: str) -> str:
     suit = _SUIT_LETTER_TO_WORD[card[1]]
     ten = f"T{card[1]}"
     return (
-        f"({suit}({seat_name})==1"
+        f"(hascard({seat_name},{card}) and ({suit}({seat_name})==1"
         f" or ({suit}({seat_name})>=2 and {suit}({seat_name})<=3 and highest({seat_name},{card}))"
         f" or (fourth({seat_name},{card}) and (hcp({seat_name},{suit})>=1 or hascard({seat_name},{ten})))"
         f" or ({suit}({seat_name})>=4 and secondfourth({seat_name},{card})"
-        f" and hcp({seat_name},{suit})==0 and not(hascard({seat_name},{ten}))))"
+        f" and hcp({seat_name},{suit})==0 and not(hascard({seat_name},{ten})))))"
     )
 
 

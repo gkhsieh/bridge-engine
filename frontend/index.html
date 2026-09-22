@@ -124,30 +124,32 @@
       <details class="constraint-reference">
         <summary>Custom constraint syntax reference</summary>
         <div class="constraint-reference-body">
-          <p><strong>Basic functions:</strong></p>
           <ul>
-            <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
             <li><code>spades</code> / <code>hearts</code> / <code>diamonds</code> / <code>clubs</code> &mdash; suit length</li>
+            <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
             <li><code>aces</code> / <code>kings</code> / <code>queens</code> / <code>jacks</code> / <code>tens</code> &mdash; count of that rank held</li>
-            <li><code>control</code> / <code>controls</code> (A=2, K=1), <code>loser</code> / <code>losers</code> (Losing Trick Count), <code>top2</code>&ndash;<code>top5</code> (count among the top 2&ndash;5 ranks) &mdash; all take an optional suit too, e.g. <code>control(hearts)</code></li>
-            <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere), combine with <code>+</code> (or) / <code>-</code> (exclude)</li>
+            <li><code>control</code> / <code>controls</code> &mdash; controls (A=2, K=1), optionally in one suit, e.g. <code>control(hearts)</code></li>
+            <li><code>loser</code> / <code>losers</code> &mdash; Losing Trick Count, optionally in one suit</li>
+            <li><code>top2</code>&ndash;<code>top5</code> &mdash; count among that many top ranks, optionally in one suit</li>
             <li><code>hascard(card)</code> &mdash; either card order works, e.g. <code>hascard(SK)</code> or <code>hascard(KS)</code></li>
-          </ul>
-          <p><strong>Advanced functions:</strong></p>
-          <ul>
-            <li><code>balanced</code> / <code>balanced(min, max)</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order, optionally ANDed with a HCP range</li>
-            <li><code>semibalanced</code> / <code>semibalanced(min, max)</code> (alias <code>semibal</code>) &mdash; 5422/6322 in any order, optionally ANDed with a HCP range</li>
-            <li><code>unbalanced</code> / <code>unbalanced(min, max)</code> (alias <code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit, optionally ANDed with a HCP range</li>
+            <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere); combine several with <code>+</code> (or) / <code>-</code> (exclude)</li>
+            <li><code>balanced</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order; <code>semibalanced</code> (<code>semibal</code>) &mdash; 5422/6322; <code>unbalanced</code> (<code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit; each also takes <code>(min, max)</code> to AND in an HCP range, e.g. <code>balanced(15, 17)</code></li>
             <li><code>hcp_in_range(min, max)</code> / <code>hcp_in_range(suit, min, max)</code> &mdash; HCP between min and max, overall or in one suit; <code>hcp(min, max)</code> / <code>hcp(suit, min, max)</code> are shorthand aliases for the same thing</li>
             <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
-            <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the given card sits at exactly that position (counting only cards THIS hand holds above it), e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
-            <li><code>lowest(card)</code> &mdash; true if the given card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
-            <li><code>suitlead(card)</code> &mdash; true if leading this card fits standard suit-contract leads: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
-            <li><code>NTlead(card)</code> &mdash; true if leading this card fits standard notrump leads: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
+            <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
+            <li><code>lowest(card)</code> &mdash; true if the card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
+            <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
+            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
-          <p>Example: <code>not(bal and hcp(15,17))</code></p>
+          <p><strong>Examples</strong>:</p>
+          <ul>
+            <li><code>not(bal and hcp(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
+            <li><code>hearts>=5 and control(hearts)>=3</code> &mdash; a 5+-card heart suit with strong control there</li>
+            <li><code>stopper(clubs) and stopper(diamonds)</code> &mdash; a stopper in both minors</li>
+            <li><code>hcp>=16 ? shape(any 4432) : shape(any 5332)</code> &mdash; 4432 shape if strong (16+ HCP), 5332 otherwise</li>
+          </ul>
         </div>
       </details>
 
@@ -238,30 +240,32 @@
       <details class="constraint-reference">
         <summary>Custom constraint syntax reference</summary>
         <div class="constraint-reference-body">
-          <p><strong>Basic functions:</strong></p>
           <ul>
-            <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
             <li><code>spades</code> / <code>hearts</code> / <code>diamonds</code> / <code>clubs</code> &mdash; suit length</li>
+            <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
             <li><code>aces</code> / <code>kings</code> / <code>queens</code> / <code>jacks</code> / <code>tens</code> &mdash; count of that rank held</li>
-            <li><code>control</code> / <code>controls</code> (A=2, K=1), <code>loser</code> / <code>losers</code> (Losing Trick Count), <code>top2</code>&ndash;<code>top5</code> (count among the top 2&ndash;5 ranks) &mdash; all take an optional suit too, e.g. <code>control(hearts)</code></li>
-            <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere), combine with <code>+</code> (or) / <code>-</code> (exclude)</li>
+            <li><code>control</code> / <code>controls</code> &mdash; controls (A=2, K=1), optionally in one suit, e.g. <code>control(hearts)</code></li>
+            <li><code>loser</code> / <code>losers</code> &mdash; Losing Trick Count, optionally in one suit</li>
+            <li><code>top2</code>&ndash;<code>top5</code> &mdash; count among that many top ranks, optionally in one suit</li>
             <li><code>hascard(card)</code> &mdash; either card order works, e.g. <code>hascard(SK)</code> or <code>hascard(KS)</code></li>
-          </ul>
-          <p><strong>Advanced functions:</strong></p>
-          <ul>
-            <li><code>balanced</code> / <code>balanced(min, max)</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order, optionally ANDed with a HCP range</li>
-            <li><code>semibalanced</code> / <code>semibalanced(min, max)</code> (alias <code>semibal</code>) &mdash; 5422/6322 in any order, optionally ANDed with a HCP range</li>
-            <li><code>unbalanced</code> / <code>unbalanced(min, max)</code> (alias <code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit, optionally ANDed with a HCP range</li>
+            <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere); combine several with <code>+</code> (or) / <code>-</code> (exclude)</li>
+            <li><code>balanced</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order; <code>semibalanced</code> (<code>semibal</code>) &mdash; 5422/6322; <code>unbalanced</code> (<code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit; each also takes <code>(min, max)</code> to AND in an HCP range, e.g. <code>balanced(15, 17)</code></li>
             <li><code>hcp_in_range(min, max)</code> / <code>hcp_in_range(suit, min, max)</code> &mdash; HCP between min and max, overall or in one suit; <code>hcp(min, max)</code> / <code>hcp(suit, min, max)</code> are shorthand aliases for the same thing</li>
             <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
-            <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the given card sits at exactly that position (counting only cards THIS hand holds above it), e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
-            <li><code>lowest(card)</code> &mdash; true if the given card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
-            <li><code>suitlead(card)</code> &mdash; true if leading this card fits standard suit-contract leads: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
-            <li><code>NTlead(card)</code> &mdash; true if leading this card fits standard notrump leads: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
+            <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
+            <li><code>lowest(card)</code> &mdash; true if the card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
+            <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
+            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
-          <p>Example: <code>not(bal and hcp(15,17))</code></p>
+          <p><strong>Examples</strong>:</p>
+          <ul>
+            <li><code>not(bal and hcp(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
+            <li><code>hearts>=5 and control(hearts)>=3</code> &mdash; a 5+-card heart suit with strong control there</li>
+            <li><code>stopper(clubs) and stopper(diamonds)</code> &mdash; a stopper in both minors</li>
+            <li><code>hcp>=16 ? shape(any 4432) : shape(any 5332)</code> &mdash; 4432 shape if strong (16+ HCP), 5332 otherwise</li>
+          </ul>
         </div>
       </details>
 
@@ -397,30 +401,32 @@
       <details class="constraint-reference">
         <summary>Custom constraint syntax reference</summary>
         <div class="constraint-reference-body">
-          <p><strong>Basic functions:</strong></p>
           <ul>
-            <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
             <li><code>spades</code> / <code>hearts</code> / <code>diamonds</code> / <code>clubs</code> &mdash; suit length</li>
+            <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
             <li><code>aces</code> / <code>kings</code> / <code>queens</code> / <code>jacks</code> / <code>tens</code> &mdash; count of that rank held</li>
-            <li><code>control</code> / <code>controls</code> (A=2, K=1), <code>loser</code> / <code>losers</code> (Losing Trick Count), <code>top2</code>&ndash;<code>top5</code> (count among the top 2&ndash;5 ranks) &mdash; all take an optional suit too, e.g. <code>control(hearts)</code></li>
-            <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere), combine with <code>+</code> (or) / <code>-</code> (exclude)</li>
+            <li><code>control</code> / <code>controls</code> &mdash; controls (A=2, K=1), optionally in one suit, e.g. <code>control(hearts)</code></li>
+            <li><code>loser</code> / <code>losers</code> &mdash; Losing Trick Count, optionally in one suit</li>
+            <li><code>top2</code>&ndash;<code>top5</code> &mdash; count among that many top ranks, optionally in one suit</li>
             <li><code>hascard(card)</code> &mdash; either card order works, e.g. <code>hascard(SK)</code> or <code>hascard(KS)</code></li>
-          </ul>
-          <p><strong>Advanced functions:</strong></p>
-          <ul>
-            <li><code>balanced</code> / <code>balanced(min, max)</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order, optionally ANDed with a HCP range</li>
-            <li><code>semibalanced</code> / <code>semibalanced(min, max)</code> (alias <code>semibal</code>) &mdash; 5422/6322 in any order, optionally ANDed with a HCP range</li>
-            <li><code>unbalanced</code> / <code>unbalanced(min, max)</code> (alias <code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit, optionally ANDed with a HCP range</li>
+            <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere); combine several with <code>+</code> (or) / <code>-</code> (exclude)</li>
+            <li><code>balanced</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order; <code>semibalanced</code> (<code>semibal</code>) &mdash; 5422/6322; <code>unbalanced</code> (<code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit; each also takes <code>(min, max)</code> to AND in an HCP range, e.g. <code>balanced(15, 17)</code></li>
             <li><code>hcp_in_range(min, max)</code> / <code>hcp_in_range(suit, min, max)</code> &mdash; HCP between min and max, overall or in one suit; <code>hcp(min, max)</code> / <code>hcp(suit, min, max)</code> are shorthand aliases for the same thing</li>
             <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
-            <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the given card sits at exactly that position (counting only cards THIS hand holds above it), e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
-            <li><code>lowest(card)</code> &mdash; true if the given card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
-            <li><code>suitlead(card)</code> &mdash; true if leading this card fits standard suit-contract leads: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
-            <li><code>NTlead(card)</code> &mdash; true if leading this card fits standard notrump leads: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
+            <li><code>highest(card)</code> / <code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>1st</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854; <code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) match EITHER of the two positions</li>
+            <li><code>lowest(card)</code> &mdash; true if the card is the LOWEST held in its suit (mirror image of <code>highest</code>)</li>
+            <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
+            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
-          <p>Example: <code>not(bal and hcp(15,17))</code></p>
+          <p><strong>Examples</strong>:</p>
+          <ul>
+            <li><code>not(bal and hcp(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
+            <li><code>hearts>=5 and control(hearts)>=3</code> &mdash; a 5+-card heart suit with strong control there</li>
+            <li><code>stopper(clubs) and stopper(diamonds)</code> &mdash; a stopper in both minors</li>
+            <li><code>hcp>=16 ? shape(any 4432) : shape(any 5332)</code> &mdash; 4432 shape if strong (16+ HCP), 5332 otherwise</li>
+          </ul>
         </div>
       </details>
 

@@ -22,6 +22,18 @@ class SampleResult:
     warning: Optional[str] = None
 
 
+def _too_few_deals_warning(found: int, max_attempts: int) -> str:
+    # Denominator is max_attempts (how many candidate deals were actually
+    # tried), not num_samples (how many were wanted) -- per feedback, "x/10"
+    # read as if 10 were the total pool size, when it was really just the
+    # target count; showing it against the real attempt budget instead
+    # answers the question a user actually has ("how rare is this
+    # combination?") instead of a mostly-meaningless ratio against a
+    # target they picked themselves.
+    noun = "deal" if found == 1 else "deals"
+    return f"only found {found} {noun} consistent with these constraints out of {max_attempts}"
+
+
 class DealSampler:
     """Samples full 52-card starting deals consistent with a predeal and a
     set of AND-combined dealer-syntax constraint fragments."""
@@ -63,7 +75,7 @@ class DealSampler:
 
         warning = None
         if len(deals) < num_samples:
-            warning = f"only found {len(deals)}/{num_samples} deals consistent with these constraints"
+            warning = _too_few_deals_warning(len(deals), max_attempts)
         return SampleResult(deals=deals, requested=num_samples, warning=warning)
 
     def sample_without_fallback(
@@ -88,7 +100,7 @@ class DealSampler:
 
         warning = None
         if len(deals) < num_samples:
-            warning = f"only found {len(deals)}/{num_samples} deals consistent with these constraints"
+            warning = _too_few_deals_warning(len(deals), max_attempts)
         return SampleResult(deals=deals, requested=num_samples, warning=warning)
 
     def _generate(

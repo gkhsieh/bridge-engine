@@ -2,7 +2,7 @@ from endplay.types import Deal, Player
 from fastapi import APIRouter, HTTPException
 
 from backend.app.domain.constraints import validate_free_text
-from backend.app.domain.errors import DealGenerationError
+from backend.app.domain.errors import DealGenerationError, DomainError
 from backend.app.domain.sampler import DealSampler
 from backend.app.domain.trick_state import hand_string
 
@@ -66,8 +66,17 @@ def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesRespo
         except ValueError as e:
             raise HTTPException(status_code=422, detail=str(e))
 
-    constraints = build_seat_constraints(request.constraints, seat, "constraints", trump)
-    fragments = constraints.compile(seat, trump)
+    try:
+        constraints = build_seat_constraints(request.constraints, seat, "constraints", trump)
+        fragments = constraints.compile(seat, trump)
+    except DomainError as e:
+        # Was previously uncaught here -- confirmed directly this let an
+        # invalid free-text constraint (one that parses but fails once
+        # actually evaluated, e.g. a typo'd function name) reach the
+        # client as a bare 500 instead of a normal validation error, even
+        # though the exact same ConstraintError is already handled this
+        # way everywhere else compile() gets called (e.g. game setup).
+        raise HTTPException(status_code=422, detail={"errors": [{"field": "constraints.free_text", "message": str(e)}]})
 
     try:
         known_cards = {str_to_card(c) for c in request.known_cards}

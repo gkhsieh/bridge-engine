@@ -79,7 +79,24 @@ def test_sample_warns_when_fewer_than_requested_are_found():
     )
     assert 0 < len(result.deals) < 1000
     assert result.warning is not None
-    assert "1000" in result.warning
+    # Denominator is max_attempts (how many candidates were actually tried),
+    # not num_samples (how many were wanted) -- per feedback, "x/1000" read
+    # as if 1000 were the pool size searched, when the real budget was 100.
+    assert f"out of {100}" in result.warning
+    assert "1000" not in result.warning
+    assert str(len(result.deals)) in result.warning
+
+
+def test_sample_warning_uses_singular_deal_for_exactly_one():
+    # A near-impossible constraint against a tiny attempt budget reliably
+    # finds 0 or 1 -- retry with a slightly different seed-independent
+    # constraint isn't practical here, so this pins down the wording
+    # directly instead of depending on actually finding exactly 1.
+    from backend.app.domain.sampler import _too_few_deals_warning
+
+    assert _too_few_deals_warning(1, 500) == "only found 1 deal consistent with these constraints out of 500"
+    assert _too_few_deals_warning(0, 500) == "only found 0 deals consistent with these constraints out of 500"
+    assert _too_few_deals_warning(3, 500) == "only found 3 deals consistent with these constraints out of 500"
 
 
 def test_sample_rejects_non_positive_num_samples():

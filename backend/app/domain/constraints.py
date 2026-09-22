@@ -70,7 +70,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Optional
 
-from endplay.types import Denom, Player
+from endplay.types import Deal, Denom, Player
 from endplay.dealer.constraint import ConstraintInterpreter
 
 # pyparsing (which ConstraintInterpreter is built on) recurses deeply per
@@ -277,6 +277,26 @@ def _rewrite_hascard_call(match: "re.Match[str]", seat_name: str) -> str:
     if len(args) == 1:
         return f"hascard({seat_name},{args[0]})"
     return match.group(0)  # unrecognized shape; let the parser raise on it
+
+
+_SHAPE_CALL_RE = re.compile(r"\bshape\(([^)]*)\)", re.IGNORECASE)
+
+
+def _rewrite_shape_call(match: "re.Match[str]", seat_name: str) -> str:
+    """Seat-qualifies a bare `shape(pattern)` the same way
+    _rewrite_hascard_call does for hascard() -- confirmed directly this
+    was missing entirely: a free-text `shape(4432)` (no seat) previously
+    failed to parse at all, contradicting the syntax reference's own claim
+    that shape works like every other bare function here. A shape pattern
+    itself (e.g. "any 4432 + any 5332") never contains a comma -- only
+    spaces, digits/x, and +/- -- so splitting on just the first one can't
+    misread part of the pattern as a second argument."""
+    raw = match.group(1)
+    if "," in raw:
+        first, _, _rest = raw.partition(",")
+        if first.strip().lower() in _SEATS:
+            return match.group(0)  # already seat-qualified
+    return f"shape({seat_name}, {raw.strip()})"
 
 
 def _expand_hcp_in_range(match: "re.Match[str]", seat_name: str) -> str:
@@ -509,10 +529,10 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
 def substitute_seat(text: str, seat: Player, trump: Optional[Denom] = None) -> str:
     """Expands the balanced/semibalanced/unbalanced/hcp_in_range/keycards/
     stopper macros, then rewrites seat-less hcp()/control()/loser()/aces-family/topN/
-    hascard()/suit-length terms in free text to be scoped to `seat` (and
-    normalizes hascard's card-token order), leaving already seat-qualified
-    terms untouched. `trump` (the contract's trump suit, if any) only
-    affects the `keycards` macro."""
+    hascard()/shape()/suit-length terms in free text to be scoped to `seat`
+    (and normalizes hascard's card-token order), leaving already
+    seat-qualified terms untouched. `trump` (the contract's trump suit, if
+    any) only affects the `keycards` macro."""
     seat_name = _SEAT_NAMES[seat]
     text = _expand_macros(text, seat_name, trump)
     placeholders: list[str] = []
@@ -523,6 +543,7 @@ def substitute_seat(text: str, seat: Player, trump: Optional[Denom] = None) -> s
 
     masked = _SEAT_SUIT_CALL_RE.sub(lambda m: stash(_rewrite_seat_suit_call(m, seat_name)), text)
     masked = _HASCARD_CALL_RE.sub(lambda m: stash(_rewrite_hascard_call(m, seat_name)), masked)
+    masked = _SHAPE_CALL_RE.sub(lambda m: stash(_rewrite_shape_call(m, seat_name)), masked)
     masked = _SEAT_SUIT_BARE_RE.sub(lambda m: f"{m.group(1)}({seat_name})", masked)
     masked = _SUIT_TOKEN_RE.sub(lambda m: f"{m.group(1)}({seat_name})", masked)
     return re.sub(r"\0(\d+)\0", lambda m: placeholders[int(m.group(1))], masked)
@@ -553,8 +574,27 @@ def _validate_fragment(fragment: str) -> None:
 
 
 def validate_free_text(text: str, seat: Player, trump: Optional[Denom] = None) -> Optional[str]:
-    """Returns None if `text` parses (after seat substitution), else an
-    error message suitable for display to the user."""
+    """Returns None if `text` parses AND evaluates (after seat
+    substitution), else an error message suitable for display to the
+    user. Both checks are needed: pyparsing's grammar accepts an unknown
+    bare identifier (e.g. a typo, or a nonexistent function name typed
+    without parens) as a deferred name lookup, so something like "asdf"
+    parses just fine and only fails once actually evaluated against a
+    deal, with a raw KeyError -- confirmed directly this made the
+    validate button report "valid" for outright nonsense, only to then
+    fail with an opaque 500 once it reached actual deal generation. An
+    empty Deal() is a safe, cheap stand-in for this: every real function
+    in this DSL (hcp/hascard/shape/suitlead/etc.) evaluates against it
+    without error (they just report the obvious "holds nothing" answer),
+    confirmed directly across this app's whole macro set, so any
+    exception raised here is a genuine problem with the text, not an
+    artifact of the placeholder deal being empty. Not airtight -- a typo
+    behind a short-circuited branch (e.g. "hcp(west)>=99 and psycho",
+    where the empty deal makes the left side False) still won't be
+    caught, since Python boolean operators never evaluate the right side
+    in that case -- but it catches the common shape of this mistake (a
+    bad function name used standalone, or as the clause that actually
+    ends up deciding the result against a plausible test deal)."""
     if not text.strip():
         return None
     if _BLOCKED_FUNCTIONS_RE.search(text):
@@ -562,10 +602,17 @@ def validate_free_text(text: str, seat: Player, trump: Optional[Denom] = None) -
             "trick()/tricks() can't be used in constraints -- it re-solves double-dummy for "
             "every candidate deal during sampling, which would make deal generation extremely slow"
         )
+    expanded = substitute_seat(text, seat, trump)
     try:
-        ConstraintInterpreter().parse(substitute_seat(text, seat, trump))
+        ConstraintInterpreter().parse(expanded)
     except Exception as e:  # pyparsing raises plain ParseException/ValueError
         return str(e)
+    try:
+        ConstraintInterpreter().lambdify(expanded)(Deal())
+    except KeyError as e:
+        return f"unknown name or function: {e}"
+    except Exception as e:
+        return f"'{text.strip()}' isn't a valid constraint: {e}"
     return None
 
 

@@ -99,6 +99,10 @@ def test_compile_combines_all_fragment_kinds():
         ("hcp(east,hearts)>=3", "hcp(east,hearts)>=3"),  # already qualified, untouched
         ("hcp()>=10", "hcp(west)>=10"),
         ("hcp(west)>=10", "hcp(west)>=10"),  # already qualified, untouched
+        ("shape(4432)", "shape(west, 4432)"),
+        ("shape(any 4432 + any 5332)", "shape(west, any 4432 + any 5332)"),
+        ("shape(west, 4432)", "shape(west, 4432)"),  # already qualified, untouched
+        ("shape(east, 4432)", "shape(east, 4432)"),  # already qualified, untouched
     ],
 )
 def test_substitute_seat(text, expected):
@@ -112,6 +116,25 @@ def test_validate_free_text_accepts_valid_expression():
 def test_validate_free_text_rejects_broken_syntax():
     error = validate_free_text("this is not valid((( syntax", Player.east)
     assert error is not None
+
+
+def test_validate_free_text_rejects_an_unknown_bare_name():
+    # pyparsing accepts an unrecognized bare identifier as a deferred name
+    # lookup, so this PARSES fine and previously only failed once actually
+    # evaluated against a real deal during sampling, with a raw KeyError --
+    # confirmed directly this made the validate button report "valid" for
+    # outright nonsense like a typo'd function name.
+    error = validate_free_text("asdf", Player.west)
+    assert error is not None
+    assert "asdf" in error
+
+
+def test_validate_free_text_accepts_bare_shape_call():
+    # shape() previously required an explicit seat even in free text
+    # (shape(west, 4432)) unlike every other function here -- confirmed
+    # directly that a bare shape(4432) failed to parse at all.
+    assert validate_free_text("shape(4432)", Player.west) is None
+    assert validate_free_text("shape(any 4432 + any 5332)", Player.west) is None
 
 
 def test_seat_constraints_compile_raises_for_bad_free_text():

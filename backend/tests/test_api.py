@@ -133,6 +133,17 @@ def test_generate_examples_rejects_known_card_already_in_north_south():
     assert resp.status_code == 422, resp.text
 
 
+def test_generate_examples_rejects_invalid_free_text_with_422():
+    # Previously uncaught here -- confirmed directly this reached the
+    # client as a bare 500 instead of the normal 422 validation-error
+    # shape every other bad-constraint path already uses (e.g. game setup).
+    resp = client.post(
+        "/api/constraints/examples",
+        json={"seat": "W", "constraints": {"free_text": "asdf"}},
+    )
+    assert resp.status_code == 422, resp.text
+
+
 def test_generate_examples_warns_when_none_found():
     resp = client.post(
         "/api/constraints/examples",

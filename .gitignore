@@ -14,3 +14,7 @@ dump.txt
 # `pip install -e .` metadata -- regenerated on every install, not source.
 *.egg-info/
 
+# Inno Setup installer output (see installer.iss) -- rebuild with ISCC.
+/installer_output/
+/installer_test.log
+

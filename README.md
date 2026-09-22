@@ -34,10 +34,11 @@ Other things worth knowing about:
 
 ### Desktop app (Windows)
 
-Download the latest release from the
-[Releases page](https://github.com/gkhsieh/bridge-engine/releases),
-unzip it, and run `BridgeEngine.exe` inside the folder. No install, no
-Python required.
+Download the installer from the
+[Releases page](https://github.com/gkhsieh/bridge-engine/releases) and
+run it. It installs to Program Files (an admin/UAC prompt is expected —
+that's what installing there requires) and adds a Start Menu shortcut and
+an entry in "Add or Remove Programs". No Python required.
 
 ### From source
 
@@ -63,6 +64,20 @@ python -m PyInstaller bridge_engine.spec --noconfirm
 Output goes to `dist/BridgeEngine/` — a one-dir build (run
 `BridgeEngine.exe` inside that folder), which starts faster than a
 one-file build and is the more common shape for a Windows desktop app.
+This folder is also what the installer packages (below) — it's a
+perfectly usable, portable copy on its own if you don't want to install
+anything system-wide.
+
+### Building the installer yourself
+
+Requires [Inno Setup](https://www.innosetup.com) (`winget install
+JRSoftware.InnoSetup`). Build the app folder above first, then:
+
+```
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer.iss
+```
+
+Output: `installer_output\BridgeEngine-Setup-<version>.exe`.
 
 ## Tech
 

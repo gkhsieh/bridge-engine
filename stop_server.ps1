@@ -1,17 +1,17 @@
 # Finds and stops anything still listening on the Bridge Engine dev server's
-# port (see backend/app/config.py). Needed because uvicorn's --reload spawns
-# a separate child worker process on Windows; killing only run.py's own PID
-# (e.g. via Task Manager, or a background job's launcher PID) leaves that
-# child running and still bound to the port, silently serving stale code
-# and sitting on RAM until it's found and killed directly like this.
+# port (see backend/app/config.py). Useful whenever a previous run didn't
+# shut down cleanly -- e.g. a background job whose launcher PID isn't the
+# actual worker process, or (historically, before run_noreload.py replaced
+# it) uvicorn's --reload spawning a separate child worker on Windows that
+# killing the launcher's own PID wouldn't touch -- leaving something bound
+# to the port, silently serving stale code, until it's found and killed
+# directly like this.
 #
 # Run: .venv\Scripts\powershell.exe -File stop_server.ps1
 # (or just powershell -File stop_server.ps1)
 #
 # The reliable way to avoid needing this at all: stop the server with
-# Ctrl+C in the same terminal window you ran run.py in. Uvicorn's reloader
-# forwards that signal to its child correctly; killing the process from
-# a different terminal or Task Manager does not.
+# Ctrl+C in the same terminal window you ran it in.
 
 $port = 8420
 

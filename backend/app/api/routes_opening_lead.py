@@ -116,7 +116,6 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                         {
                             "seat": seat_to_str(hi.seat),
                             "card": card_to_str(hi.card),
-                            "equivalent_cards": [card_to_str(c) for c in hi.equivalent_cards],
                             "matching_count": hi.matching_count,
                             "sets_matching_count": hi.sets_matching_count,
                             "total_deals": hi.total_deals,
@@ -181,11 +180,6 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                             prev["holding_impacts"], new_holding_impacts,
                             ("seat", "card"), ("matching_count", "sets_matching_count", "total_deals"),
                         )
-                        equiv_hi_by_key = {
-                            (hi["seat"], hi["card"]): hi["equivalent_cards"] for hi in new_holding_impacts
-                        }
-                        for hi in merged_holding_impacts:
-                            hi["equivalent_cards"] = equiv_hi_by_key.get((hi["seat"], hi["card"]), [hi["card"]])
                     else:
                         leads, merged_count = new_leads, new_count
                         suit_stats, hcp_stats = new_suit_stats, new_hcp_stats
@@ -208,7 +202,6 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                             {
                                 "seat": hi["seat"],
                                 "card": hi["card"],
-                                "equivalent_cards": hi["equivalent_cards"],
                                 "holding_pct": holding_pct,
                                 "conditional_set_pct": conditional_set_pct,
                             }

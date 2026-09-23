@@ -242,15 +242,23 @@ def _filter_to_representatives(
 
 @dataclass(frozen=True)
 class HoldingImpact:
-    """For one equivalence-class representative among the 39 cards NOT in
-    South's hand, and one of the three unseen seats: how likely that seat
-    is to hold a card from this class, and -- the actual point of this --
-    how much the OPTIMAL lead's set% shifts across just the sampled deals
-    where that holding is actually true, vs. its blind (unconditional) set%
-    over every sampled deal. E.g. if the optimal lead sets the contract
-    10% blind, but 20% specifically across the deals where partner holds
-    the ace of this suit, that's a strong signal partner having that ace is
-    exactly the layout that makes the optimal lead work.
+    """For one of the 39 cards NOT in South's hand, and one of the three
+    unseen seats: how likely that seat is to hold exactly this card, and --
+    the actual point of this -- how much the OPTIMAL lead's set% shifts
+    across just the sampled deals where that holding is actually true, vs.
+    its blind (unconditional) set% over every sampled deal. E.g. if the
+    optimal lead sets the contract 10% blind, but 20% specifically across
+    the deals where partner holds the ace of this suit, that's a strong
+    signal partner having that ace is exactly the layout that makes the
+    optimal lead work.
+
+    Deliberately per literal card, not grouped by DD-equivalence the way
+    South's own candidate leads are (see _equivalence_groups) -- per
+    feedback, partner holding the king vs. the queen of a suit are
+    genuinely different pieces of information here even when they're
+    DD-equivalent for the narrow question of "which card should I lead",
+    since this grid answers a different question ("what does this specific
+    holding tell me").
 
     Deliberately carries raw counts, not just the derived percentages --
     "simulate more" merges each new batch's counts into a running total by
@@ -258,10 +266,9 @@ class HoldingImpact:
     reconstructing counts by multiplying a stored percentage back out by
     that batch's sample size."""
 
-    card: Card  # equivalence-class representative
-    equivalent_cards: list[Card]
+    card: Card
     seat: Player
-    matching_count: int  # sampled deals where `seat` holds any card in this class
+    matching_count: int  # sampled deals where `seat` holds this exact card
     sets_matching_count: int  # of those, how many the optimal lead sets the contract in
     total_deals: int  # this batch's total sample count (holding_pct's denominator)
 
@@ -278,9 +285,9 @@ def compute_holding_impacts(
     analysis -- no extra sampling or DDS solving. `totals[optimal_card]` is
     the optimal lead's per-deal trick total, in the same order as
     `sampled_deals` (see DDSolver.iter_solve's `include_totals`), so
-    filtering both in lockstep to "deals where `seat` holds this card
-    class" answers "does the optimal lead set the contract in exactly
-    those deals" directly, without re-solving anything."""
+    filtering both in lockstep to "deals where `seat` holds this card"
+    answers "does the optimal lead set the contract in exactly those
+    deals" directly, without re-solving anything."""
     total_deals = len(sampled_deals)
     if total_deals == 0 or optimal_card is None or optimal_card not in totals:
         return []
@@ -289,24 +296,21 @@ def compute_holding_impacts(
 
     hand = Deal()
     hand.south = south_hand
-    unseen = _ALL_CARDS - frozenset(hand.south)
-    groups = _equivalence_groups_for(unseen)
+    unseen = sorted(_ALL_CARDS - frozenset(hand.south), key=lambda c: (c.suit, _RANK_POSITION[c.rank]))
 
     impacts: list[HoldingImpact] = []
     for seat in seats:
-        for rep, members in groups.items():
-            member_set = frozenset(members)
+        for card in unseen:
             matching_count = 0
             sets_matching_count = 0
             for i, deal in enumerate(sampled_deals):
-                if member_set & frozenset(getattr(deal, seat.name)):
+                if card in getattr(deal, seat.name):
                     matching_count += 1
                     if per_deal_sets[i]:
                         sets_matching_count += 1
             impacts.append(
                 HoldingImpact(
-                    card=rep,
-                    equivalent_cards=members,
+                    card=card,
                     seat=seat,
                     matching_count=matching_count,
                     sets_matching_count=sets_matching_count,

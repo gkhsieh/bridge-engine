@@ -100,6 +100,49 @@ def test_equivalent_cards_collapse_to_a_single_representative_row():
     assert equiv("C2") == {"C2"}
 
 
+def test_holding_impacts_are_one_row_per_literal_card_not_dd_equivalence_grouped():
+    # South holds every spade, North every heart, East every diamond, West
+    # every club (see _fully_determined_request) -- so every one of the 39
+    # unseen cards is deterministically held by exactly one seat, giving an
+    # exact, hand-verifiable expectation for every single (seat, card) cell.
+    # Per feedback, holding_impacts must have one row per literal card (e.g.
+    # the king and queen of a suit are separate rows, unlike South's own
+    # candidate leads, which DO collapse DD-equivalent cards together) --
+    # confirmed here directly by counting rows (39 cards x 3 seats = 117),
+    # not just checking a few cards.
+    request = _fully_determined_request(level=1, num_samples=3)
+    *_, (_, result) = run_opening_lead_analysis(request, DealSampler(), DDSolver())
+
+    assert len(result.holding_impacts) == 39 * 3
+
+    by_seat_card = {
+        (seat_char, card_to_str(hi.card)): hi
+        for hi in result.holding_impacts
+        for seat_char in [{Player.north: "N", Player.east: "E", Player.west: "W"}[hi.seat]]
+    }
+    assert len(by_seat_card) == 39 * 3  # every (seat, card) pair is distinct -- no accidental grouping
+
+    for rank in Rank:
+        heart, diamond, club = card_to_str(Card(rank=rank, suit=Denom.hearts)), \
+            card_to_str(Card(rank=rank, suit=Denom.diamonds)), card_to_str(Card(rank=rank, suit=Denom.clubs))
+        # North holds every heart, no diamonds or clubs; East the reverse for
+        # diamonds; West the reverse for clubs -- all fully deterministic.
+        assert by_seat_card[("N", heart)].matching_count == 3
+        assert by_seat_card[("N", diamond)].matching_count == 0
+        assert by_seat_card[("N", club)].matching_count == 0
+        assert by_seat_card[("E", diamond)].matching_count == 3
+        assert by_seat_card[("E", heart)].matching_count == 0
+        assert by_seat_card[("W", club)].matching_count == 3
+        assert by_seat_card[("W", heart)].matching_count == 0
+        # South's complete spade-trump holding sets the contract regardless
+        # of who holds what elsewhere, so every conditional subset still
+        # sets 100% of the time, same as the blind rate -- zero delta
+        # everywhere, not just for the cards that happen to be held.
+        assert by_seat_card[("N", heart)].sets_matching_count == 3
+        assert by_seat_card[("E", diamond)].sets_matching_count == 3
+        assert by_seat_card[("W", club)].sets_matching_count == 3
+
+
 def test_set_pct_reflects_the_defenses_required_trick_count():
     # Winning all 13 tricks always clears any defensive target from 1-13,
     # so make_pct (interpreted as set%) should be 100 regardless of level.

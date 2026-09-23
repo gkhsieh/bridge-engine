@@ -70,6 +70,41 @@ def _cancel_active_job(analysis_id: str) -> None:
             job["cancel_event"].set()
 
 
+def _sweep_finished_jobs() -> None:
+    """Mirrors routes_game.py's function of the same name: evicts job
+    entries that are terminal and not the current active job for any
+    analysis. _jobs previously grew for the life of the process (every
+    "simulate more" click creates a new job_id, and the previous one was
+    never removed), left alone here since deleting a still-running job's
+    entry out from under _run_job would crash that background thread with
+    a KeyError."""
+    with _jobs_lock:
+        active_ids = set(_active_job_by_analysis.values())
+        stale = [
+            jid
+            for jid, job in _jobs.items()
+            if jid not in active_ids and job["status"] in ("done", "error", "cancelled")
+        ]
+        for jid in stale:
+            del _jobs[jid]
+
+
+def _evict_other_analyses(keep_analysis_id: str) -> None:
+    """Called on every /analyze: this is a single-user local tool with
+    exactly one analysis the frontend can reach at a time (a new /analyze
+    call always starts a fresh one), so anything from a previous analysis
+    is unreachable dead weight. Mirrors routes_game.py's
+    _evict_other_games."""
+    stale_ids = [aid for aid in _analyses if aid != keep_analysis_id]
+    for aid in stale_ids:
+        _cancel_active_job(aid)
+        _analyses.pop(aid, None)
+        _accumulated_by_analysis.pop(aid, None)
+    with _jobs_lock:
+        for aid in stale_ids:
+            _active_job_by_analysis.pop(aid, None)
+
+
 def _merge_batch(prev: Optional[dict], payload: OpeningLeadResult, request: OpeningLeadRequest) -> dict:
     """Combines one freshly-computed analysis batch (`payload`, an
     OpeningLeadResult) with the previously accumulated state (`prev`, or
@@ -287,6 +322,7 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
 
 def _start_job(analysis_id: str, request: OpeningLeadRequest, accumulate: bool) -> str:
     _cancel_active_job(analysis_id)
+    _sweep_finished_jobs()
     job_id = uuid.uuid4().hex
     cancel_event = threading.Event()
     with _jobs_lock:
@@ -370,6 +406,7 @@ def analyze(request: OpeningLeadAnalyzeRequest) -> dict:
     )
 
     analysis_id = uuid.uuid4().hex
+    _evict_other_analyses(keep_analysis_id=analysis_id)
     _analyses[analysis_id] = lead_request
     job_id = _start_job(analysis_id, lead_request, accumulate=False)
     return {"analysis_id": analysis_id, "job_id": job_id}

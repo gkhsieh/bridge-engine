@@ -1543,6 +1543,14 @@ input[type="text"], input[type="number"], select, textarea {
 /* --- Suit Combos tab --- */
 
 .sc-holding-fieldset { margin: 0 auto 16px; }
+.sc-analyzing-label { margin-left: 10px; color: var(--muted); font-style: italic; }
+/* Overrides .ol-tooltip's nowrap/no-max-width -- unlike its other single-
+   line uses, this tooltip covers trick 1 plus a summary line per later
+   trick (see scSummarizeTrick in suit_combo_tab.js) and needs to wrap. */
+.sc-tree-tooltip {
+  white-space: normal;
+  max-width: 320px;
+}
 .sc-results { max-width: 1120px; margin: 20px auto 0; }
 .sc-results-summary { font-size: 0.85rem; color: var(--muted); margin: 4px 0 12px; }
 .sc-results-table td.ol-set-cell { font-weight: 600; }

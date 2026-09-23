@@ -29,15 +29,23 @@
 // of the time; AQT9 opposite xxx, the classic double finesse, gives a
 // sensible Pareto frontier of lines; AKJT opposite xxxx missing the queen
 // gives two lines trading expected value for make-4 odds -- all match
-// real bridge theory). The only functional change: LineTree.check_p1 now
-// also records WHICH hand (0=North, 1=South) leads each line's first
-// card, since the original only tracked the card's rank -- needed here to
-// actually tell the user "lead low from South towards AQT9", not just
-// "the recommended card has rank 9" with no seat. Dropped entirely: the
-// original's own DOM-rendering code (AnalysisResult.make_row) and its
-// single-page app state/URL/init wiring (state, do_analysis, display,
-// analyze, refilter, init) -- this app builds its own UI around the
-// engine classes/functions below instead (see suit_combo_tab.js).
+// real bridge theory). Functional changes, both purely in LineTree (which
+// only reconstructs an already-confirmed-feasible line for narration --
+// LineChecker/LineSolver, which actually decide feasibility and search
+// for lines, are untouched): check_p1 now also records WHICH hand
+// (0=North, 1=South) leads each line's first card, since the original
+// only tracked the card's rank; and check_p1 through check_p4 return a
+// self-describing node (`{type:"lead"|"response", ...}` or null) instead
+// of a bare array, so a caller can walk the WHOLE tree trick by trick
+// instead of just trick 1's immediate response (see line_narratives and
+// suit_combo_tab.js's scSummarizeTrick). Also added: a time budget on
+// LineSolver (see its own comment) so a combination whose search space
+// blows up combinatorially aborts with partial results instead of
+// hanging. Dropped entirely: the original's own DOM-rendering code
+// (AnalysisResult.make_row) and its single-page app state/URL/init wiring
+// (state, do_analysis, display, analyze, refilter, init) -- this app
+// builds its own UI around the engine classes/functions below instead
+// (see suit_combo_tab.js).
 
 function cards_from_string(str) {
   if (str == "none" || !str) return new Set();
@@ -259,8 +267,8 @@ class LineChecker {
 
 // Same recursive structure as LineChecker, but builds and returns the
 // actual game tree for an already-confirmed-feasible line, instead of
-// just a yes/no -- used afterward to describe what the line's first play
-// actually is (see line_narratives). Only ever called on trick_targets
+// just a yes/no -- used afterward to describe the whole line, trick by
+// trick (see line_narratives). Only ever called on trick_targets
 // LineChecker has already confirmed feasible, so a bare feasibility
 // re-check isn't needed here.
 class LineTree {
@@ -271,24 +279,35 @@ class LineTree {
     this.tricks_total = Math.max(sum(this.dealt_ns[0]), sum(this.dealt_ns[1]));
   }
 
+  // Every node below is one of: a "lead" node `{type:"lead", player, group,
+  // next}` (one hand's own choice -- from check_p1 or, when the other hand
+  // isn't void yet, check_p3), a "response" node `{type:"response",
+  // branches}` (the defense's genuine choice -- from check_p2 or check_p4,
+  // or from check_p3 when it defers straight to check_p4 because that hand
+  // is void), or `null` (no more relevant tricks -- the rest play out
+  // automatically). This is presentation-only bookkeeping layered onto the
+  // original Free Finesse recursion: the feasibility conditions themselves
+  // (targets filtering, is_void_NS, etc.) are untouched, so which line gets
+  // walked can't change, only how its shape is reported. See
+  // line_narratives, which walks the whole tree instead of just trick 1.
   check_p1(targets_in, turn) {
     const targets = targets_in.filter(
       (lt) => lt[1] > 0 && Math.max(sum(lt[0][0]), sum(lt[0][1])) + lt[1] > this.tricks_total
     );
-    if (!targets.length) return [];
+    if (!targets.length) return null;
     if (targets.some((lt) => lt[1] + Math.floor(turn / 4) > this.tricks_total)) return false;
     for (let play = this.num_groups - 1; play >= 0; --play) {
       for (let player = 0; player < 2; ++player) {
         if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
           this.plays[turn] = play;
           this.played_ns[player][play]++;
-          const subtree = this.check_p2(targets, turn + 1, player);
+          const next = this.check_p2(targets, turn + 1, player);
           this.played_ns[player][play]--;
           // `player` (which hand -- 0=North, 1=South -- leads this card)
           // is threaded through here even though the original Free
           // Finesse code didn't keep it, since a recommendation needs to
           // say which hand to play from, not just which rank.
-          if (subtree !== false) return [[play, player, subtree]];
+          if (next !== false) return { type: "lead", player, group: play, next };
         }
       }
     }
@@ -296,24 +315,26 @@ class LineTree {
   }
 
   check_p2(targets_in, turn, player) {
-    const tree = [];
+    const branches = [];
     for (let play = 0; play < this.num_groups; ++play) {
       const remaining_layouts = targets_in.filter((lt) => lt[0][player][play] > this.played_ew[player][play]);
       if (remaining_layouts.length) {
         this.plays[turn] = play;
         this.played_ew[player][play]++;
-        const subtree = this.check_p3(remaining_layouts, turn + 1, 1 - player);
+        const next = this.check_p3(remaining_layouts, turn + 1, 1 - player);
         this.played_ew[player][play]--;
-        if (subtree === false) return false;
-        tree.push([play, subtree]);
+        if (next === false) return false;
+        branches.push({ void: false, group: play, next });
       }
     }
     const void_layouts = targets_in.filter((lt) => sum(lt[0][player]) <= Math.floor(turn / 4));
     if (void_layouts.length) {
       this.plays[turn] = -1;
-      if (this.check_p3(void_layouts, turn + 1, 1 - player) === false) return false;
+      const next = this.check_p3(void_layouts, turn + 1, 1 - player);
+      if (next === false) return false;
+      branches.push({ void: true, next });
     }
-    return tree;
+    return { type: "response", branches };
   }
 
   check_p3(targets_in, turn, player) {
@@ -325,33 +346,35 @@ class LineTree {
       if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
         this.plays[turn] = play;
         this.played_ns[player][play]++;
-        const subtree = this.check_p4(targets_in, turn + 1, player);
+        const next = this.check_p4(targets_in, turn + 1, player);
         this.played_ns[player][play]--;
-        if (subtree !== false) return [[play, subtree]];
+        if (next !== false) return { type: "lead", player, group: play, next };
       }
     }
     return false;
   }
 
   check_p4(targets_in, turn, player) {
-    const tree = [];
+    const branches = [];
     for (let play = 0; play < this.num_groups; ++play) {
       const remaining_layouts = targets_in.filter((lt) => lt[0][player][play] > this.played_ew[player][play]);
       if (remaining_layouts.length) {
         this.plays[turn] = play;
         this.played_ew[player][play]++;
-        const subtree = this.check_p5(remaining_layouts, turn + 1);
+        const next = this.check_p5(remaining_layouts, turn + 1);
         this.played_ew[player][play]--;
-        if (subtree === false) return false;
-        tree.push([play, subtree]);
+        if (next === false) return false;
+        branches.push({ void: false, group: play, next });
       }
     }
     const void_layouts = targets_in.filter((lt) => sum(lt[0][player]) <= Math.floor(turn / 4));
     if (void_layouts.length) {
       this.plays[turn] = -1;
-      if (this.check_p5(void_layouts, turn + 1) === false) return false;
+      const next = this.check_p5(void_layouts, turn + 1);
+      if (next === false) return false;
+      branches.push({ void: true, next });
     }
-    return tree;
+    return { type: "response", branches };
   }
 
   is_void_NS(player) {
@@ -382,14 +405,33 @@ class LineTree {
   }
 }
 
+// Thrown by LineSolver.check_line once its time budget is exhausted --
+// unwinds out of expand_single_combination_lines/expand_equal_target_lines
+// /expand_all_lines uniformly (they call check_line from several different
+// loop shapes) without threading an abort check through every call site.
+class SuitComboSolveAbortedError extends Error {}
+
 // Finds every "line" (a vector of per-split trick targets, one line = one
 // strategy) on the Pareto frontier -- not dominated by any other feasible
 // line (i.e. no other line achieves >= tricks against every split). This
 // is what surfaces the real "safety play vs. greedy line" tradeoff a
 // single best-average-tricks number would hide.
+//
+// Complexity is driven by num_groups (the search branches on "which group
+// plays next" at every decision point), which in turn depends on how many
+// distinct touching-same-owner runs the 13 ranks break into -- confirmed
+// directly this can blow up badly even for two equal-length, equal-sized
+// holdings: KQT opposite 234 (South's cards touching) is 6 groups, 24
+// splits, ~1000 search nodes, done in ~30ms; KQT opposite 357 (South's
+// cards scattered, so the outstanding cards between them can't merge
+// either) is 11 groups, 96 splits, still hadn't finished after 168,795
+// search nodes and 5 full seconds. `timeBudgetMs` bounds the worst case --
+// see the `aborted` flag on the returned solver instance.
 class LineSolver {
-  constructor(checker) {
+  constructor(checker, timeBudgetMs = Infinity) {
     this.checker = checker;
+    this.timeBudgetMs = timeBudgetMs;
+    this.aborted = false;
   }
 
   expand_single_combination_lines() {
@@ -424,9 +466,20 @@ class LineSolver {
     this.fails = [];
     this.lines = [];
     this.expansion_count = 0;
-    this.expand_single_combination_lines();
-    this.expand_equal_target_lines();
-    this.expand_all_lines();
+    this.aborted = false;
+    this.startTime = performance.now();
+    try {
+      this.expand_single_combination_lines();
+      this.expand_equal_target_lines();
+      this.expand_all_lines();
+    } catch (e) {
+      if (!(e instanceof SuitComboSolveAbortedError)) throw e;
+      // this.lines already holds every line confirmed feasible before the
+      // budget ran out -- each one is still a genuine, correct result, the
+      // search just may not have found EVERY Pareto-optimal line yet (the
+      // caller shows `aborted` as a warning rather than silently presenting
+      // this as the complete frontier).
+    }
     return this.lines;
   }
 
@@ -474,6 +527,10 @@ class LineSolver {
   }
 
   check_line(line) {
+    if (this.expansion_count % 256 === 0 && performance.now() - this.startTime > this.timeBudgetMs) {
+      this.aborted = true;
+      throw new SuitComboSolveAbortedError();
+    }
     this.expansion_count++;
     const rv = this.check_line_(line);
     if (rv) this.queue.push(line.slice(0));
@@ -520,30 +577,22 @@ function guaranteed_tricks(sc, lines, min_tricks, max_tricks) {
   return rv;
 }
 
-// For each line, describes its actual first play: which hand leads, which
-// card, and (grouped by the defense's card, since the response can
-// legitimately differ by what the defense actually shows up with) what
-// the follow-up looks like from the other hand.
+// For each line, returns its opening lead (for the results table's own
+// cell) plus the whole strategy tree (for a tooltip covering every trick,
+// not just the first -- rendering that tree into text/HTML is a display
+// concern, so it's left to the caller, e.g. suit_combo_tab.js).
 function line_narratives(sc, lines) {
   const lt = new LineTree(sc);
-  const narratives = [];
-  for (let j = 0; j < lines.length; ++j) {
-    const tree = lt.tree_for_line(lines[j])[0];
-    const [leadGroup, leadPlayer, subtree] = tree;
-    const responses = new Map();
-    for (let i = 0; i < subtree.length; ++i) {
-      const defenderPlay = subtree[i][0];
-      const followUpGroup = subtree[i][1][0][0];
-      responses.set(followUpGroup, (responses.get(followUpGroup) || "") + sc.group_to_cards(defenderPlay));
-    }
-    const responseLines = [...responses.entries()].map(
-      ([followUpGroup, defenderCards]) => `${defenderCards} → ${sc.group_to_card(followUpGroup)}`
-    );
-    narratives.push({
-      leadCard: sc.group_to_card(leadGroup),
-      leadPlayer: leadPlayer, // 0 = North, 1 = South
-      responseLines,
-    });
-  }
-  return narratives;
+  return lines.map((line) => {
+    const tree = lt.tree_for_line(line);
+    // A line with no relevant tricks at all shouldn't occur in practice
+    // (LineSolver only ever proposes lines that target at least one trick),
+    // but guard rather than throw if it ever does.
+    if (!tree || tree.type !== "lead") return { leadCard: "--", leadPlayer: 1, tree: null };
+    return {
+      leadCard: sc.group_to_card(tree.group),
+      leadPlayer: tree.player, // 0 = North, 1 = South
+      tree,
+    };
+  });
 }

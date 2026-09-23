@@ -57,9 +57,12 @@ _game_locks: dict[str, threading.Lock] = {}
 _game_locks_guard = threading.Lock()
 
 # Suggestion computation runs in a background thread so the frontend can
-# poll for real progress instead of blocking on one long request. Jobs are
-# small and this is a single-user local tool, so completed jobs are simply
-# left in memory rather than cleaned up.
+# poll for real progress instead of blocking on one long request. Jobs used
+# to be left in memory for the life of the process (this is a single-user
+# local tool, and jobs are individually small) -- but a hand played card by
+# card kicks off a fresh job after nearly every play/undo, so left
+# unchecked this grows for as long as the app stays open. See
+# _sweep_finished_jobs and _evict_other_games, which bound it back down.
 _suggestion_jobs: dict[str, dict] = {}
 _suggestion_jobs_lock = threading.Lock()
 
@@ -93,6 +96,44 @@ def _cancel_active_job(game_id: str) -> None:
 def _clear_accumulator(game_id: str) -> None:
     with _suggestion_jobs_lock:
         _accumulated_by_game.pop(game_id, None)
+
+
+def _sweep_finished_jobs() -> None:
+    """Evicts job entries that (a) are done/errored/cancelled and (b) are
+    not the current active job for any game. A job that's still mid-
+    simulation is left alone even if its game is gone -- deleting it out
+    from under _run_suggestions_job, which looks itself up by id on every
+    progress tick, would crash that background thread with a KeyError.
+    Called on every new suggestions job, so a session accumulates at most
+    a small handful of still-running jobs rather than every job ever
+    created."""
+    with _suggestion_jobs_lock:
+        active_ids = set(_active_job_by_game.values())
+        stale = [
+            jid
+            for jid, job in _suggestion_jobs.items()
+            if jid not in active_ids and job["status"] in ("done", "error", "cancelled")
+        ]
+        for jid in stale:
+            del _suggestion_jobs[jid]
+
+
+def _evict_other_games(keep_game_id: str) -> None:
+    """Called on every /setup: this is a single-user local tool with
+    exactly one game the frontend can reach at a time (a new setup always
+    starts a fresh hand), so anything from a previous hand is unreachable
+    dead weight the moment a new one starts. Any job still mid-simulation
+    for an abandoned game is asked to cancel but its entry is left for
+    _sweep_finished_jobs to actually remove once it's safe to."""
+    stale_ids = [gid for gid in _games if gid != keep_game_id]
+    for gid in stale_ids:
+        _cancel_active_job(gid)
+        _games.pop(gid, None)
+        _game_locks.pop(gid, None)
+        _accumulated_by_game.pop(gid, None)
+    with _suggestion_jobs_lock:
+        for gid in stale_ids:
+            _active_job_by_game.pop(gid, None)
 
 
 def _merge_suit_length_stats(
@@ -258,6 +299,7 @@ def setup_game(request: GameSetupRequest) -> GameStateResponse:
         raise HTTPException(status_code=422, detail={"errors": [{"field": "body", "message": str(e)}]})
 
     game_id = uuid.uuid4().hex
+    _evict_other_games(keep_game_id=game_id)
     _games[game_id] = game
     return _build_state_response(game_id, game)
 
@@ -435,6 +477,7 @@ def start_suggestions(game_id: str, request_body: StartSuggestionsRequest = Star
         sampler, solver = game.sampler, game.solver
 
     _cancel_active_job(game_id)  # this position supersedes whatever job was running before
+    _sweep_finished_jobs()
 
     job_id = uuid.uuid4().hex
     cancel_event = threading.Event()

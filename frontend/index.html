@@ -299,6 +299,22 @@
         <span id="ol-simulation-count-label"></span>
         <button type="button" id="ol-simulate-more-button">Simulate more</button>
       </div>
+
+      <div class="ol-holding-impacts-section" id="ol-holding-impacts-section">
+        <h3>Holding sensitivity</h3>
+        <p class="ol-holding-impacts-note">
+          For every card you don't hold: the chance each hand holds it, colored by
+          how much that specific holding shifts the optimal lead's
+          (<span id="ol-optimal-card-label"></span>) set% away from its blind average --
+          greener means that holding helps the optimal lead more, redder means it hurts more.
+        </p>
+        <div class="ol-table-scroll">
+          <table class="ol-results-table ol-holding-impacts-table">
+            <thead id="ol-holding-impacts-head"></thead>
+            <tbody id="ol-holding-impacts-body"></tbody>
+          </table>
+        </div>
+      </div>
     </div>
     </div>
 
@@ -460,7 +476,7 @@
     <div class="autoplay-control">
       <label>
         <input type="checkbox" id="autoplay-singletons-checkbox" checked>
-        Autoplay singletons
+        Autoplay singletons and equals
       </label>
     </div>
 

@@ -1460,7 +1460,7 @@ input[type="text"], input[type="number"], select, textarea {
    shows immediately. Both .ol-freq-cell and .ol-stat-chip anchor one of
    these the same way (position:relative + a .ol-tooltip child shown on
    :hover). */
-.ol-freq-cell, .ol-stat-chip {
+.ol-freq-cell, .ol-stat-chip, .ol-set-cell {
   position: relative;
   cursor: default;
 }
@@ -1492,6 +1492,16 @@ input[type="text"], input[type="number"], select, textarea {
 .ol-freq-cell:hover .ol-tooltip, .ol-stat-chip:hover .ol-tooltip { display: block; }
 
 .ol-best-row { background: #fff6d9; }
+.ol-best-set-cell { background: #fff6d9; }
+
+.ol-holding-impacts-section { margin-top: 20px; }
+.ol-holding-impacts-note {
+  font-size: 0.85rem;
+  color: var(--muted);
+  max-width: 640px;
+  margin: 4px 0 10px;
+}
+.ol-holding-impacts-table td.ol-set-cell { font-weight: 600; }
 
 /* Expected suit-length/HCP summary shown at the top of each opening-lead
    constraint box once analysis results are in (see olRenderSeatStats). */

@@ -109,3 +109,30 @@ def test_iter_solve_single_batch_yields_one_progress_tick():
     assert isinstance(final, list)
     assert len(final) == 13
     assert all(s.avg_tricks == 13.0 for s in final)
+
+
+def test_iter_solve_include_totals_is_distinguishable_from_progress_ticks():
+    # Regression test: the terminal item with include_totals=True must not
+    # collide with a (completed, total) progress tick by type -- both were
+    # plain tuples in an earlier version of this method, which made every
+    # progress tick get misread as the final result (opening_lead.py's own
+    # "done" event fired immediately, with no progress reported at all).
+    deals = [Deal(KNOWN_DEAL_PBN), Deal(KNOWN_DEAL_PBN), Deal(KNOWN_DEAL_PBN)]
+    items = list(
+        DDSolver().iter_solve(
+            sampled_deals=deals,
+            play_history=[],
+            trump=Denom.spades,
+            first=Player.north,
+            ns_tricks_won=0,
+            tricks_needed=13,
+            include_totals=True,
+        )
+    )
+    progress_items, final = items[:-1], items[-1]
+    assert progress_items == [(3, 3)]
+    assert isinstance(final, dict)
+    assert len(final["suggestions"]) == 13
+    assert all(s.avg_tricks == 13.0 for s in final["suggestions"])
+    assert set(final["totals"].keys()) == {s.card for s in final["suggestions"]}
+    assert all(len(totals) == 3 for totals in final["totals"].values())

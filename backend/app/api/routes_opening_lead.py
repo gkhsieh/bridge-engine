@@ -25,6 +25,7 @@ from backend.app.domain.solver import DDSolver
 from .constraint_building import build_seat_constraints
 from .merge_utils import (
     merge_distributions_by_key,
+    merge_summed_by_key,
     merge_trick_distributions,
     merge_weighted,
     merge_weighted_by_key,
@@ -110,8 +111,32 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                         }
                         for s in payload.hcp_stats
                     ]
+                    new_optimal_card = card_to_str(payload.optimal_card) if payload.optimal_card else None
+                    new_holding_impacts = [
+                        {
+                            "seat": seat_to_str(hi.seat),
+                            "card": card_to_str(hi.card),
+                            "equivalent_cards": [card_to_str(c) for c in hi.equivalent_cards],
+                            "matching_count": hi.matching_count,
+                            "sets_matching_count": hi.sets_matching_count,
+                            "total_deals": hi.total_deals,
+                        }
+                        for hi in payload.holding_impacts
+                    ]
 
                     prev = _accumulated_by_analysis.get(analysis_id) if accumulate else None
+                    # holding_impacts' sets_matching_count only means anything
+                    # relative to whichever card was optimal at the time it
+                    # was computed -- if more samples shifted which lead is
+                    # now best, a prior batch's counts are for a DIFFERENT
+                    # card and can't be summed against this batch's, so start
+                    # the holding-impacts accumulation over instead of
+                    # silently mixing two cards' outcomes together. Rare in
+                    # practice (the best lead by set% is usually stable
+                    # across batches), but must not be a silent correctness
+                    # bug when it does happen.
+                    if prev and prev.get("optimal_card") != new_optimal_card:
+                        prev = {**prev, "holding_impacts": []}
                     if prev:
                         leads, merged_count = merge_weighted(
                             prev["leads"], prev["sample_count"], new_leads, new_count,
@@ -151,11 +176,43 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                         )
                         for h in hcp_stats:
                             h["distribution"] = merged_hcp_dist.get((h["seat"],), {})
+
+                        merged_holding_impacts = merge_summed_by_key(
+                            prev["holding_impacts"], new_holding_impacts,
+                            ("seat", "card"), ("matching_count", "sets_matching_count", "total_deals"),
+                        )
+                        equiv_hi_by_key = {
+                            (hi["seat"], hi["card"]): hi["equivalent_cards"] for hi in new_holding_impacts
+                        }
+                        for hi in merged_holding_impacts:
+                            hi["equivalent_cards"] = equiv_hi_by_key.get((hi["seat"], hi["card"]), [hi["card"]])
                     else:
                         leads, merged_count = new_leads, new_count
                         suit_stats, hcp_stats = new_suit_stats, new_hcp_stats
+                        merged_holding_impacts = new_holding_impacts
 
                     leads.sort(key=lambda lead: (-lead["avg_tricks"], lead["card"]))
+
+                    # Raw counts -> the percentages the frontend actually
+                    # renders, only at the end -- merging happens in count
+                    # space (see merge_summed_by_key's docstring for why).
+                    holding_impacts_out = []
+                    for hi in merged_holding_impacts:
+                        total = hi["total_deals"]
+                        matching = hi["matching_count"]
+                        holding_pct = 100.0 * matching / total if total else 0.0
+                        conditional_set_pct = (
+                            100.0 * hi["sets_matching_count"] / matching if matching else None
+                        )
+                        holding_impacts_out.append(
+                            {
+                                "seat": hi["seat"],
+                                "card": hi["card"],
+                                "equivalent_cards": hi["equivalent_cards"],
+                                "holding_pct": holding_pct,
+                                "conditional_set_pct": conditional_set_pct,
+                            }
+                        )
 
                     job["status"] = "done"
                     job["leads"] = leads
@@ -163,11 +220,15 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                     job["sample_count"] = merged_count
                     job["suit_stats"] = suit_stats
                     job["hcp_stats"] = hcp_stats
+                    job["holding_impacts"] = holding_impacts_out
+                    job["optimal_card"] = new_optimal_card
                     _accumulated_by_analysis[analysis_id] = {
                         "leads": leads,
                         "sample_count": merged_count,
                         "suit_stats": suit_stats,
                         "hcp_stats": hcp_stats,
+                        "holding_impacts": merged_holding_impacts,
+                        "optimal_card": new_optimal_card,
                     }
     except DomainError as e:
         with _jobs_lock:

@@ -788,7 +788,8 @@ const Api = (() => {
         } else if (body.status === "done") {
           onDone(
             body.leads, body.warning, body.sample_count || 0,
-            body.suit_stats || [], body.hcp_stats || []
+            body.suit_stats || [], body.hcp_stats || [],
+            body.holding_impacts || [], body.optimal_card || null
           );
         } else if (body.status === "cancelled") {
           // superseded by a later "simulate more" call; quiet no-op

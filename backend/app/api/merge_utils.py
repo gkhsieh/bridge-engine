@@ -101,6 +101,30 @@ def merge_weighted_by_key(
     return merged
 
 
+def merge_summed_by_key(
+    prev_items: list[dict], new_items: list[dict], key_fields: tuple[str, ...], sum_fields: tuple[str, ...]
+) -> list[dict]:
+    """Merges raw counts (not percentages/averages) across two batches by
+    plain addition, keyed by a tuple of fields -- e.g. holding_impacts'
+    matching_count/sets_matching_count/total_deals, which are already
+    integers, so summing them directly is exact with no
+    percentage-times-count reconstruction needed the way merge_weighted's
+    fields require."""
+    sums: dict[tuple, dict[str, int]] = {}
+    for items in (prev_items, new_items):
+        for item in items:
+            key = tuple(item[k] for k in key_fields)
+            entry = sums.setdefault(key, {f: 0 for f in sum_fields})
+            for f in sum_fields:
+                entry[f] += item[f]
+    merged = []
+    for key, vals in sums.items():
+        entry = dict(zip(key_fields, key))
+        entry.update(vals)
+        merged.append(entry)
+    return merged
+
+
 def merge_distributions_by_key(
     prev_items: list[dict],
     prev_count: int,

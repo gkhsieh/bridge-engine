@@ -65,10 +65,24 @@ class DDSolver:
         first: Player,
         ns_tricks_won: int,
         tricks_needed: int,
+        include_totals: bool = False,
     ) -> Iterator[Union[tuple[int, int], list[CardSuggestion]]]:
         """Generator form of `solve()`, for progress reporting: yields
         (completed, total) after each sample is processed, then finally
-        yields the completed list[CardSuggestion]."""
+        yields the completed list[CardSuggestion] -- or, if `include_totals`
+        is set, {"suggestions": list[CardSuggestion], "totals": totals}
+        instead (a dict, deliberately NOT a tuple -- the (completed, total)
+        progress ticks yielded above are themselves plain tuples, so a bare
+        (suggestions, totals) tuple here would be indistinguishable from a
+        progress tick by type alone), where `totals` is {card: [total
+        tricks in sampled_deals[0], [1], ...]},
+        the same per-deal breakdown avg_tricks/make_pct are themselves
+        aggregated from, in the same order as `sampled_deals`. Opt-in and
+        off by default since every other caller (game.py) only ever wants
+        the aggregates; opening_lead.py's holding-impact analysis is the
+        one consumer that needs the raw per-deal values too, to answer "did
+        the optimal lead set the contract in the specific deals where seat
+        X held card Y" without re-solving deals DDS has already solved."""
         if not sampled_deals:
             raise DomainError("no sampled deals to solve")
 
@@ -108,4 +122,7 @@ class DDSolver:
             )
 
         suggestions.sort(key=lambda s: (-s.avg_tricks, str(s.card)))
-        yield suggestions
+        if include_totals:
+            yield {"suggestions": suggestions, "totals": totals}
+        else:
+            yield suggestions

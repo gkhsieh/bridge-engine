@@ -54,6 +54,7 @@ _RANK_ORDER_HIGH_TO_LOW = (
     Rank.R9, Rank.R8, Rank.R7, Rank.R6, Rank.R5, Rank.R4, Rank.R3, Rank.R2,
 )
 _RANK_POSITION = {rank: i for i, rank in enumerate(_RANK_ORDER_HIGH_TO_LOW)}
+_ALL_CARDS = frozenset(Card(suit=suit, rank=rank) for suit in _SUITS for rank in Rank)
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,12 @@ class OpeningLeadResult:
     equivalent_cards: dict = field(default_factory=dict)
     suit_stats: list = field(default_factory=list)  # list[SeatSuitStats]
     hcp_stats: list = field(default_factory=list)  # list[SeatHcpStats]
+    holding_impacts: list = field(default_factory=list)  # list[HoldingImpact]
+    # The lead (post-equivalence-filtering) that holding_impacts' deltas are
+    # computed relative to -- whichever surviving lead has the highest
+    # make_pct (set%), which may differ from `leads[0]` if that's sorted by
+    # avg_tricks instead. None only when there are no leads at all.
+    optimal_card: Optional[Card] = None
 
 
 @dataclass(frozen=True)
@@ -180,43 +187,49 @@ def build_opening_lead_request(
     )
 
 
-def _equivalence_representatives(south_hand: str) -> dict[Card, Card]:
-    """Maps every one of South's own cards to its equivalence-class
-    representative: the highest card in the maximal run of touching
-    (consecutive-rank) cards South holds in that suit. Two cards are
-    DD-equivalent for the purposes of choosing an opening lead iff no card
-    of any rank strictly between them exists ANYWHERE in the deck -- for
-    directly-adjacent ranks that's automatically true (nothing can be
-    between two adjacent ranks), and it closes transitively along a whole
-    run, e.g. holding Q,J,9,8 of a suit forms two separate two-card runs
-    {Q,J} and {9,8} (not one four-card run), since the missing T breaks the
-    chain between J and 9."""
-    hand = Deal()
-    hand.south = south_hand
-    representative: dict[Card, Card] = {}
-    for suit in _SUITS:
-        held = sorted((c.rank for c in hand.south if c.suit == suit), key=lambda r: _RANK_POSITION[r])
+def _equivalence_groups_for(cards: Iterable[Card]) -> dict[Card, list[Card]]:
+    """Maps each equivalence-class representative among `cards` to every
+    card of `cards` in that class (including itself), sorted highest to
+    lowest -- the highest card in each maximal run of touching
+    (consecutive-rank) members of `cards` in a given suit. Two cards are
+    DD-equivalent iff no card of any rank strictly between them exists
+    ANYWHERE in the deck -- for directly-adjacent ranks that's
+    automatically true (nothing can be between two adjacent ranks), and it
+    closes transitively along a whole run, e.g. Q,J,9,8 forms two separate
+    two-card runs {Q,J} and {9,8} (not one four-card run), since a missing
+    T (held by some card NOT in `cards`, or simply absent from it) breaks
+    the chain between J and 9. Generalized over an arbitrary card set
+    rather than hardcoded to South's own hand so it can group South's
+    candidate leads (the original use) and, equally, the 39 cards NOT in
+    South's hand (every card an unseen opponent might hold) -- the "gap"
+    that breaks a run is just whatever's missing from `cards`, which is
+    South's hand in the first case and the complement of it in the
+    second."""
+    by_suit: dict[Denom, list[Rank]] = {}
+    for card in cards:
+        by_suit.setdefault(card.suit, []).append(card.rank)
+    groups: dict[Card, list[Card]] = {}
+    for suit, ranks in by_suit.items():
+        held = sorted(ranks, key=lambda r: _RANK_POSITION[r])
         run_leader = None
         prev_pos = None
         for rank in held:
             pos = _RANK_POSITION[rank]
             if prev_pos is None or pos - prev_pos != 1:
                 run_leader = rank
-            representative[Card(rank=rank, suit=suit)] = Card(rank=run_leader, suit=suit)
+            groups.setdefault(Card(rank=run_leader, suit=suit), []).append(Card(rank=rank, suit=suit))
             prev_pos = pos
-    return representative
+    for group_cards in groups.values():
+        group_cards.sort(key=lambda c: _RANK_POSITION[c.rank])
+    return groups
 
 
 def _equivalence_groups(south_hand: str) -> dict[Card, list[Card]]:
-    """Maps each equivalence-class representative to every card in that
-    class (including itself), sorted highest to lowest."""
-    representative = _equivalence_representatives(south_hand)
-    groups: dict[Card, list[Card]] = {}
-    for card, rep in representative.items():
-        groups.setdefault(rep, []).append(card)
-    for cards in groups.values():
-        cards.sort(key=lambda c: _RANK_POSITION[c.rank])
-    return groups
+    """Maps each of South's equivalence-class representatives to every card
+    of South's hand in that class (including itself)."""
+    hand = Deal()
+    hand.south = south_hand
+    return _equivalence_groups_for(hand.south)
 
 
 def _filter_to_representatives(
@@ -225,6 +238,82 @@ def _filter_to_representatives(
     groups = _equivalence_groups(south_hand)
     filtered = [lead for lead in leads if lead.card in groups]
     return filtered, groups
+
+
+@dataclass(frozen=True)
+class HoldingImpact:
+    """For one equivalence-class representative among the 39 cards NOT in
+    South's hand, and one of the three unseen seats: how likely that seat
+    is to hold a card from this class, and -- the actual point of this --
+    how much the OPTIMAL lead's set% shifts across just the sampled deals
+    where that holding is actually true, vs. its blind (unconditional) set%
+    over every sampled deal. E.g. if the optimal lead sets the contract
+    10% blind, but 20% specifically across the deals where partner holds
+    the ace of this suit, that's a strong signal partner having that ace is
+    exactly the layout that makes the optimal lead work.
+
+    Deliberately carries raw counts, not just the derived percentages --
+    "simulate more" merges each new batch's counts into a running total by
+    plain addition (see routes_opening_lead.py), which is exact, unlike
+    reconstructing counts by multiplying a stored percentage back out by
+    that batch's sample size."""
+
+    card: Card  # equivalence-class representative
+    equivalent_cards: list[Card]
+    seat: Player
+    matching_count: int  # sampled deals where `seat` holds any card in this class
+    sets_matching_count: int  # of those, how many the optimal lead sets the contract in
+    total_deals: int  # this batch's total sample count (holding_pct's denominator)
+
+
+def compute_holding_impacts(
+    sampled_deals: Sequence[Deal],
+    south_hand: str,
+    optimal_card: Optional[Card],
+    totals: dict[Card, list[int]],
+    tricks_needed_for_defense: int,
+    seats: Sequence[Player] = _UNSEEN_SEATS,
+) -> list[HoldingImpact]:
+    """Pure post-processing over data already computed for the main
+    analysis -- no extra sampling or DDS solving. `totals[optimal_card]` is
+    the optimal lead's per-deal trick total, in the same order as
+    `sampled_deals` (see DDSolver.iter_solve's `include_totals`), so
+    filtering both in lockstep to "deals where `seat` holds this card
+    class" answers "does the optimal lead set the contract in exactly
+    those deals" directly, without re-solving anything."""
+    total_deals = len(sampled_deals)
+    if total_deals == 0 or optimal_card is None or optimal_card not in totals:
+        return []
+    per_deal_totals = totals[optimal_card]
+    per_deal_sets = [t >= tricks_needed_for_defense for t in per_deal_totals]
+
+    hand = Deal()
+    hand.south = south_hand
+    unseen = _ALL_CARDS - frozenset(hand.south)
+    groups = _equivalence_groups_for(unseen)
+
+    impacts: list[HoldingImpact] = []
+    for seat in seats:
+        for rep, members in groups.items():
+            member_set = frozenset(members)
+            matching_count = 0
+            sets_matching_count = 0
+            for i, deal in enumerate(sampled_deals):
+                if member_set & frozenset(getattr(deal, seat.name)):
+                    matching_count += 1
+                    if per_deal_sets[i]:
+                        sets_matching_count += 1
+            impacts.append(
+                HoldingImpact(
+                    card=rep,
+                    equivalent_cards=members,
+                    seat=seat,
+                    matching_count=matching_count,
+                    sets_matching_count=sets_matching_count,
+                    total_deals=total_deals,
+                )
+            )
+    return impacts
 
 
 def run_opening_lead_analysis(
@@ -264,6 +353,7 @@ def run_opening_lead_analysis(
     hcp_stats = compute_seat_hcp_stats(sample_result.deals)
 
     leads: list[CardSuggestion] = []
+    totals: dict[Card, list[int]] = {}
     for item in solver.iter_solve(
         sampled_deals=sample_result.deals,
         play_history=[],
@@ -271,9 +361,10 @@ def run_opening_lead_analysis(
         first=Player.south,
         ns_tricks_won=0,
         tricks_needed=request.tricks_needed_for_defense,
+        include_totals=True,
     ):
-        if isinstance(item, list):
-            leads = item
+        if isinstance(item, dict):
+            leads, totals = item["suggestions"], item["totals"]
         else:
             yield ("progress", item)
             if cancel_event is not None and cancel_event.is_set():
@@ -281,6 +372,10 @@ def run_opening_lead_analysis(
                 return
 
     leads, groups = _filter_to_representatives(request.south_hand, leads)
+    optimal_card = max(leads, key=lambda s: s.make_pct).card if leads else None
+    holding_impacts = compute_holding_impacts(
+        sample_result.deals, request.south_hand, optimal_card, totals, request.tricks_needed_for_defense
+    )
     yield (
         "done",
         OpeningLeadResult(
@@ -290,5 +385,7 @@ def run_opening_lead_analysis(
             equivalent_cards=groups,
             suit_stats=suit_stats,
             hcp_stats=hcp_stats,
+            holding_impacts=holding_impacts,
+            optimal_card=optimal_card,
         ),
     )

@@ -886,7 +886,27 @@ function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
   );
 }
 
-let autoplaySingletons = true; // matches the checkbox's default-checked state in index.html
+let autoplayForced = true; // matches the checkbox's default-checked state in index.html
+
+// True iff every currently-legal option is the same suit and their ranks
+// form one unbroken run (e.g. ["CJ","CT","C9"] -- J,T,9 touching, nothing
+// live between them) -- includes the trivial length-1 case (a true
+// singleton). A gap (e.g. ["CK","CJ","C9"], missing Q and T) means there's
+// a real decision to make -- which of those missing honors is still live
+// affects which of K/J/9 is actually right to play -- so this deliberately
+// does NOT try to check whether the gap cards have themselves already been
+// played elsewhere; it only ever autoplays when nothing could possibly
+// distinguish the options, never as a "probably fine" guess.
+function allOptionsEqual(cardStrs) {
+  if (cardStrs.length === 0) return false;
+  const suit = cardStrs[0][0];
+  if (!cardStrs.every((c) => c[0] === suit)) return false;
+  const positions = cardStrs.map((c) => RANK_ORDER.indexOf(c[1])).sort((a, b) => a - b);
+  for (let i = 1; i < positions.length; i++) {
+    if (positions[i] - positions[i - 1] !== 1) return false;
+  }
+  return true;
+}
 
 // allowAutoplay=false is used after undo/redo: landing back on a forced
 // position (the same one that triggered an autoplay in the first place)
@@ -899,12 +919,16 @@ function renderAndMaybeSuggest(state, allowAutoplay = true) {
   hideProgress();
   hideSimulationInfo(); // re-shown by fetchSuggestions once the new fetch completes
 
-  if (allowAutoplay && !state.is_complete && autoplaySingletons && state.current_turn_options.length === 1) {
-    // Forced play (a true singleton, or the only card still possible given
-    // what's known/played) -- no decision to make, so skip straight to
-    // playing it rather than running a simulation (or waiting for a manual
-    // click) for a choice that isn't actually a choice.
-    playCard(state.curplayer, state.current_turn_options[0]);
+  if (allowAutoplay && !state.is_complete && autoplayForced && allOptionsEqual(state.current_turn_options)) {
+    // Forced play (a true singleton, or every remaining legal card is an
+    // "equal" with nothing live between them) -- no real decision to make,
+    // so skip straight to playing the lowest of them rather than running a
+    // simulation (or waiting for a manual click) for a choice that isn't
+    // actually a choice.
+    const lowest = state.current_turn_options.reduce((worst, c) =>
+      RANK_ORDER.indexOf(c[1]) > RANK_ORDER.indexOf(worst[1]) ? c : worst
+    );
+    playCard(state.curplayer, lowest);
     return;
   }
 
@@ -935,8 +959,8 @@ function runHistoryAction(action) {
 }
 
 document.getElementById("autoplay-singletons-checkbox").addEventListener("change", (e) => {
-  autoplaySingletons = e.target.checked;
-  if (autoplaySingletons) {
+  autoplayForced = e.target.checked;
+  if (autoplayForced) {
     Api.getState(gameId).then(renderAndMaybeSuggest);
   }
 });

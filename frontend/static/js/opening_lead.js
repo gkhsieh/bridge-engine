@@ -242,6 +242,7 @@ function olRenderResults(leads, sampleCount) {
   const body = document.getElementById("ol-results-body");
   body.innerHTML = "";
   const bestTricks = leads.length ? Math.max(...leads.map((l) => l.avg_tricks)) : 0;
+  const bestSetPct = leads.length ? Math.max(...leads.map((l) => l.make_pct)) : 0;
   const EPS = 1e-9;
 
   olSortedLeads(leads).forEach((lead) => {
@@ -262,9 +263,23 @@ function olRenderResults(leads, sampleCount) {
     row.appendChild(tricksCell);
 
     const setCell = document.createElement("td");
+    setCell.className = "ol-set-cell";
     setCell.textContent = `${lead.make_pct.toFixed(2)}%`;
-    setCell.style.color = Suggestions.colorForMakePct(lead.make_pct);
     setCell.style.fontWeight = "700";
+    if (lead.make_pct >= bestSetPct - EPS) {
+      setCell.style.color = "var(--make-high)";
+      setCell.classList.add("ol-best-set-cell");
+    } else {
+      setCell.style.color = Suggestions.colorForMakePct(lead.make_pct);
+    }
+    // Same instant-hover x/n mechanism as the frequency-of-tricks-taken
+    // cells (sample_count-weighted merging makes this exact, not just an
+    // approximation -- see merge_utils.py).
+    const setCount = Math.round((lead.make_pct / 100) * sampleCount);
+    const setTooltip = document.createElement("div");
+    setTooltip.className = "ol-tooltip";
+    setTooltip.textContent = `${setCount}/${sampleCount}`;
+    setCell.appendChild(setTooltip);
     row.appendChild(setCell);
 
     const dist = lead.trick_distribution || {};
@@ -346,6 +361,129 @@ function olRenderSeatStats(suitStats, hcpStats) {
   });
 }
 
+// Diverging green<->red heatmap for holding_impacts, anchored on this app's
+// own --make-high/--make-low tokens (not a fresh palette) so it reads as the
+// same "good/bad %" language already used everywhere else (badges, Set %).
+// Scaled per-analysis (by the largest |delta| actually seen this run, not a
+// fixed constant) so whichever holdings matter most for THIS hand always
+// show at full saturation, rather than everything looking pale on a hand
+// where no single card swings the result by much.
+function olHexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+const OL_NEUTRAL_RGB = olHexToRgb("#f4f1ea"); // matches --bg
+const OL_GOOD_RGB = olHexToRgb("#2f9e44"); // matches --make-high
+const OL_BAD_RGB = olHexToRgb("#c0392b"); // matches --make-low
+
+function olColorForDelta(delta, maxAbsDelta) {
+  if (delta === null || delta === undefined || !maxAbsDelta) return null;
+  const t = Math.min(1, Math.abs(delta) / maxAbsDelta);
+  const end = delta >= 0 ? OL_GOOD_RGB : OL_BAD_RGB;
+  const r = Math.round(OL_NEUTRAL_RGB.r + (end.r - OL_NEUTRAL_RGB.r) * t);
+  const g = Math.round(OL_NEUTRAL_RGB.g + (end.g - OL_NEUTRAL_RGB.g) * t);
+  const b = Math.round(OL_NEUTRAL_RGB.b + (end.b - OL_NEUTRAL_RGB.b) * t);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+const OL_IMPACT_SEATS = ["N", "E", "W"];
+const OL_IMPACT_SEAT_NAME = { N: "North", E: "East", W: "West" };
+
+// holdingImpacts: [{seat, card, equivalent_cards, holding_pct,
+// conditional_set_pct}] from OpeningLeadResult.holding_impacts -- one entry
+// per (seat, card-group) pair. leads: the just-rendered main results (to
+// find the optimal lead's own blind set%, the baseline every delta here is
+// relative to).
+function olRenderHoldingImpacts(holdingImpacts, optimalCard, leads) {
+  const section = document.getElementById("ol-holding-impacts-section");
+  const label = document.getElementById("ol-optimal-card-label");
+  if (!holdingImpacts || !holdingImpacts.length || !optimalCard) {
+    section.hidden = true;
+    return;
+  }
+  const optimalLead = leads.find((l) => l.card === optimalCard);
+  const blindSetPct = optimalLead ? optimalLead.make_pct : null;
+  label.textContent = optimalCard;
+
+  // Group the flat (seat, card) list into one row per card.
+  const byCard = new Map();
+  holdingImpacts.forEach((hi) => {
+    if (!byCard.has(hi.card)) {
+      byCard.set(hi.card, { card: hi.card, equivalentCards: hi.equivalent_cards, bySeat: {} });
+    }
+    byCard.get(hi.card).bySeat[hi.seat] = hi;
+  });
+
+  const rows = [...byCard.values()].sort((a, b) => olCompareCards(a.card, b.card));
+
+  let maxAbsDelta = 0;
+  rows.forEach((row) => {
+    OL_IMPACT_SEATS.forEach((seat) => {
+      const hi = row.bySeat[seat];
+      if (!hi || hi.conditional_set_pct === null || blindSetPct === null) return;
+      maxAbsDelta = Math.max(maxAbsDelta, Math.abs(hi.conditional_set_pct - blindSetPct));
+    });
+  });
+
+  const thead = document.getElementById("ol-holding-impacts-head");
+  thead.innerHTML = "";
+  const headRow = document.createElement("tr");
+  headRow.appendChild(document.createElement("th"));
+  OL_IMPACT_SEATS.forEach((seat) => {
+    const th = document.createElement("th");
+    th.textContent = OL_IMPACT_SEAT_NAME[seat];
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+
+  const tbody = document.getElementById("ol-holding-impacts-body");
+  tbody.innerHTML = "";
+  rows.forEach((row) => {
+    const tr = document.createElement("tr");
+    const cardCell = document.createElement("td");
+    const cardsWrap = document.createElement("div");
+    cardsWrap.className = "ol-lead-cards";
+    (row.equivalentCards.length ? row.equivalentCards : [row.card]).forEach((cardStr) =>
+      cardsWrap.appendChild(renderCardElement(cardStr))
+    );
+    cardCell.appendChild(cardsWrap);
+    tr.appendChild(cardCell);
+
+    OL_IMPACT_SEATS.forEach((seat) => {
+      const cell = document.createElement("td");
+      cell.className = "ol-set-cell";
+      const hi = row.bySeat[seat];
+      if (!hi) {
+        tr.appendChild(cell);
+        return;
+      }
+      cell.textContent = `${hi.holding_pct.toFixed(1)}%`;
+      const delta = hi.conditional_set_pct !== null && blindSetPct !== null
+        ? hi.conditional_set_pct - blindSetPct
+        : null;
+      const color = olColorForDelta(delta, maxAbsDelta);
+      if (color) cell.style.background = color;
+
+      const tooltip = document.createElement("div");
+      tooltip.className = "ol-tooltip";
+      if (delta !== null) {
+        const sign = delta >= 0 ? "+" : "";
+        tooltip.textContent =
+          `Set% if ${OL_IMPACT_SEAT_NAME[seat]} holds this: ${hi.conditional_set_pct.toFixed(1)}% ` +
+          `(blind: ${blindSetPct.toFixed(1)}%, ${sign}${delta.toFixed(1)})`;
+      } else {
+        tooltip.textContent = "No sampled deals had this holding -- not enough data for this cell";
+      }
+      cell.appendChild(tooltip);
+      tr.appendChild(cell);
+    });
+
+    tbody.appendChild(tr);
+  });
+
+  section.hidden = false;
+}
+
 function olRunPoll(analysisId, jobId) {
   currentAnalysisId = analysisId;
   currentJobId = jobId;
@@ -358,11 +496,12 @@ function olRunPoll(analysisId, jobId) {
     analysisId,
     jobId,
     olShowProgress,
-    (leads, warning, sampleCount, suitStats, hcpStats) => {
+    (leads, warning, sampleCount, suitStats, hcpStats, holdingImpacts, optimalCard) => {
       olHideProgress();
       olShowWarning(warning);
       olRenderResults(leads, sampleCount);
       olRenderSeatStats(suitStats, hcpStats);
+      olRenderHoldingImpacts(holdingImpacts, optimalCard, leads);
       analyzeButton.disabled = false;
       simulateMoreButton.disabled = false;
     },

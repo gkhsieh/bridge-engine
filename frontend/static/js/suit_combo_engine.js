@@ -405,6 +405,228 @@ class LineTree {
   }
 }
 
+// Generates a handful of GENUINELY OPTIMAL candidate lines directly, via a
+// fast ordinary minimax over one SEPARABLE objective (e.g. "maximize
+// expected tricks" or "maximize P(making >= k tricks)"), instead of
+// guessing candidate trick-target vectors from scratch and checking each
+// one with LineChecker.feasible() (see LineSolver's own comment for why
+// that blind guessing doesn't scale -- profiling KQT opposite 357 found
+// ~320,000 distinct candidate vectors attempted, almost none of them
+// duplicates of each other, so caching alone doesn't fix it). LineSolver
+// seeds its search with these before falling back to its own from-scratch
+// expansion, which is what actually fixes the performance problem: these
+// seeds land at or very near the true Pareto frontier directly, so far
+// less exploratory guessing is needed to fill in whatever they miss.
+//
+// Why this is valid despite not tracking multiple layouts explicitly like
+// LineChecker does: for a SEPARABLE objective (a sum of one independent
+// value per split, e.g. `prob[i] * tricks_i` or `prob[i] * (tricks_i>=k)`),
+// the response the defense picks at any decision point only affects that
+// split's OWN eventual contribution to the sum -- so once a response
+// reveals which splits it's even consistent with, each of those splits'
+// worst-case value can be decided independently of every other split,
+// even though the recursion below still only explores one branch per
+// DISTINCT candidate response (there are only num_groups of those, not
+// one per split -- this is what keeps it fast). This can't, by itself,
+// discover every non-dominated line (a weighted-sum scalarization only
+// reaches the convex hull of the Pareto frontier) -- hence still needing
+// LineSolver's own refinement afterward -- but it lands dramatically
+// closer to the true frontier than starting from the origin.
+//
+// All currently-grouped splits at any recursion node have played out an
+// IDENTICAL, shared history so far (the actual sequence of groups played
+// is revealed information, common to every split not yet distinguished
+// from it) -- so they've always won the exact same number of tricks up to
+// that point, and only diverge once a defense response actually splits
+// them into different branches. That means the recursion doesn't need to
+// thread "tricks won so far" through as extra state at all: a split's
+// final total is just whatever its own branch's leaf resolves to.
+class LineSeeder {
+  constructor(suit_combination) {
+    this.num_groups = suit_combination.groups.length;
+    this.dealt_ns = [suit_combination.groups.map((g) => g[0]), suit_combination.groups.map((g) => g[1])];
+    this.dealt_ew = suit_combination.splits.map((tc) => [tc[0], tc[1]]);
+    this.tricks_total = Math.max(sum(this.dealt_ns[0]), sum(this.dealt_ns[1]));
+  }
+
+  is_void_NS(player) {
+    for (let play = 0; play < this.num_groups; ++play) {
+      if (this.played_ns[player][play] < this.dealt_ns[player][play]) return false;
+    }
+    return true;
+  }
+
+  // valueFn(splitIdx, finalTricks) -> number, higher is better for
+  // declarer. Returns a vector (one entry per split, indexed the same way
+  // as SuitCombination.splits/LineChecker.dealt_ew) of the tricks achieved
+  // by the single strategy that maximizes sum(valueFn(idx, tricks)).
+  find_best_line(valueFn) {
+    this.played_ns = [new Array(this.num_groups).fill(0), new Array(this.num_groups).fill(0)];
+    this.played_ew = [new Array(this.num_groups).fill(0), new Array(this.num_groups).fill(0)];
+    this.plays = new Array(4 * this.tricks_total).fill(-1);
+    this.valueFn = valueFn;
+    // Transposition cache: the same (turn, played_ns, played_ew) state can
+    // be reached via more than one play order (e.g. two tricks led in
+    // either order landing on the same resulting position), and which
+    // splits are still "live" is fully determined by played_ew alone (a
+    // split stays live exactly as long as no group's accumulated
+    // played_ew count has exceeded what that split's own holding could
+    // supply) -- so the state alone is enough to key the cache, without
+    // needing liveSplits itself as part of the key. This alone accounted
+    // for the bulk of LineSeeder's remaining cost on fragmented
+    // combinations. Reset per find_best_line call since it's specific to
+    // this call's valueFn.
+    this.memo = new Map();
+    const liveSplits = this.dealt_ew.map((ew, idx) => ({ idx, ew }));
+    const result = this.p1_(liveSplits, 0);
+    const vector = new Array(this.dealt_ew.length).fill(0);
+    result.perSplit.forEach((tricks, idx) => (vector[idx] = tricks));
+    return vector;
+  }
+
+  memo_key_(turn, player) {
+    return `${turn}|${player}|${this.played_ns[0]},${this.played_ns[1]}|${this.played_ew[0]},${this.played_ew[1]}`;
+  }
+
+  local_value_(liveSplits, perSplit) {
+    let total = 0;
+    for (const s of liveSplits) total += this.valueFn(s.idx, perSplit.get(s.idx));
+    return total;
+  }
+
+  p1_(liveSplits, turn) {
+    if (turn >= 4 * this.tricks_total) return { perSplit: new Map(liveSplits.map((s) => [s.idx, 0])) };
+    const key = this.memo_key_(turn, "p1");
+    const cached = this.memo.get(key);
+    if (cached !== undefined) return cached;
+    let best = null;
+    let bestValue = -Infinity;
+    for (let play = 0; play < this.num_groups; ++play) {
+      for (let player = 0; player < 2; ++player) {
+        if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
+          this.plays[turn] = play;
+          this.played_ns[player][play]++;
+          const child = this.p2_(liveSplits, turn + 1, player);
+          this.played_ns[player][play]--;
+          const value = this.local_value_(liveSplits, child.perSplit);
+          if (value > bestValue) {
+            bestValue = value;
+            best = child;
+          }
+        }
+      }
+    }
+    this.memo.set(key, best);
+    return best;
+  }
+
+  p2_(liveSplits, turn, player) {
+    const key = this.memo_key_(turn, `p2-${player}`);
+    const cached = this.memo.get(key);
+    if (cached !== undefined) return cached;
+    const branches = [];
+    for (let play = 0; play < this.num_groups; ++play) {
+      const remaining = liveSplits.filter((s) => s.ew[player][play] > this.played_ew[player][play]);
+      if (remaining.length) {
+        this.plays[turn] = play;
+        this.played_ew[player][play]++;
+        branches.push({ splits: remaining, result: this.p3_(remaining, turn + 1, 1 - player) });
+        this.played_ew[player][play]--;
+      }
+    }
+    const voidSplits = liveSplits.filter((s) => sum(s.ew[player]) <= Math.floor(turn / 4));
+    if (voidSplits.length) {
+      this.plays[turn] = -1;
+      branches.push({ splits: voidSplits, result: this.p3_(voidSplits, turn + 1, 1 - player) });
+    }
+    const result = this.combine_(branches);
+    this.memo.set(key, result);
+    return result;
+  }
+
+  p3_(liveSplits, turn, player) {
+    if (this.is_void_NS(player)) {
+      this.plays[turn] = -1;
+      return this.p4_(liveSplits, turn + 1, player);
+    }
+    const key = this.memo_key_(turn, `p3-${player}`);
+    const cached = this.memo.get(key);
+    if (cached !== undefined) return cached;
+    let best = null;
+    let bestValue = -Infinity;
+    for (let play = 0; play < this.num_groups; ++play) {
+      if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
+        this.plays[turn] = play;
+        this.played_ns[player][play]++;
+        const child = this.p4_(liveSplits, turn + 1, player);
+        this.played_ns[player][play]--;
+        const value = this.local_value_(liveSplits, child.perSplit);
+        if (value > bestValue) {
+          bestValue = value;
+          best = child;
+        }
+      }
+    }
+    this.memo.set(key, best);
+    return best;
+  }
+
+  p4_(liveSplits, turn, player) {
+    const key = this.memo_key_(turn, `p4-${player}`);
+    const cached = this.memo.get(key);
+    if (cached !== undefined) return cached;
+    const branches = [];
+    for (let play = 0; play < this.num_groups; ++play) {
+      const remaining = liveSplits.filter((s) => s.ew[player][play] > this.played_ew[player][play]);
+      if (remaining.length) {
+        this.plays[turn] = play;
+        this.played_ew[player][play]++;
+        branches.push({ splits: remaining, result: this.p5_(remaining, turn + 1) });
+        this.played_ew[player][play]--;
+      }
+    }
+    const voidSplits = liveSplits.filter((s) => sum(s.ew[player]) <= Math.floor(turn / 4));
+    if (voidSplits.length) {
+      this.plays[turn] = -1;
+      branches.push({ splits: voidSplits, result: this.p5_(voidSplits, turn + 1) });
+    }
+    const result = this.combine_(branches);
+    this.memo.set(key, result);
+    return result;
+  }
+
+  // The defense's response can differ per split (it's their hidden hand);
+  // since the objective is separable, whichever LEGAL branch is worse for
+  // a given split is independently the right one to charge that split
+  // with, regardless of what's best for any other split.
+  combine_(branches) {
+    const best = new Map(); // idx -> {tricks, value}
+    for (const branch of branches) {
+      for (const s of branch.splits) {
+        const tricks = branch.result.perSplit.get(s.idx);
+        const value = this.valueFn(s.idx, tricks);
+        const existing = best.get(s.idx);
+        if (existing === undefined || value < existing.value) best.set(s.idx, { tricks, value });
+      }
+    }
+    const perSplit = new Map();
+    best.forEach((entry, idx) => perSplit.set(idx, entry.tricks));
+    return { perSplit };
+  }
+
+  p5_(liveSplits, turn) {
+    const i = turn - 4;
+    const is_ns_trick =
+      (this.plays[i + 0] > this.plays[i + 1] && this.plays[i + 0] > this.plays[i + 3]) ||
+      (this.plays[i + 2] > this.plays[i + 1] && this.plays[i + 2] > this.plays[i + 3]);
+    const child = this.p1_(liveSplits, turn);
+    if (!is_ns_trick) return child;
+    const perSplit = new Map();
+    child.perSplit.forEach((tricks, idx) => perSplit.set(idx, tricks + 1));
+    return { perSplit };
+  }
+}
+
 // Thrown by LineSolver.check_line once its time budget is exhausted --
 // unwinds out of expand_single_combination_lines/expand_equal_target_lines
 // /expand_all_lines uniformly (they call check_line from several different
@@ -428,10 +650,38 @@ class SuitComboSolveAbortedError extends Error {}
 // search nodes and 5 full seconds. `timeBudgetMs` bounds the worst case --
 // see the `aborted` flag on the returned solver instance.
 class LineSolver {
-  constructor(checker, timeBudgetMs = Infinity) {
+  constructor(checker, sc, timeBudgetMs = Infinity) {
     this.checker = checker;
+    this.sc = sc;
     this.timeBudgetMs = timeBudgetMs;
     this.aborted = false;
+  }
+
+  // Runs LineSeeder with a handful of separable objectives -- maximize
+  // expected tricks, and maximize P(making >= k) for every k that isn't
+  // trivially 0% or 100% -- and registers each resulting vector via the
+  // normal (trusted) check_line/feasible path. These are exactly the
+  // tradeoffs the results table already reports as separate columns, so
+  // this seeds the search with real candidates instead of starting from
+  // the origin and discovering everything by blind trial. A weighted-sum
+  // scalarization can't discover every non-dominated line by itself (see
+  // this class's own top comment), so expand_all_lines still runs
+  // afterward to fill in whatever these seeds miss -- but starting from
+  // near the true frontier instead of the origin is what actually fixes
+  // the performance problem (profiling found ~320,000 distinct candidate
+  // vectors attempted from the origin on a fragmented combination, almost
+  // none of them cache-hit duplicates of each other).
+  seed_from_weighted_objectives() {
+    const seeder = new LineSeeder(this.sc);
+    const prob = this.sc.prob;
+    const objectives = [(idx, tricks) => prob[idx] * tricks];
+    for (let k = 1; k <= this.checker.tricks_total; ++k) {
+      objectives.push((idx, tricks) => prob[idx] * (tricks >= k ? 1 : 0));
+    }
+    for (const valueFn of objectives) {
+      const vector = seeder.find_best_line(valueFn);
+      this.check_line(vector);
+    }
   }
 
   expand_single_combination_lines() {
@@ -465,11 +715,14 @@ class LineSolver {
     this.queue = [];
     this.fails = [];
     this.lines = [];
+    this.tried = new Map();
     this.expansion_count = 0;
     this.aborted = false;
+    this.truncated = false;
     this.startTime = performance.now();
     try {
       this.expand_single_combination_lines();
+      this.seed_from_weighted_objectives();
       this.expand_equal_target_lines();
       this.expand_all_lines();
     } catch (e) {
@@ -480,6 +733,28 @@ class LineSolver {
       // caller shows `aborted` as a warning rather than silently presenting
       // this as the complete frontier).
     }
+    // expand_all_lines' own budget cutoff (see `truncated`) dumps whatever
+    // was still queued straight into this.lines, each only checked against
+    // lines discovered BEFORE it -- so two of those dumped entries can
+    // still mutually survive without either dominating the other cleanly,
+    // even though one turns out to dominate (or exactly duplicate) the
+    // other once both are known. A genuinely huge final list (hundreds of
+    // near-duplicate lines instead of a small, meaningful frontier) is
+    // exactly this, so always do one final mutual pass to collapse it back
+    // down to a true Pareto frontier.
+    const seen = new Set();
+    this.lines = this.lines.filter((line) => {
+      const key = line.join(",");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    this.lines = this.lines.filter(
+      (line, i) =>
+        !this.lines.some(
+          (other, j) => j !== i && other.every((tricks, k) => tricks >= line[k]) && other.some((tricks, k) => tricks > line[k])
+        )
+    );
     return this.lines;
   }
 
@@ -506,8 +781,37 @@ class LineSolver {
     return expanded;
   }
 
+  // Bounded rather than run-to-completion: for a highly fragmented
+  // combination (many splits), this can keep discovering genuinely new,
+  // non-dominated-but-marginal lines almost indefinitely (profiling found
+  // 300,000+ check_line calls and still climbing on a deliberately
+  // adversarial case). The practically meaningful lines are already found
+  // directly and correctly by seed_from_weighted_objectives before this
+  // ever runs; this pass exists only to discover any EXTRA non-dominated
+  // lines beyond those, so capping it trades a long tail of marginal
+  // variants for reliably fast completion -- see this class's own top
+  // comment. Measured in check_line calls (this.expansion_count), not
+  // outer-loop iterations -- one popped line's expand_line() can itself
+  // trigger up to num_groups check_line calls, so counting iterations
+  // instead of the actual underlying work let this run far longer than
+  // intended (confirmed directly: 10,000 iterations still took ~8.5s on
+  // the same adversarial case this is meant to bound).
+  static EXPAND_ALL_LINES_MAX_CHECK_LINE_CALLS = 5000;
+
   expand_all_lines() {
+    const budgetStart = this.expansion_count;
     while (this.queue.length) {
+      if (this.expansion_count - budgetStart >= LineSolver.EXPAND_ALL_LINES_MAX_CHECK_LINE_CALLS) {
+        // Don't lose whatever's still queued -- every entry already passed
+        // feasible() via check_line, so it's safe to fold directly into
+        // the result; it just might not be fully "matured" to a locally
+        // maximal point the way a completed pass would have made it.
+        for (const line of this.queue) {
+          if (!this.dominated(line)) this.lines.push(line);
+        }
+        this.truncated = true;
+        return;
+      }
       this.queue.sort((a, b) => sum(a) - sum(b));
       const line = this.queue.pop();
       if (!this.expand_line(line) && !this.dominated(line)) this.lines.push(line);
@@ -532,7 +836,17 @@ class LineSolver {
       throw new SuitComboSolveAbortedError();
     }
     this.expansion_count++;
+    // expand_all_lines' worklist can propose the exact same vector more
+    // than once via different expansion paths (see this class's own
+    // comment) -- a pure cache of an already-checked vector's result
+    // can't change the answer, only skip re-running feasible() on
+    // something already known, so this is safe regardless of whether the
+    // vector previously succeeded or failed.
+    const key = line.join(",");
+    const cached = this.tried.get(key);
+    if (cached !== undefined) return cached;
     const rv = this.check_line_(line);
+    this.tried.set(key, rv);
     if (rv) this.queue.push(line.slice(0));
     return rv;
   }

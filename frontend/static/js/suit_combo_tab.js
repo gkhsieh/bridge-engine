@@ -13,7 +13,11 @@ const SC_LEAD_PLAYER_NAME = { 0: "North", 1: "South" };
 // See LineSolver's own comment for why this can be needed at all -- a
 // combination with scattered low spot cards on either side can blow up
 // the search combinatorially even at a modest total card count.
-const SC_TIME_BUDGET_MS = 3000;
+// A backstop, not the primary mitigation -- LineSolver.expand_all_lines's
+// own iteration cap (see its comment) is what normally keeps a fragmented
+// combination fast, gracefully, without losing any already-found lines.
+// This is only here in case something runs unexpectedly slower than that.
+const SC_TIME_BUDGET_MS = 8000;
 
 function scShowWarning(message) {
   const el = document.getElementById("sc-warning");
@@ -353,9 +357,24 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
   setTimeout(() => {
     const sc = new SuitCombination(northResult.cards, southResult.cards);
     const lc = new LineChecker(sc);
-    const ls = new LineSolver(lc, SC_TIME_BUDGET_MS);
+    const ls = new LineSolver(lc, sc, SC_TIME_BUDGET_MS);
     const lines = ls.solve();
-    if (ls.aborted) {
+    // The lines shown are always genuine (every one is individually
+    // verified against LineChecker.feasible() before it's ever surfaced --
+    // see LineSolver.check_line) regardless of which of these fires.
+    // `truncated` is the expected, bounded outcome for a heavily
+    // fragmented combination (see LineSolver.expand_all_lines): the
+    // meaningful lines (best expected tricks, best chance of each trick
+    // count) are found directly, not guessed, and only a long tail of
+    // marginal extra variants might be cut off. `aborted` (the time
+    // budget) is a backstop for anything unexpectedly slower than that.
+    if (ls.truncated) {
+      scShowWarning(
+        "This combination is unusually fragmented -- the line(s) below are genuine and cover the best " +
+          "expected-tricks and best-chance-of-each-trick-count lines, but a few additional marginal " +
+          "variants may not be shown."
+      );
+    } else if (ls.aborted) {
       scShowWarning(
         `This combination was too complex to fully analyze within ${SC_TIME_BUDGET_MS / 1000}s -- ` +
           `the line(s) below are genuine, but there may be other equally-good or better lines not shown.`

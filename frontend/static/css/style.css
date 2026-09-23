@@ -1540,6 +1540,15 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .ol-holding-impacts-table td.ol-set-cell { font-weight: 600; }
 
+/* --- Suit Combos tab --- */
+
+.sc-holding-fieldset { margin: 0 auto 16px; }
+.sc-results { max-width: 1120px; margin: 20px auto 0; }
+.sc-results-summary { font-size: 0.85rem; color: var(--muted); margin: 4px 0 12px; }
+.sc-results-table td.ol-set-cell { font-weight: 600; }
+.sc-splits-detail { margin-top: 16px; }
+.sc-splits-detail summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+
 /* Expected suit-length/HCP summary shown at the top of each opening-lead
    constraint box once analysis results are in (see olRenderSeatStats). */
 .ol-seat-stats {

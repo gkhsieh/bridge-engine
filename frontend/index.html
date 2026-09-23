@@ -22,6 +22,7 @@
       <button type="button" class="mode-tab active" data-tab="declaring" role="tab" aria-selected="true">Declaring</button>
       <button type="button" class="mode-tab" data-tab="opening-lead" role="tab" aria-selected="false">Opening Lead</button>
       <button type="button" class="mode-tab" data-tab="defense" role="tab" aria-selected="false">Defense</button>
+      <button type="button" class="mode-tab" data-tab="suit-combos" role="tab" aria-selected="false">Suit Combos</button>
     </div>
 
     <div class="tab-panel" id="declaring-tab-panel" data-tab-panel="declaring">
@@ -480,6 +481,51 @@
       <button type="submit" id="df-start-button">Start hand</button>
     </form>
     </div>
+
+    <div class="tab-panel" id="suit-combos-tab-panel" data-tab-panel="suit-combos" hidden>
+    <form id="suit-combo-form">
+      <fieldset class="hands-fieldset sc-holding-fieldset">
+        <legend>Suit holding</legend>
+        <label>North
+          <input type="text" id="sc-north" placeholder="e.g. AQT9" autocomplete="off">
+        </label>
+        <div class="field-error" id="sc-north-error"></div>
+
+        <label>South
+          <input type="text" id="sc-south" placeholder="e.g. 432" autocomplete="off">
+        </label>
+        <div class="field-error" id="sc-south-error"></div>
+
+        <p class="hint">Enter the cards held in ONE suit only (e.g. <code>AQT9</code>), not a full
+          hand -- ranks: 2-9, T, J, Q, K, A. Whatever's left is assumed split between the other two
+          hands with no further information.</p>
+      </fieldset>
+
+      <div class="setup-error" id="sc-setup-error"></div>
+      <button type="submit" id="sc-analyze-button">Analyze</button>
+    </form>
+
+    <div class="sc-results" id="sc-results" hidden>
+      <h3>Suit combination analysis</h3>
+      <p class="sc-results-summary" id="sc-results-summary"></p>
+      <div class="ol-table-scroll">
+        <table class="ol-results-table sc-results-table">
+          <thead id="sc-results-head"></thead>
+          <tbody id="sc-results-body"></tbody>
+        </table>
+      </div>
+
+      <details class="sc-splits-detail">
+        <summary>Show every possible split</summary>
+        <div class="ol-table-scroll">
+          <table class="ol-results-table sc-splits-table">
+            <thead id="sc-splits-head"></thead>
+            <tbody id="sc-splits-body"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+    </div>
   </section>
 
   <section id="table-view" hidden>
@@ -592,12 +638,15 @@
 </main>
 
 <script src="/static/js/api.js"></script>
+<script src="/static/js/settings.js"></script>
 <script src="/static/js/suggestions.js"></script>
 <script src="/static/js/table.js"></script>
 <script src="/static/js/setup.js"></script>
 <script src="/static/js/tabs.js"></script>
 <script src="/static/js/opening_lead.js"></script>
 <script src="/static/js/defense.js"></script>
+<script src="/static/js/suit_combo_engine.js"></script>
+<script src="/static/js/suit_combo_tab.js"></script>
 <script src="/static/js/update.js"></script>
 </body>
 </html>

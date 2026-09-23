@@ -886,7 +886,12 @@ function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
   );
 }
 
-let autoplayForced = true; // matches the checkbox's default-checked state in index.html
+// Read from the checkbox's own current DOM state, not hardcoded -- settings.js
+// (loaded before this file) may have already restored a persisted
+// unchecked preference by the time this line runs, and hardcoding true
+// here would silently ignore that (box visibly unchecked, but autoplay
+// still active until the user toggles it once).
+let autoplayForced = document.getElementById("autoplay-singletons-checkbox").checked;
 
 // True iff every currently-legal option is the same suit and their ranks
 // form one unbroken run (e.g. ["CJ","CT","C9"] -- J,T,9 touching, nothing
@@ -960,9 +965,17 @@ function runHistoryAction(action) {
 
 document.getElementById("autoplay-singletons-checkbox").addEventListener("change", (e) => {
   autoplayForced = e.target.checked;
-  if (autoplayForced) {
-    Api.getState(gameId).then(renderAndMaybeSuggest);
-  }
+  if (!autoplayForced) return;
+  // Only re-render (and thus only re-fetch suggestions) if turning this on
+  // actually has something to do right now -- per feedback, simply
+  // checking the box was needlessly re-running the simulation even when
+  // the current position isn't a forced one at all, discarding whatever
+  // suggestions were already showing for no reason.
+  Api.getState(gameId).then((state) => {
+    if (!state.is_complete && allOptionsEqual(state.current_turn_options)) {
+      renderAndMaybeSuggest(state);
+    }
+  });
 });
 
 document.getElementById("undo-card-button").addEventListener("click", () => runHistoryAction(Api.undoCard));

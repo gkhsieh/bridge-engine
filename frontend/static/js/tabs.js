@@ -6,6 +6,7 @@ const TAB_SUBTITLES = {
   declaring: "Declaring helper",
   "opening-lead": "Opening lead helper",
   defense: "Defense helper",
+  "suit-combos": "Suit combination analyzer",
 };
 
 document.querySelectorAll(".mode-tab").forEach((tab) => {

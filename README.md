@@ -1,7 +1,8 @@
 # Bridge Engine
 
 A double-dummy bridge analysis tool: play out a hand card-by-card and get
-live, double-dummy-solved suggestions for every choice, from three angles.
+live, double-dummy-solved suggestions for every choice, from three angles,
+plus a standalone suit-combination analyzer.
 
 ![Bridge Engine screenshot](docs/screenshot.png)
 
@@ -16,8 +17,16 @@ live, double-dummy-solved suggestions for every choice, from three angles.
 - **Defense** — you hold South and defend against a declarer to your
   left or right; dummy is tabled and visible, partner and declarer's
   remaining cards are inferred the same way as Declaring mode.
+- **Suit Combos** — a standalone suit-combination analyzer: enter what
+  the two hands hold in one suit and see every meaningfully-different
+  line (not just the single best one), each with its expected tricks and
+  chance of running to various trick counts. Solved exactly (an
+  exhaustive search over every possible split of the missing cards, not
+  a Monte Carlo estimate), adapted from
+  [Free Finesse](https://github.com/elkhrt/free-finesse)'s suit-combos
+  engine.
 
-Every suggestion is backed by a real double-dummy solve (via
+Every suggestion in the first three modes is backed by a real double-dummy solve (via
 [endplay](https://github.com/dominicprice/endplay), which wraps Bo
 Haglund's DDS library) over a batch of sampled deals consistent with
 whatever's known and constrained — not a heuristic.

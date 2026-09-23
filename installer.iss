@@ -9,7 +9,7 @@
 ; UAC prompt that requires -- per feedback, chosen over the no-admin
 ; per-user-folder alternative many desktop apps use instead).
 #define MyAppName "Bridge Engine"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppExeName "BridgeEngine.exe"
 #define MyAppPublisher "Gianni Hsieh"
 
@@ -43,6 +43,13 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
+; No Flags -- Inno Setup tasks are checked by default unless given
+; "unchecked" (there's no separate "checked" flag; that was a compile
+; error, confirmed directly). A Start Menu shortcut was already being
+; created unconditionally before this task existed, so leaving it
+; checked-by-default keeps that the default behavior for anyone who
+; doesn't touch the checkbox, while still letting someone opt out.
+Name: "startmenuicon"; Description: "Create a &Start Menu shortcut"; GroupDescription: "Additional shortcuts:"
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
@@ -52,8 +59,8 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Source: "dist\BridgeEngine\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: startmenuicon
+Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"; Tasks: startmenuicon
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]

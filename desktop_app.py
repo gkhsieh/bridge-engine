@@ -14,7 +14,7 @@ import urllib.request
 import uvicorn
 import webview
 
-from backend.app.config import HOST, PORT
+from backend.app.config import APP_VERSION, HOST, PORT
 from backend.app.main import app
 
 
@@ -59,7 +59,7 @@ def main() -> None:
     threading.Thread(target=_run_server, daemon=True).start()
     url = f"http://{HOST}:{PORT}"
     _wait_until_ready(url)
-    webview.create_window("Bridge Engine", url, width=1400, height=1000, min_size=(900, 700))
+    webview.create_window(f"Bridge Engine v{APP_VERSION}", url, width=1400, height=1000, min_size=(900, 700))
     webview.start()
 
 

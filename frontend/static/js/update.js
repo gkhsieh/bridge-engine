@@ -1,14 +1,20 @@
 // Checks once, on page load, whether a newer version is published on
 // GitHub Releases than this build's own (see backend/app/domain/updater.py)
-// and shows a button in the header if so. Silently does nothing on any
-// failure (no internet, GitHub unreachable, etc.) -- this check is
-// unprompted, not something the user asked for, so it should never
-// interrupt anything.
+// and shows a button in the header if so. Also fills in the header's own
+// version tag from the SAME response -- current_version is always present
+// regardless of whether the GitHub check itself succeeded (see
+// routes_update.py), so this needs no separate request. Silently does
+// nothing else on failure (no internet, GitHub unreachable, etc.) -- the
+// update check is unprompted, not something the user asked for, so it
+// should never interrupt anything.
 
 let updateDownloadUrl = null;
 
 Api.checkForUpdate()
   .then((info) => {
+    if (info.current_version) {
+      document.getElementById("app-version").textContent = `v${info.current_version}`;
+    }
     if (!info.update_available || !info.download_url) return;
     updateDownloadUrl = info.download_url;
     const button = document.getElementById("update-available-button");

@@ -7,4 +7,4 @@ PORT = 8420
 # used by the self-update check (backend/app/domain/updater.py). Not read
 # from pyproject.toml directly since the frozen desktop .exe doesn't carry
 # that file or a pip-installed package for importlib.metadata to find.
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"

@@ -55,6 +55,11 @@ _RANK_ORDER_HIGH_TO_LOW = (
 )
 _RANK_POSITION = {rank: i for i, rank in enumerate(_RANK_ORDER_HIGH_TO_LOW)}
 _ALL_CARDS = frozenset(Card(suit=suit, rank=rank) for suit in _SUITS for rank in Rank)
+# The holding-sensitivity grid (compute_holding_impacts) only covers these --
+# per feedback, limiting it to the honors keeps the grid to a manageable size
+# and focuses it on the cards whose exact holder actually matters most for an
+# opening-lead decision; a specific opponent's low spot cards rarely do.
+_TOP_RANKS = frozenset({Rank.RA, Rank.RK, Rank.RQ, Rank.RJ, Rank.RT})
 
 
 @dataclass(frozen=True)
@@ -187,26 +192,21 @@ def build_opening_lead_request(
     )
 
 
-def _equivalence_groups_for(cards: Iterable[Card]) -> dict[Card, list[Card]]:
-    """Maps each equivalence-class representative among `cards` to every
-    card of `cards` in that class (including itself), sorted highest to
-    lowest -- the highest card in each maximal run of touching
-    (consecutive-rank) members of `cards` in a given suit. Two cards are
+def _equivalence_groups(south_hand: str) -> dict[Card, list[Card]]:
+    """Maps each of South's equivalence-class representatives -- the
+    highest card in each maximal run of touching (consecutive-rank) cards
+    South holds in a suit -- to every card of South's hand in that class
+    (including itself), sorted highest to lowest. Two cards are
     DD-equivalent iff no card of any rank strictly between them exists
     ANYWHERE in the deck -- for directly-adjacent ranks that's
     automatically true (nothing can be between two adjacent ranks), and it
     closes transitively along a whole run, e.g. Q,J,9,8 forms two separate
     two-card runs {Q,J} and {9,8} (not one four-card run), since a missing
-    T (held by some card NOT in `cards`, or simply absent from it) breaks
-    the chain between J and 9. Generalized over an arbitrary card set
-    rather than hardcoded to South's own hand so it can group South's
-    candidate leads (the original use) and, equally, the 39 cards NOT in
-    South's hand (every card an unseen opponent might hold) -- the "gap"
-    that breaks a run is just whatever's missing from `cards`, which is
-    South's hand in the first case and the complement of it in the
-    second."""
+    T (held by someone else) breaks the chain between J and 9."""
+    hand = Deal()
+    hand.south = south_hand
     by_suit: dict[Denom, list[Rank]] = {}
-    for card in cards:
+    for card in hand.south:
         by_suit.setdefault(card.suit, []).append(card.rank)
     groups: dict[Card, list[Card]] = {}
     for suit, ranks in by_suit.items():
@@ -222,14 +222,6 @@ def _equivalence_groups_for(cards: Iterable[Card]) -> dict[Card, list[Card]]:
     for group_cards in groups.values():
         group_cards.sort(key=lambda c: _RANK_POSITION[c.rank])
     return groups
-
-
-def _equivalence_groups(south_hand: str) -> dict[Card, list[Card]]:
-    """Maps each of South's equivalence-class representatives to every card
-    of South's hand in that class (including itself)."""
-    hand = Deal()
-    hand.south = south_hand
-    return _equivalence_groups_for(hand.south)
 
 
 def _filter_to_representatives(
@@ -287,7 +279,10 @@ def compute_holding_impacts(
     `sampled_deals` (see DDSolver.iter_solve's `include_totals`), so
     filtering both in lockstep to "deals where `seat` holds this card"
     answers "does the optimal lead set the contract in exactly those
-    deals" directly, without re-solving anything."""
+    deals" directly, without re-solving anything. Restricted to the honors
+    (_TOP_RANKS: A/K/Q/J/T) rather than all 39 unseen cards -- per feedback,
+    keeps the grid a manageable size and focuses it on the cards whose
+    holder actually tends to matter for an opening-lead decision."""
     total_deals = len(sampled_deals)
     if total_deals == 0 or optimal_card is None or optimal_card not in totals:
         return []
@@ -296,7 +291,10 @@ def compute_holding_impacts(
 
     hand = Deal()
     hand.south = south_hand
-    unseen = sorted(_ALL_CARDS - frozenset(hand.south), key=lambda c: (c.suit, _RANK_POSITION[c.rank]))
+    unseen = sorted(
+        (c for c in _ALL_CARDS - frozenset(hand.south) if c.rank in _TOP_RANKS),
+        key=lambda c: (c.suit, _RANK_POSITION[c.rank]),
+    )
 
     impacts: list[HoldingImpact] = []
     for seat in seats:

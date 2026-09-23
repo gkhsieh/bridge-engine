@@ -260,12 +260,15 @@ function olRenderResults(leads, sampleCount) {
 
     // Only the number itself is highlighted (not the whole row, which read
     // as if every column in that row were "the best") -- green for the
-    // single best avg. tricks, red for every other row, per feedback.
+    // single best avg. tricks, red for every other row, plus the same
+    // yellow best-cell box Set % uses, per feedback.
     const tricksCell = document.createElement("td");
     tricksCell.className = "ol-set-cell"; // shares the tooltip-anchor/hover-reveal styling
     tricksCell.textContent = lead.avg_tricks.toFixed(2);
     tricksCell.style.fontWeight = "700";
-    tricksCell.style.color = lead.avg_tricks >= bestTricks - EPS ? "var(--make-high)" : "var(--make-low)";
+    const isBestTricks = lead.avg_tricks >= bestTricks - EPS;
+    tricksCell.style.color = isBestTricks ? "var(--make-high)" : "var(--make-low)";
+    if (isBestTricks) tricksCell.classList.add("ol-best-set-cell");
     const tricksTooltip = document.createElement("div");
     tricksTooltip.className = "ol-tooltip";
     Object.keys(dist)

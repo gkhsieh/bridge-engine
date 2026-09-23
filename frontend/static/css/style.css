@@ -1483,6 +1483,7 @@ input[type="text"], input[type="number"], select, textarea {
   border-radius: 4px;
   padding: 4px 8px;
   font-size: 0.75rem;
+  font-weight: 400; /* never inherit a bold/700 parent cell's weight */
   color: var(--ink);
   white-space: nowrap;
   text-align: left;
@@ -1490,6 +1491,19 @@ input[type="text"], input[type="number"], select, textarea {
   z-index: 20;
 }
 .ol-freq-cell:hover .ol-tooltip, .ol-stat-chip:hover .ol-tooltip, .ol-set-cell:hover .ol-tooltip { display: block; }
+
+/* .ol-set-cell's tooltips (avg. defense tricks/Set %/holding-grid) can be
+   tall (the tricks-distribution one lists up to ~10 lines) -- opening
+   upward (the shared .ol-tooltip default) clips against the table's own
+   top edge for any row near the top, since .ol-table-scroll's overflow:auto
+   leaves only the thin header strip above row 1 to render into. Opening
+   downward instead always has the rest of the table body for room. */
+.ol-set-cell .ol-tooltip {
+  bottom: auto;
+  top: 100%;
+  margin-bottom: 0;
+  margin-top: 4px;
+}
 
 .ol-best-set-cell { background: #fff6d9; }
 

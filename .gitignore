@@ -18,3 +18,6 @@ dump.txt
 /installer_output/
 /installer_test.log
 
+# Personal notes/brainstorming -- deliberately not published.
+/IDEAS.md
+

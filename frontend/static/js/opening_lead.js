@@ -160,6 +160,47 @@ let olLastLeads = [];
 let olLastSampleCount = 0;
 let olSortState = { column: "avg_tricks", direction: "desc" }; // matches the backend's own default order
 
+// Positions a .ol-tooltip via the viewport (position:fixed) instead of the
+// CSS bottom/top:100% anchor trick .ol-stat-chip still uses -- escapes
+// .ol-table-scroll's overflow:auto clipping entirely (a fixed element isn't
+// clipped by a scrolling ancestor), and picks whichever side (above/below
+// the cell) actually has room, per hover, since a single fixed anchor
+// direction clips at whichever end of the table a row happens to be near:
+// confirmed directly that opening upward clipped top rows against the
+// header, and switching to always-downward then clipped BOTTOM rows
+// against the table's own bottom edge instead -- neither fixed direction
+// works for every row, so this computes it live.
+function olPositionTooltip(cell, tooltip) {
+  const cellRect = cell.getBoundingClientRect();
+  tooltip.style.left = "0px";
+  tooltip.style.top = "0px";
+  const tipRect = tooltip.getBoundingClientRect();
+  let left = cellRect.left + cellRect.width / 2 - tipRect.width / 2;
+  left = Math.max(4, Math.min(left, window.innerWidth - tipRect.width - 4));
+  const spaceBelow = window.innerHeight - cellRect.bottom;
+  const spaceAbove = cellRect.top;
+  const top =
+    spaceBelow >= tipRect.height + 8 || spaceBelow >= spaceAbove
+      ? cellRect.bottom + 4
+      : cellRect.top - tipRect.height - 4;
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${Math.max(4, top)}px`;
+}
+
+function olAttachTooltip(cell, tooltip) {
+  cell.addEventListener("mouseenter", () => {
+    tooltip.style.display = "block";
+    olPositionTooltip(cell, tooltip);
+  });
+  cell.addEventListener("mouseleave", () => {
+    tooltip.style.display = "none";
+  });
+}
+
+function olCardWithSymbol(cardStr) {
+  return `${SUIT_SYMBOL[cardStr[0]]}${cardStr[1]}`;
+}
+
 function olCompareCards(a, b) {
   const sa = SUIT_ORDER.indexOf(a[0]);
   const sb = SUIT_ORDER.indexOf(b[0]);
@@ -270,7 +311,7 @@ function olRenderResults(leads, sampleCount) {
     tricksCell.style.color = isBestTricks ? "var(--make-high)" : "var(--make-low)";
     if (isBestTricks) tricksCell.classList.add("ol-best-set-cell");
     const tricksTooltip = document.createElement("div");
-    tricksTooltip.className = "ol-tooltip";
+    tricksTooltip.className = "ol-tooltip ol-tooltip-js";
     Object.keys(dist)
       .map(Number)
       .sort((a, b) => b - a)
@@ -280,6 +321,7 @@ function olRenderResults(leads, sampleCount) {
         tricksTooltip.appendChild(line);
       });
     tricksCell.appendChild(tricksTooltip);
+    olAttachTooltip(tricksCell, tricksTooltip);
     row.appendChild(tricksCell);
 
     const setCell = document.createElement("td");
@@ -297,9 +339,10 @@ function olRenderResults(leads, sampleCount) {
     // approximation -- see merge_utils.py).
     const setCount = Math.round((lead.make_pct / 100) * sampleCount);
     const setTooltip = document.createElement("div");
-    setTooltip.className = "ol-tooltip";
+    setTooltip.className = "ol-tooltip ol-tooltip-js";
     setTooltip.textContent = `${setCount}/${sampleCount}`;
     setCell.appendChild(setTooltip);
+    olAttachTooltip(setCell, setTooltip);
     row.appendChild(setCell);
 
     for (let tricks = 0; tricks <= OL_MAX_TRICKS; tricks++) {
@@ -313,9 +356,10 @@ function olRenderResults(leads, sampleCount) {
       // up to floating-point rounding, not just an approximation.
       const count = Math.round(((rawPct || 0) / 100) * sampleCount);
       const tooltip = document.createElement("div");
-      tooltip.className = "ol-tooltip";
+      tooltip.className = "ol-tooltip ol-tooltip-js";
       tooltip.textContent = `${count}/${sampleCount}`;
       cell.appendChild(tooltip);
+      olAttachTooltip(cell, tooltip);
       row.appendChild(cell);
     }
 
@@ -412,24 +456,26 @@ const OL_IMPACT_SEATS = ["N", "E", "W"];
 // West is dummy.
 const OL_IMPACT_SEAT_NAME = { N: "North (partner)", E: "East (declarer)", W: "West (dummy)" };
 
-// holdingImpacts: [{seat, card, holding_pct, conditional_set_pct}] from
-// OpeningLeadResult.holding_impacts -- one entry per (seat, card) pair, one
-// row per literal card (deliberately NOT grouped by DD-equivalence the way
-// South's own candidate leads are -- per feedback, partner holding the king
-// vs. the queen of a suit are genuinely different information here, even
-// when the two would be equally good/bad leads for South to make). leads:
-// the just-rendered main results (to find the optimal lead's own blind
-// set%, the baseline every delta here is relative to).
-function olRenderHoldingImpacts(holdingImpacts, optimalCard, leads) {
-  const section = document.getElementById("ol-holding-impacts-section");
-  const label = document.getElementById("ol-optimal-card-label");
-  if (!holdingImpacts || !holdingImpacts.length || !optimalCard) {
+// Generic renderer shared by the IMPs (set%-best lead) and MPs
+// (avg_tricks-best lead) holding-sensitivity tables -- same data
+// (holdingImpacts: [{seat, card, holding_pct, conditional_set_pct,
+// conditional_avg_tricks}], one entry per (seat, card) pair, one row per
+// literal card, deliberately NOT grouped by DD-equivalence the way South's
+// own candidate leads are -- per feedback, partner holding the king vs. the
+// queen of a suit are genuinely different information here), just a
+// different metric and baseline per table. `getValue(hi)` pulls the raw
+// conditional metric (a %, or an avg-tricks count) out of one holdingImpact
+// entry; `metricPhrase(value, blind, sign, delta)` builds that table's
+// specific tooltip sentence.
+function olRenderHoldingSensitivityTable(opts) {
+  const { sectionId, headId, bodyId, labelId, holdingImpacts, optimalCard, blindValue, getValue, metricPhrase } = opts;
+  const section = document.getElementById(sectionId);
+  const label = document.getElementById(labelId);
+  if (!holdingImpacts || !holdingImpacts.length || !optimalCard || blindValue === null) {
     section.hidden = true;
     return;
   }
-  const optimalLead = leads.find((l) => l.card === optimalCard);
-  const blindSetPct = optimalLead ? optimalLead.make_pct : null;
-  label.textContent = optimalCard;
+  label.textContent = olCardWithSymbol(optimalCard);
 
   // Group the flat (seat, card) list into one row per card.
   const byCard = new Map();
@@ -446,12 +492,13 @@ function olRenderHoldingImpacts(holdingImpacts, optimalCard, leads) {
   rows.forEach((row) => {
     OL_IMPACT_SEATS.forEach((seat) => {
       const hi = row.bySeat[seat];
-      if (!hi || hi.conditional_set_pct === null || blindSetPct === null) return;
-      maxAbsDelta = Math.max(maxAbsDelta, Math.abs(hi.conditional_set_pct - blindSetPct));
+      const value = hi ? getValue(hi) : null;
+      if (value === null || value === undefined) return;
+      maxAbsDelta = Math.max(maxAbsDelta, Math.abs(value - blindValue));
     });
   });
 
-  const thead = document.getElementById("ol-holding-impacts-head");
+  const thead = document.getElementById(headId);
   thead.innerHTML = "";
   const headRow = document.createElement("tr");
   const cardTh = document.createElement("th");
@@ -464,7 +511,7 @@ function olRenderHoldingImpacts(holdingImpacts, optimalCard, leads) {
   });
   thead.appendChild(headRow);
 
-  const tbody = document.getElementById("ol-holding-impacts-body");
+  const tbody = document.getElementById(bodyId);
   tbody.innerHTML = "";
   rows.forEach((row) => {
     const tr = document.createElement("tr");
@@ -484,23 +531,22 @@ function olRenderHoldingImpacts(holdingImpacts, optimalCard, leads) {
         return;
       }
       cell.textContent = `${hi.holding_pct.toFixed(1)}%`;
-      const delta = hi.conditional_set_pct !== null && blindSetPct !== null
-        ? hi.conditional_set_pct - blindSetPct
-        : null;
+      const value = getValue(hi);
+      const delta = value !== null && value !== undefined ? value - blindValue : null;
       const color = olColorForDelta(delta, maxAbsDelta);
       if (color) cell.style.background = color;
 
       const tooltip = document.createElement("div");
-      tooltip.className = "ol-tooltip";
+      tooltip.className = "ol-tooltip ol-tooltip-js";
+      const holdingSentence = `${OL_IMPACT_SEAT_NAME[seat]} holds this card ${hi.holding_pct.toFixed(1)}% of the time.`;
       if (delta !== null) {
         const sign = delta >= 0 ? "+" : "";
-        tooltip.textContent =
-          `Chance to beat the contract if ${OL_IMPACT_SEAT_NAME[seat]} holds this: ` +
-          `${hi.conditional_set_pct.toFixed(1)}% (blind: ${blindSetPct.toFixed(1)}%, ${sign}${delta.toFixed(1)})`;
+        tooltip.textContent = `${holdingSentence} ${metricPhrase(value, blindValue, sign, delta)}`;
       } else {
-        tooltip.textContent = "No sampled deals had this holding -- not enough data for this cell";
+        tooltip.textContent = `${holdingSentence} No sampled deals had this holding -- not enough data to show an effect.`;
       }
       cell.appendChild(tooltip);
+      olAttachTooltip(cell, tooltip);
       tr.appendChild(cell);
     });
 
@@ -522,12 +568,42 @@ function olRunPoll(analysisId, jobId) {
     analysisId,
     jobId,
     olShowProgress,
-    (leads, warning, sampleCount, suitStats, hcpStats, holdingImpacts, optimalCard) => {
+    (leads, warning, sampleCount, suitStats, hcpStats, holdingImpacts, optimalSetCard, optimalTricksCard) => {
       olHideProgress();
       olShowWarning(warning);
       olRenderResults(leads, sampleCount);
       olRenderSeatStats(suitStats, hcpStats);
-      olRenderHoldingImpacts(holdingImpacts, optimalCard, leads);
+
+      const optimalSetLead = leads.find((l) => l.card === optimalSetCard);
+      olRenderHoldingSensitivityTable({
+        sectionId: "ol-holding-impacts-set-section",
+        headId: "ol-holding-impacts-set-head",
+        bodyId: "ol-holding-impacts-set-body",
+        labelId: "ol-optimal-set-card-label",
+        holdingImpacts,
+        optimalCard: optimalSetCard,
+        blindValue: optimalSetLead ? optimalSetLead.make_pct : null,
+        getValue: (hi) => hi.conditional_set_pct,
+        metricPhrase: (value, blind, sign, delta) =>
+          `Chance to set on the ${olCardWithSymbol(optimalSetCard)} lead: ${value.toFixed(1)}% ` +
+          `(blind: ${blind.toFixed(1)}%, ${sign}${delta.toFixed(1)})`,
+      });
+
+      const optimalTricksLead = leads.find((l) => l.card === optimalTricksCard);
+      olRenderHoldingSensitivityTable({
+        sectionId: "ol-holding-impacts-tricks-section",
+        headId: "ol-holding-impacts-tricks-head",
+        bodyId: "ol-holding-impacts-tricks-body",
+        labelId: "ol-optimal-tricks-card-label",
+        holdingImpacts,
+        optimalCard: optimalTricksCard,
+        blindValue: optimalTricksLead ? optimalTricksLead.avg_tricks : null,
+        getValue: (hi) => hi.conditional_avg_tricks,
+        metricPhrase: (value, blind, sign, delta) =>
+          `Avg. defensive tricks on the ${olCardWithSymbol(optimalTricksCard)} lead: ${value.toFixed(2)} ` +
+          `(blind: ${blind.toFixed(2)}, ${sign}${delta.toFixed(2)})`,
+      });
+
       analyzeButton.disabled = false;
       simulateMoreButton.disabled = false;
     },

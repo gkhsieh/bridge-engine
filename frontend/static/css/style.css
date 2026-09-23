@@ -1490,19 +1490,28 @@ input[type="text"], input[type="number"], select, textarea {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   z-index: 20;
 }
-.ol-freq-cell:hover .ol-tooltip, .ol-stat-chip:hover .ol-tooltip, .ol-set-cell:hover .ol-tooltip { display: block; }
+/* .ol-stat-chip is the only remaining pure-CSS :hover-reveal tooltip --
+   .ol-freq-cell/.ol-set-cell tooltips are JS-positioned (.ol-tooltip-js,
+   see olAttachTooltip in opening_lead.js) and toggle display via inline
+   style instead, since a single fixed CSS anchor direction (open upward,
+   or always downward) clips against whichever end of a scrolling table a
+   row happens to be near: confirmed directly that opening upward clipped
+   top rows against the header, and switching to always-downward then
+   clipped bottom rows against the table's own bottom edge instead. */
+.ol-stat-chip:hover .ol-tooltip { display: block; }
 
-/* .ol-set-cell's tooltips (avg. defense tricks/Set %/holding-grid) can be
-   tall (the tricks-distribution one lists up to ~10 lines) -- opening
-   upward (the shared .ol-tooltip default) clips against the table's own
-   top edge for any row near the top, since .ol-table-scroll's overflow:auto
-   leaves only the thin header strip above row 1 to render into. Opening
-   downward instead always has the rest of the table body for room. */
-.ol-set-cell .ol-tooltip {
+/* Positioned via JS (opening_lead.js's olPositionTooltip) rather than the
+   CSS anchor above -- position:fixed escapes .ol-table-scroll's
+   overflow:auto clipping entirely (unlike position:absolute, which is
+   still clipped by a scrolling ancestor), and JS computes exact left/top
+   per hover so it can pick whichever side of the cell actually has room. */
+.ol-tooltip-js {
+  position: fixed;
+  transform: none;
   bottom: auto;
-  top: 100%;
-  margin-bottom: 0;
-  margin-top: 4px;
+  left: 0;
+  top: 0;
+  margin: 0;
 }
 
 .ol-best-set-cell { background: #fff6d9; }

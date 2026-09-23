@@ -111,30 +111,39 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                         }
                         for s in payload.hcp_stats
                     ]
-                    new_optimal_card = card_to_str(payload.optimal_card) if payload.optimal_card else None
+                    new_optimal_set_card = card_to_str(payload.optimal_set_card) if payload.optimal_set_card else None
+                    new_optimal_tricks_card = (
+                        card_to_str(payload.optimal_tricks_card) if payload.optimal_tricks_card else None
+                    )
                     new_holding_impacts = [
                         {
                             "seat": seat_to_str(hi.seat),
                             "card": card_to_str(hi.card),
                             "matching_count": hi.matching_count,
                             "sets_matching_count": hi.sets_matching_count,
+                            "tricks_matching_sum": hi.tricks_matching_sum,
                             "total_deals": hi.total_deals,
                         }
                         for hi in payload.holding_impacts
                     ]
 
                     prev = _accumulated_by_analysis.get(analysis_id) if accumulate else None
-                    # holding_impacts' sets_matching_count only means anything
-                    # relative to whichever card was optimal at the time it
-                    # was computed -- if more samples shifted which lead is
-                    # now best, a prior batch's counts are for a DIFFERENT
-                    # card and can't be summed against this batch's, so start
-                    # the holding-impacts accumulation over instead of
-                    # silently mixing two cards' outcomes together. Rare in
-                    # practice (the best lead by set% is usually stable
-                    # across batches), but must not be a silent correctness
-                    # bug when it does happen.
-                    if prev and prev.get("optimal_card") != new_optimal_card:
+                    # holding_impacts' sets_matching_count/tricks_matching_sum
+                    # only mean anything relative to whichever cards were
+                    # optimal at the time they were computed -- if more
+                    # samples shifted which lead is now best (by set% and/or
+                    # by avg_tricks -- independent, either can move), a prior
+                    # batch's counts are for a DIFFERENT card and can't be
+                    # summed against this batch's, so start the
+                    # holding-impacts accumulation over instead of silently
+                    # mixing two cards' outcomes together. Rare in practice
+                    # (the best lead is usually stable across batches), but
+                    # must not be a silent correctness bug when it does
+                    # happen.
+                    if prev and (
+                        prev.get("optimal_set_card") != new_optimal_set_card
+                        or prev.get("optimal_tricks_card") != new_optimal_tricks_card
+                    ):
                         prev = {**prev, "holding_impacts": []}
                     if prev:
                         leads, merged_count = merge_weighted(
@@ -178,7 +187,8 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
 
                         merged_holding_impacts = merge_summed_by_key(
                             prev["holding_impacts"], new_holding_impacts,
-                            ("seat", "card"), ("matching_count", "sets_matching_count", "total_deals"),
+                            ("seat", "card"),
+                            ("matching_count", "sets_matching_count", "tricks_matching_sum", "total_deals"),
                         )
                     else:
                         leads, merged_count = new_leads, new_count
@@ -198,12 +208,16 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                         conditional_set_pct = (
                             100.0 * hi["sets_matching_count"] / matching if matching else None
                         )
+                        conditional_avg_tricks = (
+                            hi["tricks_matching_sum"] / matching if matching else None
+                        )
                         holding_impacts_out.append(
                             {
                                 "seat": hi["seat"],
                                 "card": hi["card"],
                                 "holding_pct": holding_pct,
                                 "conditional_set_pct": conditional_set_pct,
+                                "conditional_avg_tricks": conditional_avg_tricks,
                             }
                         )
 
@@ -214,14 +228,16 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                     job["suit_stats"] = suit_stats
                     job["hcp_stats"] = hcp_stats
                     job["holding_impacts"] = holding_impacts_out
-                    job["optimal_card"] = new_optimal_card
+                    job["optimal_set_card"] = new_optimal_set_card
+                    job["optimal_tricks_card"] = new_optimal_tricks_card
                     _accumulated_by_analysis[analysis_id] = {
                         "leads": leads,
                         "sample_count": merged_count,
                         "suit_stats": suit_stats,
                         "hcp_stats": hcp_stats,
                         "holding_impacts": merged_holding_impacts,
-                        "optimal_card": new_optimal_card,
+                        "optimal_set_card": new_optimal_set_card,
+                        "optimal_tricks_card": new_optimal_tricks_card,
                     }
     except DomainError as e:
         with _jobs_lock:

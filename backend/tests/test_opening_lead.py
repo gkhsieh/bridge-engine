@@ -118,6 +118,12 @@ def test_holding_impacts_are_one_row_per_literal_card_not_dd_equivalence_grouped
     request = _fully_determined_request(level=1, num_samples=3)
     *_, (_, result) = run_opening_lead_analysis(request, DealSampler(), DDSolver())
 
+    # Only one lead survives equivalence-filtering here (the ace of spades
+    # represents all 13 touching spades), so both "optimal" cards -- by
+    # set% (IMPs) and by avg_tricks (MPs) -- necessarily agree on it.
+    assert card_to_str(result.optimal_set_card) == "SA"
+    assert card_to_str(result.optimal_tricks_card) == "SA"
+
     assert len(result.holding_impacts) == 5 * 3 * 3
 
     by_seat_card = {
@@ -148,6 +154,13 @@ def test_holding_impacts_are_one_row_per_literal_card_not_dd_equivalence_grouped
         assert by_seat_card[("N", heart)].sets_matching_count == 3
         assert by_seat_card[("E", diamond)].sets_matching_count == 3
         assert by_seat_card[("W", club)].sets_matching_count == 3
+        # Same reasoning for tricks_matching_sum (the MPs/avg-tricks side):
+        # every deal in the matching subset takes exactly 13 tricks, so the
+        # sum over `matching_count` deals is just matching_count * 13.
+        assert by_seat_card[("N", heart)].tricks_matching_sum == 3 * 13
+        assert by_seat_card[("E", diamond)].tricks_matching_sum == 3 * 13
+        assert by_seat_card[("W", club)].tricks_matching_sum == 3 * 13
+        assert by_seat_card[("N", diamond)].tricks_matching_sum == 0  # matching_count is 0 here
 
 
 def test_set_pct_reflects_the_defenses_required_trick_count():

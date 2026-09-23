@@ -135,11 +135,13 @@ class OpeningLeadResult:
     suit_stats: list = field(default_factory=list)  # list[SeatSuitStats]
     hcp_stats: list = field(default_factory=list)  # list[SeatHcpStats]
     holding_impacts: list = field(default_factory=list)  # list[HoldingImpact]
-    # The lead (post-equivalence-filtering) that holding_impacts' deltas are
-    # computed relative to -- whichever surviving lead has the highest
-    # make_pct (set%), which may differ from `leads[0]` if that's sorted by
-    # avg_tricks instead. None only when there are no leads at all.
-    optimal_card: Optional[Card] = None
+    # The two leads (post-equivalence-filtering) holding_impacts' deltas are
+    # computed relative to: whichever surviving lead has the highest
+    # make_pct (set% -- IMPs) and whichever has the highest avg_tricks
+    # (MPs), which may differ from each other and from `leads[0]`. None
+    # only when there are no leads at all.
+    optimal_set_card: Optional[Card] = None
+    optimal_tricks_card: Optional[Card] = None
 
 
 @dataclass(frozen=True)
@@ -234,15 +236,20 @@ def _filter_to_representatives(
 
 @dataclass(frozen=True)
 class HoldingImpact:
-    """For one of the 39 cards NOT in South's hand, and one of the three
+    """For one of the honor cards NOT in South's hand, and one of the three
     unseen seats: how likely that seat is to hold exactly this card, and --
-    the actual point of this -- how much the OPTIMAL lead's set% shifts
-    across just the sampled deals where that holding is actually true, vs.
-    its blind (unconditional) set% over every sampled deal. E.g. if the
-    optimal lead sets the contract 10% blind, but 20% specifically across
-    the deals where partner holds the ace of this suit, that's a strong
-    signal partner having that ace is exactly the layout that makes the
-    optimal lead work.
+    the actual point of this -- how much each of two "optimal" leads'
+    numbers shift across just the sampled deals where that holding is
+    actually true, vs. their blind (unconditional) values over every
+    sampled deal: the set%-best lead's set% (IMPs -- an IMP-scored
+    contract is either made or not, so set% is what matters), and the
+    avg_tricks-best lead's avg_tricks (MPs -- a matchpoint-scored contract
+    cares about every trick, so overtricks/undertricks matter even when
+    they don't flip whether it's set). These two leads are frequently but
+    not always the same card. E.g. if the set%-best lead sets the contract
+    10% blind, but 20% specifically across the deals where partner holds
+    the ace of this suit, that's a strong signal partner having that ace
+    is exactly the layout that makes that lead work.
 
     Deliberately per literal card, not grouped by DD-equivalence the way
     South's own candidate leads are (see _equivalence_groups) -- per
@@ -252,42 +259,51 @@ class HoldingImpact:
     since this grid answers a different question ("what does this specific
     holding tell me").
 
-    Deliberately carries raw counts, not just the derived percentages --
-    "simulate more" merges each new batch's counts into a running total by
-    plain addition (see routes_opening_lead.py), which is exact, unlike
-    reconstructing counts by multiplying a stored percentage back out by
-    that batch's sample size."""
+    Deliberately carries raw counts/sums, not just the derived
+    percentages/averages -- "simulate more" merges each new batch's counts
+    into a running total by plain addition (see routes_opening_lead.py),
+    which is exact, unlike reconstructing counts by multiplying a stored
+    percentage back out by that batch's sample size."""
 
     card: Card
     seat: Player
     matching_count: int  # sampled deals where `seat` holds this exact card
-    sets_matching_count: int  # of those, how many the optimal lead sets the contract in
+    sets_matching_count: int  # of those, how many the set%-best lead sets the contract in
+    tricks_matching_sum: int  # of those, the avg_tricks-best lead's summed tricks (divide by matching_count for the mean)
     total_deals: int  # this batch's total sample count (holding_pct's denominator)
 
 
 def compute_holding_impacts(
     sampled_deals: Sequence[Deal],
     south_hand: str,
-    optimal_card: Optional[Card],
+    optimal_set_card: Optional[Card],
+    optimal_tricks_card: Optional[Card],
     totals: dict[Card, list[int]],
     tricks_needed_for_defense: int,
     seats: Sequence[Player] = _UNSEEN_SEATS,
 ) -> list[HoldingImpact]:
     """Pure post-processing over data already computed for the main
-    analysis -- no extra sampling or DDS solving. `totals[optimal_card]` is
-    the optimal lead's per-deal trick total, in the same order as
-    `sampled_deals` (see DDSolver.iter_solve's `include_totals`), so
-    filtering both in lockstep to "deals where `seat` holds this card"
-    answers "does the optimal lead set the contract in exactly those
-    deals" directly, without re-solving anything. Restricted to the honors
-    (_TOP_RANKS: A/K/Q/J/T) rather than all 39 unseen cards -- per feedback,
-    keeps the grid a manageable size and focuses it on the cards whose
-    holder actually tends to matter for an opening-lead decision."""
+    analysis -- no extra sampling or DDS solving. `totals[card]` is that
+    card's per-deal trick total, in the same order as `sampled_deals` (see
+    DDSolver.iter_solve's `include_totals`), so filtering both in lockstep
+    to "deals where `seat` holds this card" answers "does the set%-best
+    lead set the contract, and how many tricks does the avg_tricks-best
+    lead take, in exactly those deals" directly, without re-solving
+    anything. Restricted to the honors (_TOP_RANKS: A/K/Q/J/T) rather than
+    all 39 unseen cards -- per feedback, keeps the grid a manageable size
+    and focuses it on the cards whose holder actually tends to matter for
+    an opening-lead decision."""
     total_deals = len(sampled_deals)
-    if total_deals == 0 or optimal_card is None or optimal_card not in totals:
+    if (
+        total_deals == 0
+        or optimal_set_card is None
+        or optimal_tricks_card is None
+        or optimal_set_card not in totals
+        or optimal_tricks_card not in totals
+    ):
         return []
-    per_deal_totals = totals[optimal_card]
-    per_deal_sets = [t >= tricks_needed_for_defense for t in per_deal_totals]
+    per_deal_sets = [t >= tricks_needed_for_defense for t in totals[optimal_set_card]]
+    per_deal_tricks = totals[optimal_tricks_card]
 
     hand = Deal()
     hand.south = south_hand
@@ -299,19 +315,14 @@ def compute_holding_impacts(
     impacts: list[HoldingImpact] = []
     for seat in seats:
         for card in unseen:
-            matching_count = 0
-            sets_matching_count = 0
-            for i, deal in enumerate(sampled_deals):
-                if card in getattr(deal, seat.name):
-                    matching_count += 1
-                    if per_deal_sets[i]:
-                        sets_matching_count += 1
+            matching_indices = [i for i, deal in enumerate(sampled_deals) if card in getattr(deal, seat.name)]
             impacts.append(
                 HoldingImpact(
                     card=card,
                     seat=seat,
-                    matching_count=matching_count,
-                    sets_matching_count=sets_matching_count,
+                    matching_count=len(matching_indices),
+                    sets_matching_count=sum(1 for i in matching_indices if per_deal_sets[i]),
+                    tricks_matching_sum=sum(per_deal_tricks[i] for i in matching_indices),
                     total_deals=total_deals,
                 )
             )
@@ -374,9 +385,15 @@ def run_opening_lead_analysis(
                 return
 
     leads, groups = _filter_to_representatives(request.south_hand, leads)
-    optimal_card = max(leads, key=lambda s: s.make_pct).card if leads else None
+    optimal_set_card = max(leads, key=lambda s: s.make_pct).card if leads else None
+    optimal_tricks_card = max(leads, key=lambda s: s.avg_tricks).card if leads else None
     holding_impacts = compute_holding_impacts(
-        sample_result.deals, request.south_hand, optimal_card, totals, request.tricks_needed_for_defense
+        sample_result.deals,
+        request.south_hand,
+        optimal_set_card,
+        optimal_tricks_card,
+        totals,
+        request.tricks_needed_for_defense,
     )
     yield (
         "done",
@@ -388,6 +405,7 @@ def run_opening_lead_analysis(
             suit_stats=suit_stats,
             hcp_stats=hcp_stats,
             holding_impacts=holding_impacts,
-            optimal_card=optimal_card,
+            optimal_set_card=optimal_set_card,
+            optimal_tricks_card=optimal_tricks_card,
         ),
     )

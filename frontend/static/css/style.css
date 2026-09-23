@@ -42,6 +42,20 @@ body {
 .app-header h1 { font-size: 1.3rem; margin: 0; }
 .app-header .subtitle { opacity: 0.85; font-size: 0.9rem; }
 
+.update-button {
+  margin-left: auto;
+  background: white;
+  color: var(--accent);
+  border: none;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.update-button:hover { background: #f0f0f0; }
+.update-button:disabled { opacity: 0.7; cursor: default; }
+
 main { margin: 0 auto; padding: 20px; }
 /* Only the setup form is capped to a comfortable reading width -- the
    table/play view (#table-view) needs the FULL available width, since

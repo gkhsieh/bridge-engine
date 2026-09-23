@@ -40,6 +40,13 @@ run it. It installs to Program Files (an admin/UAC prompt is expected —
 that's what installing there requires) and adds a Start Menu shortcut and
 an entry in "Add or Remove Programs". No Python required.
 
+After that, the app checks GitHub Releases for newer versions on its own;
+an "Update available" button appears in the header when one's found.
+Clicking it downloads and launches the new installer (another admin/UAC
+prompt — same reason as the first install) and closes the app so the
+installer can replace it; the updated app relaunches automatically once
+that finishes.
+
 ### From source
 
 Requires Python 3.11+.

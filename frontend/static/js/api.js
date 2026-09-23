@@ -856,5 +856,8 @@ const Api = (() => {
         known_cards: knownCards,
         fixed_cards: fixedCards,
       }),
+
+    checkForUpdate: () => request("GET", "/api/update/check"),
+    installUpdate: (downloadUrl) => request("POST", "/api/update/install", { download_url: downloadUrl }),
   };
 })();

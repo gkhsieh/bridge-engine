@@ -139,9 +139,26 @@ class OpeningLeadResult:
     # computed relative to: whichever surviving lead has the highest
     # make_pct (set% -- IMPs) and whichever has the highest avg_tricks
     # (MPs), which may differ from each other and from `leads[0]`. None
-    # only when there are no leads at all.
+    # only when there are no leads at all. Correct for THIS BATCH taken in
+    # isolation -- but "simulate more" weighted-merges `leads` across every
+    # batch so far (see routes_opening_lead.py), and the combined, properly
+    # weighted optimal card can differ from what looks optimal in any one
+    # batch alone, especially once results have mostly converged and a new
+    # batch is just noise around the true value. The API layer re-derives
+    # the correct running optimal cards from the MERGED leads and, if they
+    # differ from this batch's own, recomputes holding_impacts against
+    # this batch's `sampled_deals`/`totals` for the corrected card instead
+    # of trusting these fields directly -- they're exposed as the
+    # single-batch default, not the final answer once accumulation is
+    # involved.
     optimal_set_card: Optional[Card] = None
     optimal_tricks_card: Optional[Card] = None
+    # This batch's own raw sampled deals and each candidate card's per-deal
+    # trick totals -- kept so the API layer can recompute holding_impacts
+    # against a different (correctly merged) optimal card without
+    # re-sampling or re-solving anything. Not serialized to the frontend.
+    sampled_deals: list = field(default_factory=list)  # list[Deal]
+    totals: dict = field(default_factory=dict)  # dict[Card, list[int]]
 
 
 @dataclass(frozen=True)
@@ -407,5 +424,7 @@ def run_opening_lead_analysis(
             holding_impacts=holding_impacts,
             optimal_set_card=optimal_set_card,
             optimal_tricks_card=optimal_tricks_card,
+            sampled_deals=sample_result.deals,
+            totals=totals,
         ),
     )

@@ -9,6 +9,7 @@ time."""
 import threading
 import uuid
 from dataclasses import replace
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from endplay.types import Deal, Player
@@ -16,7 +17,9 @@ from endplay.types import Deal, Player
 from backend.app.domain.errors import DomainError
 from backend.app.domain.opening_lead import (
     OpeningLeadRequest,
+    OpeningLeadResult,
     build_opening_lead_request,
+    compute_holding_impacts,
     run_opening_lead_analysis,
 )
 from backend.app.domain.sampler import DealSampler
@@ -67,6 +70,181 @@ def _cancel_active_job(analysis_id: str) -> None:
             job["cancel_event"].set()
 
 
+def _merge_batch(prev: Optional[dict], payload: OpeningLeadResult, request: OpeningLeadRequest) -> dict:
+    """Combines one freshly-computed analysis batch (`payload`, an
+    OpeningLeadResult) with the previously accumulated state (`prev`, or
+    None for a fresh /analyze with nothing to accumulate onto), weighted by
+    sample count. Pulled out of _run_job as a pure function (no threading,
+    no module-level state) specifically so this merge logic -- previously
+    untested at the API layer entirely -- can be unit tested directly with
+    synthetic multi-batch data, including the exact scenario that motivated
+    it: the optimal lead changing between batches.
+
+    Returns the new accumulated state, in the same shape _accumulated_by_analysis
+    stores it plus the wire-ready `holding_impacts_out`/`warning` the caller
+    copies onto the job dict."""
+    new_leads = [
+        {
+            "card": card_to_str(s.card),
+            "avg_tricks": s.avg_tricks,
+            "make_pct": s.make_pct,
+            "trick_distribution": {str(k): v for k, v in s.trick_distribution.items()},
+            "equivalent_cards": [card_to_str(c) for c in payload.equivalent_cards.get(s.card, [s.card])],
+        }
+        for s in payload.leads
+    ]
+    new_count = payload.sample_count
+
+    new_suit_stats = [
+        {
+            "seat": seat_to_str(s.seat),
+            "suit": suit_to_str(s.suit),
+            "expected": s.expected,
+            "distribution": {str(k): v for k, v in s.distribution.items()},
+        }
+        for s in payload.suit_stats
+    ]
+    new_hcp_stats = [
+        {
+            "seat": seat_to_str(s.seat),
+            "expected": s.expected,
+            "distribution": {str(k): v for k, v in s.distribution.items()},
+        }
+        for s in payload.hcp_stats
+    ]
+    if prev:
+        leads, merged_count = merge_weighted(
+            prev["leads"], prev["sample_count"], new_leads, new_count,
+            ("avg_tricks", "make_pct"),
+        )
+        merged_dist = merge_trick_distributions(
+            prev["leads"], prev["sample_count"], new_leads, new_count,
+        )
+        # equivalent_cards depends only on South's fixed real hand, never on
+        # the sampled deals, so it's identical across every batch -- just
+        # look it up rather than merging (merge_weighted only carries
+        # "card" plus the flat scalar fields it's told to merge).
+        equiv_by_card = {l["card"]: l["equivalent_cards"] for l in new_leads}
+        for lead in leads:
+            lead["trick_distribution"] = merged_dist.get(lead["card"], {})
+            lead["equivalent_cards"] = equiv_by_card.get(lead["card"], [lead["card"]])
+
+        suit_stats = merge_weighted_by_key(
+            prev["suit_stats"], prev["sample_count"], new_suit_stats, new_count,
+            ("seat", "suit"), ("expected",),
+        )
+        merged_suit_dist = merge_distributions_by_key(
+            prev["suit_stats"], prev["sample_count"], new_suit_stats, new_count,
+            ("seat", "suit"),
+        )
+        for s in suit_stats:
+            s["distribution"] = merged_suit_dist.get((s["seat"], s["suit"]), {})
+
+        hcp_stats = merge_weighted_by_key(
+            prev["hcp_stats"], prev["sample_count"], new_hcp_stats, new_count,
+            ("seat",), ("expected",),
+        )
+        merged_hcp_dist = merge_distributions_by_key(
+            prev["hcp_stats"], prev["sample_count"], new_hcp_stats, new_count,
+            ("seat",),
+        )
+        for h in hcp_stats:
+            h["distribution"] = merged_hcp_dist.get((h["seat"],), {})
+    else:
+        leads, merged_count = new_leads, new_count
+        suit_stats, hcp_stats = new_suit_stats, new_hcp_stats
+
+    leads.sort(key=lambda lead: (-lead["avg_tricks"], lead["card"]))
+
+    # The optimal cards holding_impacts is computed relative to must come
+    # from the MERGED leads (what's actually shown/highlighted as "best"),
+    # not from this one batch's own analysis in isolation -- confirmed
+    # directly this was the bug behind "simulate more changes the optimal
+    # lead but the holding-sensitivity table still shows the old one":
+    # payload.optimal_set_card/optimal_tricks_card only ever reflected this
+    # batch alone, so once enough extra samples shifted which card the
+    # WEIGHTED average favors, the two silently disagreed.
+    new_optimal_set_card = max(leads, key=lambda lead: lead["make_pct"])["card"] if leads else None
+    new_optimal_tricks_card = max(leads, key=lambda lead: lead["avg_tricks"])["card"] if leads else None
+    # Recomputed against THIS batch's own sampled_deals/totals (no
+    # re-sampling or re-solving) but the corrected, merged-leads-derived
+    # optimal cards above -- cheap pure post-processing, same as the domain
+    # layer's own first pass, just potentially against a different pair of
+    # cards than that pass used.
+    this_batch_impacts = compute_holding_impacts(
+        payload.sampled_deals,
+        request.south_hand,
+        str_to_card(new_optimal_set_card) if new_optimal_set_card else None,
+        str_to_card(new_optimal_tricks_card) if new_optimal_tricks_card else None,
+        payload.totals,
+        request.tricks_needed_for_defense,
+    )
+    new_holding_impacts = [
+        {
+            "seat": seat_to_str(hi.seat),
+            "card": card_to_str(hi.card),
+            "matching_count": hi.matching_count,
+            "sets_matching_count": hi.sets_matching_count,
+            "tricks_matching_sum": hi.tricks_matching_sum,
+            "total_deals": hi.total_deals,
+        }
+        for hi in this_batch_impacts
+    ]
+
+    # holding_impacts' sets_matching_count/tricks_matching_sum only mean
+    # anything relative to whichever cards were optimal at the time they
+    # were computed -- if the corrected optimal cards above differ from
+    # what the accumulated total was computed against, a prior batch's
+    # counts are for a DIFFERENT card and can't be summed against this
+    # batch's, so start the holding-impacts accumulation over instead of
+    # silently mixing two cards' outcomes together.
+    if prev and (
+        prev.get("optimal_set_card") != new_optimal_set_card
+        or prev.get("optimal_tricks_card") != new_optimal_tricks_card
+    ):
+        prev = {**prev, "holding_impacts": []}
+    if prev:
+        merged_holding_impacts = merge_summed_by_key(
+            prev["holding_impacts"], new_holding_impacts,
+            ("seat", "card"),
+            ("matching_count", "sets_matching_count", "tricks_matching_sum", "total_deals"),
+        )
+    else:
+        merged_holding_impacts = new_holding_impacts
+
+    # Raw counts -> the percentages the frontend actually renders, only at
+    # the end -- merging happens in count space (see merge_summed_by_key's
+    # docstring for why).
+    holding_impacts_out = []
+    for hi in merged_holding_impacts:
+        total = hi["total_deals"]
+        matching = hi["matching_count"]
+        holding_pct = 100.0 * matching / total if total else 0.0
+        conditional_set_pct = 100.0 * hi["sets_matching_count"] / matching if matching else None
+        conditional_avg_tricks = hi["tricks_matching_sum"] / matching if matching else None
+        holding_impacts_out.append(
+            {
+                "seat": hi["seat"],
+                "card": hi["card"],
+                "holding_pct": holding_pct,
+                "conditional_set_pct": conditional_set_pct,
+                "conditional_avg_tricks": conditional_avg_tricks,
+            }
+        )
+
+    return {
+        "leads": leads,
+        "sample_count": merged_count,
+        "suit_stats": suit_stats,
+        "hcp_stats": hcp_stats,
+        "holding_impacts": merged_holding_impacts,  # raw counts, for the NEXT merge
+        "holding_impacts_out": holding_impacts_out,  # percentages, for the wire
+        "optimal_set_card": new_optimal_set_card,
+        "optimal_tricks_card": new_optimal_tricks_card,
+        "warning": payload.warning,
+    }
+
+
 def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.Event, analysis_id: str, accumulate: bool) -> None:
     try:
         for kind, payload in run_opening_lead_analysis(request, _sampler, _solver, cancel_event):
@@ -80,164 +258,26 @@ def _run_job(job_id: str, request: OpeningLeadRequest, cancel_event: threading.E
                 elif kind == "cancelled":
                     job["status"] = "cancelled"
                 else:
-                    new_leads = [
-                        {
-                            "card": card_to_str(s.card),
-                            "avg_tricks": s.avg_tricks,
-                            "make_pct": s.make_pct,
-                            "trick_distribution": {str(k): v for k, v in s.trick_distribution.items()},
-                            "equivalent_cards": [
-                                card_to_str(c) for c in payload.equivalent_cards.get(s.card, [s.card])
-                            ],
-                        }
-                        for s in payload.leads
-                    ]
-                    new_count = payload.sample_count
-
-                    new_suit_stats = [
-                        {
-                            "seat": seat_to_str(s.seat),
-                            "suit": suit_to_str(s.suit),
-                            "expected": s.expected,
-                            "distribution": {str(k): v for k, v in s.distribution.items()},
-                        }
-                        for s in payload.suit_stats
-                    ]
-                    new_hcp_stats = [
-                        {
-                            "seat": seat_to_str(s.seat),
-                            "expected": s.expected,
-                            "distribution": {str(k): v for k, v in s.distribution.items()},
-                        }
-                        for s in payload.hcp_stats
-                    ]
-                    new_optimal_set_card = card_to_str(payload.optimal_set_card) if payload.optimal_set_card else None
-                    new_optimal_tricks_card = (
-                        card_to_str(payload.optimal_tricks_card) if payload.optimal_tricks_card else None
-                    )
-                    new_holding_impacts = [
-                        {
-                            "seat": seat_to_str(hi.seat),
-                            "card": card_to_str(hi.card),
-                            "matching_count": hi.matching_count,
-                            "sets_matching_count": hi.sets_matching_count,
-                            "tricks_matching_sum": hi.tricks_matching_sum,
-                            "total_deals": hi.total_deals,
-                        }
-                        for hi in payload.holding_impacts
-                    ]
-
                     prev = _accumulated_by_analysis.get(analysis_id) if accumulate else None
-                    # holding_impacts' sets_matching_count/tricks_matching_sum
-                    # only mean anything relative to whichever cards were
-                    # optimal at the time they were computed -- if more
-                    # samples shifted which lead is now best (by set% and/or
-                    # by avg_tricks -- independent, either can move), a prior
-                    # batch's counts are for a DIFFERENT card and can't be
-                    # summed against this batch's, so start the
-                    # holding-impacts accumulation over instead of silently
-                    # mixing two cards' outcomes together. Rare in practice
-                    # (the best lead is usually stable across batches), but
-                    # must not be a silent correctness bug when it does
-                    # happen.
-                    if prev and (
-                        prev.get("optimal_set_card") != new_optimal_set_card
-                        or prev.get("optimal_tricks_card") != new_optimal_tricks_card
-                    ):
-                        prev = {**prev, "holding_impacts": []}
-                    if prev:
-                        leads, merged_count = merge_weighted(
-                            prev["leads"], prev["sample_count"], new_leads, new_count,
-                            ("avg_tricks", "make_pct"),
-                        )
-                        merged_dist = merge_trick_distributions(
-                            prev["leads"], prev["sample_count"], new_leads, new_count,
-                        )
-                        # equivalent_cards depends only on South's fixed real
-                        # hand, never on the sampled deals, so it's identical
-                        # across every batch -- just look it up rather than
-                        # merging (merge_weighted only carries "card" plus
-                        # the flat scalar fields it's told to merge).
-                        equiv_by_card = {l["card"]: l["equivalent_cards"] for l in new_leads}
-                        for lead in leads:
-                            lead["trick_distribution"] = merged_dist.get(lead["card"], {})
-                            lead["equivalent_cards"] = equiv_by_card.get(lead["card"], [lead["card"]])
-
-                        suit_stats = merge_weighted_by_key(
-                            prev["suit_stats"], prev["sample_count"], new_suit_stats, new_count,
-                            ("seat", "suit"), ("expected",),
-                        )
-                        merged_suit_dist = merge_distributions_by_key(
-                            prev["suit_stats"], prev["sample_count"], new_suit_stats, new_count,
-                            ("seat", "suit"),
-                        )
-                        for s in suit_stats:
-                            s["distribution"] = merged_suit_dist.get((s["seat"], s["suit"]), {})
-
-                        hcp_stats = merge_weighted_by_key(
-                            prev["hcp_stats"], prev["sample_count"], new_hcp_stats, new_count,
-                            ("seat",), ("expected",),
-                        )
-                        merged_hcp_dist = merge_distributions_by_key(
-                            prev["hcp_stats"], prev["sample_count"], new_hcp_stats, new_count,
-                            ("seat",),
-                        )
-                        for h in hcp_stats:
-                            h["distribution"] = merged_hcp_dist.get((h["seat"],), {})
-
-                        merged_holding_impacts = merge_summed_by_key(
-                            prev["holding_impacts"], new_holding_impacts,
-                            ("seat", "card"),
-                            ("matching_count", "sets_matching_count", "tricks_matching_sum", "total_deals"),
-                        )
-                    else:
-                        leads, merged_count = new_leads, new_count
-                        suit_stats, hcp_stats = new_suit_stats, new_hcp_stats
-                        merged_holding_impacts = new_holding_impacts
-
-                    leads.sort(key=lambda lead: (-lead["avg_tricks"], lead["card"]))
-
-                    # Raw counts -> the percentages the frontend actually
-                    # renders, only at the end -- merging happens in count
-                    # space (see merge_summed_by_key's docstring for why).
-                    holding_impacts_out = []
-                    for hi in merged_holding_impacts:
-                        total = hi["total_deals"]
-                        matching = hi["matching_count"]
-                        holding_pct = 100.0 * matching / total if total else 0.0
-                        conditional_set_pct = (
-                            100.0 * hi["sets_matching_count"] / matching if matching else None
-                        )
-                        conditional_avg_tricks = (
-                            hi["tricks_matching_sum"] / matching if matching else None
-                        )
-                        holding_impacts_out.append(
-                            {
-                                "seat": hi["seat"],
-                                "card": hi["card"],
-                                "holding_pct": holding_pct,
-                                "conditional_set_pct": conditional_set_pct,
-                                "conditional_avg_tricks": conditional_avg_tricks,
-                            }
-                        )
+                    new_state = _merge_batch(prev, payload, request)
 
                     job["status"] = "done"
-                    job["leads"] = leads
-                    job["warning"] = payload.warning
-                    job["sample_count"] = merged_count
-                    job["suit_stats"] = suit_stats
-                    job["hcp_stats"] = hcp_stats
-                    job["holding_impacts"] = holding_impacts_out
-                    job["optimal_set_card"] = new_optimal_set_card
-                    job["optimal_tricks_card"] = new_optimal_tricks_card
+                    job["leads"] = new_state["leads"]
+                    job["warning"] = new_state["warning"]
+                    job["sample_count"] = new_state["sample_count"]
+                    job["suit_stats"] = new_state["suit_stats"]
+                    job["hcp_stats"] = new_state["hcp_stats"]
+                    job["holding_impacts"] = new_state["holding_impacts_out"]
+                    job["optimal_set_card"] = new_state["optimal_set_card"]
+                    job["optimal_tricks_card"] = new_state["optimal_tricks_card"]
                     _accumulated_by_analysis[analysis_id] = {
-                        "leads": leads,
-                        "sample_count": merged_count,
-                        "suit_stats": suit_stats,
-                        "hcp_stats": hcp_stats,
-                        "holding_impacts": merged_holding_impacts,
-                        "optimal_set_card": new_optimal_set_card,
-                        "optimal_tricks_card": new_optimal_tricks_card,
+                        "leads": new_state["leads"],
+                        "sample_count": new_state["sample_count"],
+                        "suit_stats": new_state["suit_stats"],
+                        "hcp_stats": new_state["hcp_stats"],
+                        "holding_impacts": new_state["holding_impacts"],
+                        "optimal_set_card": new_state["optimal_set_card"],
+                        "optimal_tricks_card": new_state["optimal_tricks_card"],
                     }
     except DomainError as e:
         with _jobs_lock:

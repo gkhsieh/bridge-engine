@@ -207,6 +207,16 @@ _STOPPER_RE = re.compile(
     r"stopper\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(" + "|".join(_SUITS) + r")\s*\)",
     re.IGNORECASE,
 )
+_WEAKTWO_RE = re.compile(
+    r"\b(?:weaktwo|weak2)\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(" + "|".join(_SUITS)
+    + r")\s*(?:,\s*(-?\d+)\s*,\s*(-?\d+)\s*)?\)",
+    re.IGNORECASE,
+)
+_TAKEOUT_RE = re.compile(
+    r"\btakeout\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(" + "|".join(_SUITS)
+    + r")\s*(?:,\s*(-?\d+)\s*)?\)",
+    re.IGNORECASE,
+)
 
 # Highest to lowest -- used to count how many cards in a suit outrank a
 # given one, which is what "the Nth-highest card is X" comes down to.
@@ -341,6 +351,59 @@ def _expand_stopper(match: "re.Match[str]", default_seat_name: str) -> str:
         f" or (hascard({seat_name},{queen}) and {suit}({seat_name})>=3)"
         f" or (hascard({seat_name},{jack}) and hascard({seat_name},{ten})"
         f" and {suit}({seat_name})>=4))"
+    )
+
+
+def _expand_weaktwo(match: "re.Match[str]", default_seat_name: str) -> str:
+    """weaktwo(suit)/weak2(suit) (min/max HCP default to 5/10, or
+    weaktwo(suit, min, max) for an explicit range): a 6-card suit, that
+    HCP range, at least 2 HCP in the suit itself, and no side 4+-card
+    major -- i.e. a weak two in a major promises no OTHER 4-card major,
+    and a weak two in a minor promises neither major is 4+ cards. Written
+    as "no major other than the bid suit itself reaches length 4" rather
+    than three separate suit-specific branches, since that's exactly
+    equivalent to the user's original spades/hearts/minor-case
+    definition -- checking a major against itself is always vacuously
+    satisfied at length 6 (a major can't be both the 6-card suit and a
+    SIDE 4-card suit at once), so the bid suit's own case is never wrongly
+    excluded by this collapsed form."""
+    explicit_seat, suit = match.group(1), match.group(2)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
+    suit = suit.lower()
+    min_hcp, max_hcp = match.group(3), match.group(4)
+    if min_hcp is None:
+        min_hcp, max_hcp = "5", "10"
+    no_side_major = " and ".join(
+        f"{major}({seat_name})<4" for major in ("spades", "hearts") if major != suit
+    )
+    return (
+        f"({suit}({seat_name})==6 and {no_side_major}"
+        f" and hcp({seat_name})>={min_hcp} and hcp({seat_name})<={max_hcp}"
+        f" and hcp({seat_name},{suit})>=2)"
+    )
+
+
+def _expand_takeout(match: "re.Match[str]", default_seat_name: str) -> str:
+    """takeout(suit)/takeout(suit, min_hcp) (min_hcp defaults to 12): a
+    takeout double of `suit` -- a doubleton or fewer in that suit, at
+    least 3 cards in each of the other three suits (support for whichever
+    one partner picks), each of those other suits capped at 5, and each
+    major (regardless of whether it's the takeout suit itself, where the
+    cap is already implied by the doubleton limit, or one of the other
+    suits) capped at 4 -- a 5+-card major usually gets shown by
+    overcalling it directly instead of doubling."""
+    explicit_seat, suit = match.group(1), match.group(2)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
+    suit = suit.lower()
+    min_hcp = match.group(3) or "12"
+    other_suits = [s for s in ("spades", "hearts", "diamonds", "clubs") if s != suit]
+    support_clauses = " and ".join(
+        f"{s}({seat_name})>=3 and {s}({seat_name})<=5" for s in other_suits
+    )
+    return (
+        f"(hcp({seat_name})>={min_hcp} and {suit}({seat_name})<=2"
+        f" and {support_clauses}"
+        f" and spades({seat_name})<5 and hearts({seat_name})<5)"
     )
 
 
@@ -499,10 +562,10 @@ def _expand_ntlead(match: "re.Match[str]", default_seat_name: str) -> str:
 def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     """Expands the `balanced`/`semibalanced`/`unbalanced` (and their
     `bal`/`semibal`/`unbal` aliases), `hcp`-as-`hcp_in_range` alias,
-    `hcp_in_range`, `keycards`, `stopper`, `suitlead`/`NTlead`, the
-    Nth-highest-position family (`highest`/`second`/.../`fourth`/`fifth`,
-    `secondfourth`/`thirdfifth`), and `lowest` macros into endplay's real
-    dealer syntax. `suitlead`/`NTlead` must run BEFORE the Nth-highest
+    `hcp_in_range`, `keycards`, `stopper`, `weaktwo`/`weak2`, `takeout`,
+    `suitlead`/`NTlead`, the Nth-highest-position family
+    (`highest`/`second`/.../`fourth`/`fifth`, `secondfourth`/`thirdfifth`),
+    and `lowest` macros into endplay's real dealer syntax. `suitlead`/`NTlead` must run BEFORE the Nth-highest
     pass, not after -- they expand into text that itself contains more
     Nth-highest macro calls (e.g. `highest(west,H6)`), relying on the
     following pass over the same string to expand those too, rather than
@@ -520,6 +583,8 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     text = _UNBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, UNBALANCED_SHAPE_FRAGMENT), text)
     text = _KEYCARDS_RE.sub(_expand_keycards(seat_name, trump), text)
     text = _STOPPER_RE.sub(lambda m: _expand_stopper(m, seat_name), text)
+    text = _WEAKTWO_RE.sub(lambda m: _expand_weaktwo(m, seat_name), text)
+    text = _TAKEOUT_RE.sub(lambda m: _expand_takeout(m, seat_name), text)
     text = _SUITLEAD_RE.sub(lambda m: _expand_suitlead(m, seat_name), text)
     text = _NTLEAD_RE.sub(lambda m: _expand_ntlead(m, seat_name), text)
     text = _NTH_HIGHEST_RE.sub(lambda m: _expand_nth_highest(m, seat_name), text)

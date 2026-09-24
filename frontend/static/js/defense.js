@@ -14,19 +14,19 @@
 // buildConstraintFields/readConstraintFields (api.js) and initCustomSelect
 // (also api.js) with the other two tabs' setup forms.
 
-initCustomSelect(
+const dfContractStrainSelect = initCustomSelect(
   document.getElementById("df-contract-strain-select"),
   document.getElementById("df-contract-strain-trigger"),
   document.getElementById("df-contract-strain-list"),
   document.getElementById("df-contract-strain")
 );
-initCustomSelect(
+const dfContractLevelSelect = initCustomSelect(
   document.getElementById("df-contract-level-select"),
   document.getElementById("df-contract-level-trigger"),
   document.getElementById("df-contract-level-list"),
   document.getElementById("df-contract-level")
 );
-initCustomSelect(
+const dfDeclarerSelect = initCustomSelect(
   document.getElementById("df-declarer-select"),
   document.getElementById("df-declarer-trigger"),
   document.getElementById("df-declarer-list"),
@@ -447,4 +447,33 @@ document.getElementById("defense-form").addEventListener("submit", (e) => {
     .finally(() => {
       startButton.disabled = false;
     });
+});
+
+// Fills the form with a premade hand/contract/constraint scenario -- just
+// populates the fields, doesn't submit. Order matters here: the predealt
+// North known-card and the declarer selection must both be in place BEFORE
+// the opening-lead field's change event fires, since dfSyncOpeningLead
+// reads both of those (the declarer, to know which seat's ledger to pin
+// the lead card to; North's existing known cards, so the predeal isn't
+// clobbered by the auto-added lead card).
+document.getElementById("df-try-example-button").addEventListener("click", () => {
+  document.getElementById("df-south-hand").value = "A2.Q432.A32.K432";
+  document.getElementById("df-dummy-hand").value = "543.65.KQJT98.A5";
+  document.getElementById("df-south-hand-error").textContent = "";
+  document.getElementById("df-dummy-hand-error").textContent = "";
+  document.getElementById("df-setup-error").textContent = "";
+  document.getElementById("df-opening-lead").value = "";
+  document.getElementById("df-opening-lead-error").textContent = "";
+  clearConstraintFields("dfd");
+  clearConstraintFields("dfn");
+
+  dfDeclarerSelect.setValue("W", true); // updates dummy/declarer labels and re-syncs the (currently empty) opening lead
+  dfContractLevelSelect.setValue("3", true);
+  dfContractStrainSelect.setValue("NT", true);
+
+  document.getElementById("dfn-known-cards").value = "T...";
+  document.getElementById("df-opening-lead").value = "SJ";
+  document.getElementById("df-opening-lead").dispatchEvent(new Event("change", { bubbles: true }));
+
+  document.getElementById("dfd-freetext").value = "bal(15,17)";
 });

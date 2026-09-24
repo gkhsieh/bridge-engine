@@ -538,3 +538,75 @@ def test_lowest_macro_is_usable_via_seat_constraints_compile():
     sc = SeatConstraints(free_text="lowest(h4)")
     fragments = sc.compile(Player.west)
     generate_deal(*fragments, max_attempts=200_000)
+
+
+@pytest.mark.parametrize("spelling", ["weaktwo", "weak2"])
+@pytest.mark.parametrize(
+    "suit, no_side_major",
+    [
+        ("spades", "hearts(west)<4"),
+        ("hearts", "spades(west)<4"),
+        ("diamonds", "spades(west)<4 and hearts(west)<4"),
+        ("clubs", "spades(west)<4 and hearts(west)<4"),
+    ],
+)
+def test_weaktwo_macro_defaults_to_5_10_hcp_and_bars_a_side_major(spelling, suit, no_side_major):
+    assert substitute_seat(f"{spelling}({suit})", Player.west) == (
+        f"({suit}(west)==6 and {no_side_major}"
+        f" and hcp(west)>=5 and hcp(west)<=10 and hcp(west,{suit})>=2)"
+    )
+
+
+@pytest.mark.parametrize("spelling", ["weaktwo", "weak2"])
+def test_weaktwo_macro_accepts_an_explicit_hcp_range(spelling):
+    assert substitute_seat(f"{spelling}(spades, 8, 11)", Player.west) == (
+        "(spades(west)==6 and hearts(west)<4"
+        " and hcp(west)>=8 and hcp(west)<=11 and hcp(west,spades)>=2)"
+    )
+
+
+def test_weaktwo_macro_supports_explicit_seat():
+    expanded = substitute_seat("weaktwo(east, hearts)", Player.west)
+    assert expanded == (
+        "(hearts(east)==6 and spades(east)<4"
+        " and hcp(east)>=5 and hcp(east)<=10 and hcp(east,hearts)>=2)"
+    )
+
+
+def test_weaktwo_macro_is_usable_via_seat_constraints_compile():
+    for text in ("weaktwo(spades)", "weak2(hearts, 6, 9)"):
+        sc = SeatConstraints(free_text=text)
+        fragments = sc.compile(Player.west)
+        generate_deal(*fragments, max_attempts=200_000)
+
+
+def test_takeout_macro_defaults_to_12_hcp_and_requires_support_elsewhere():
+    assert substitute_seat("takeout(hearts)", Player.west) == (
+        "(hcp(west)>=12 and hearts(west)<=2"
+        " and spades(west)>=3 and spades(west)<=5"
+        " and diamonds(west)>=3 and diamonds(west)<=5"
+        " and clubs(west)>=3 and clubs(west)<=5"
+        " and spades(west)<5 and hearts(west)<5)"
+    )
+
+
+def test_takeout_macro_accepts_an_explicit_min_hcp():
+    assert substitute_seat("takeout(clubs, 15)", Player.west) == (
+        "(hcp(west)>=15 and clubs(west)<=2"
+        " and spades(west)>=3 and spades(west)<=5"
+        " and hearts(west)>=3 and hearts(west)<=5"
+        " and diamonds(west)>=3 and diamonds(west)<=5"
+        " and spades(west)<5 and hearts(west)<5)"
+    )
+
+
+def test_takeout_macro_supports_explicit_seat():
+    expanded = substitute_seat("takeout(east, spades)", Player.west)
+    assert expanded.startswith("(hcp(east)>=12 and spades(east)<=2")
+
+
+def test_takeout_macro_is_usable_via_seat_constraints_compile():
+    for text in ("takeout(hearts)", "takeout(clubs, 15)"):
+        sc = SeatConstraints(free_text=text)
+        fragments = sc.compile(Player.west)
+        generate_deal(*fragments, max_attempts=200_000)

@@ -334,27 +334,45 @@ function closeAllTabsSilently(mode) {
 
 // Keyboard shortcuts for tab management: Ctrl+T (new/duplicate tab),
 // Ctrl+W (close current tab), Ctrl+Shift+T (reopen last closed),
-// Ctrl+Tab/Ctrl+Shift+Tab (next/previous tab), Ctrl+1-9/0 (jump straight
-// to that tab, 0 = the 10th). A REAL browser tab reserves every one of
-// these for its own tab strip -- intercepted before any page JS ever
-// sees the keydown -- so they can only ever fire in the packaged desktop
-// app's own pywebview/WebView2 window (desktop_app.py), which has no
-// browser tab strip of its own to reserve them for; in an ordinary
-// browser tab this listener is simply never reached for these keys.
-// Skipped entirely while a text field/textarea/select/contenteditable
-// has focus (so it never hijacks ordinary typing, e.g. into a
-// constraints field) and while #table-view itself isn't showing (no
-// tabs to act on outside a hand).
+// Ctrl+Tab/Ctrl+Shift+Tab (next/previous tab), and a digit key -- either
+// bare (1-9, 0) or Ctrl+ (1-9, 0) -- jumps straight to that tab, 1 is the
+// first, 0 the 10th. Ctrl+T/W/Shift+T/Tab are all shortcuts a REAL
+// browser tab reserves for its own tab strip -- intercepted before any
+// page JS ever sees the keydown -- so they can only ever fire in the
+// packaged desktop app's own pywebview/WebView2 window (desktop_app.py),
+// which has no browser tab strip of its own to reserve them for; in an
+// ordinary browser tab this listener is simply never reached for those
+// keys (Ctrl+1-9/0 specifically are ALSO reserved there, for the
+// browser's own "jump to tab N"/zoom-reset, so the bare-digit form is
+// the one actually usable in an ordinary browser tab). Skipped entirely
+// while a text field/textarea/select/contenteditable has focus (so it
+// never hijacks ordinary typing, e.g. into a constraints field) and
+// while #table-view itself isn't showing (no tabs to act on outside a
+// hand).
 function isTypingTarget(el) {
   if (!el) return false;
   const tag = el.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
 }
 
+// `key` is 1-9 or 0 (0 = the 10th tab) -- switches to it if that many
+// tabs exist, otherwise does nothing (no error, just no-op).
+function switchToTabByDigit(key) {
+  const index = key === "0" ? 9 : Number(key) - 1;
+  if (index < currentTabs().tabs.length) switchToTab(index);
+}
+
 document.addEventListener("keydown", (e) => {
-  if (!e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.altKey || e.metaKey) return;
   if (isTypingTarget(document.activeElement)) return;
   if (document.getElementById("table-view").hidden) return;
+
+  if (/^[0-9]$/.test(e.key)) {
+    e.preventDefault();
+    switchToTabByDigit(e.key);
+    return;
+  }
+  if (!e.ctrlKey) return;
 
   const key = e.key.toLowerCase();
   if (key === "t") {
@@ -371,14 +389,6 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Tab") {
     e.preventDefault();
     switchToAdjacentTab(e.shiftKey ? -1 : 1);
-    return;
-  }
-  if (/^[0-9]$/.test(e.key)) {
-    const index = e.key === "0" ? 9 : Number(e.key) - 1;
-    if (index < currentTabs().tabs.length) {
-      e.preventDefault();
-      switchToTab(index);
-    }
   }
 });
 
@@ -427,6 +437,17 @@ let lastHandContainerId = null;
 // by fetchSuggestions to know which odds/summary panels to populate
 // without needing the full state passed through.
 let lastUnknownSeats = [];
+
+// Caches the last COMPLETED suggestion result per game_id (one entry per
+// tab, since each tab is its own game_id) -- so switching back to a tab
+// redisplays what was already computed for its current position instead
+// of re-running the simulation. Deleted the moment that tab's OWN
+// position actually changes (a real play/undo/redo/jump), since a cached
+// result only ever describes one specific position; the fetch that
+// follows repopulates it once done. A cache miss (a brand-new tab, or one
+// whose earlier fetch was abandoned by switching away before it
+// finished) just falls back to an ordinary fetch.
+const suggestionCacheByGame = new Map();
 
 // Mirrors game.Game.setup's own seat-role formula: suggestions only ever
 // run for South when someone else declares (a defender never chooses
@@ -1088,7 +1109,7 @@ function renderAll(state) {
     }
   });
 
-  hideOddsPanels(); // re-populated by fetchSuggestions when it's a suggestible seat's turn
+  hideOddsPanels(); // re-populated by applySuggestionResult when it's a suggestible seat's turn
   lastSuggestions = [];
   lastHandContainerId = null;
   renderCenterTrick(state);
@@ -1105,9 +1126,27 @@ function renderAll(state) {
   updateCompassColumnWidth();
 }
 
+// Applies an already-computed suggestion result to the UI -- shared by a
+// fresh fetch's own onDone and by redisplaying a cached one on tab
+// switch, so both end up looking identical.
+function applySuggestionResult({ suggestions, warning, holdingProbabilities, sampleCount, suitLengthStats, handContainerId }) {
+  hideProgress();
+  lastSuggestions = suggestions;
+  lastHandContainerId = handContainerId;
+  Suggestions.applyBadges(document.getElementById(handContainerId), suggestions, highlightCriterion);
+  showSampleWarning(warning);
+  lastUnknownSeats.forEach((seat) => {
+    renderHoldingProbabilities(`odds-${seatSuffix(seat)}`, holdingProbabilities || [], seat);
+    updateSuitExpectedCounts(`summary-${seatSuffix(seat)}`, suitLengthStats || [], seat);
+  });
+  showSimulationInfo(sampleCount, () => fetchSuggestions(handContainerId, BOOSTED_MAX_ATTEMPTS, true));
+  updateCompassColumnWidth(); // the odds panels just appeared/changed, possibly widening the widest row
+}
+
 function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
   const requestId = ++suggestionRequestId;
   const stillCurrent = () => requestId === suggestionRequestId;
+  const fetchedGameId = gameId; // captured now -- gameId itself may move on before this resolves
   // Cleared immediately, not left showing until the new result arrives --
   // "Simulate more" calls this directly (not through renderAndMaybeSuggest,
   // which already clears it for a fresh play), so without this the old
@@ -1119,17 +1158,9 @@ function fetchSuggestions(handContainerId, maxAttempts, accumulate) {
     gameId,
     (completed, total) => showProgress(completed, total),
     (suggestions, warning, holdingProbabilities, sampleCount, suitLengthStats) => {
-      hideProgress();
-      lastSuggestions = suggestions;
-      lastHandContainerId = handContainerId;
-      Suggestions.applyBadges(document.getElementById(handContainerId), suggestions, highlightCriterion);
-      showSampleWarning(warning);
-      lastUnknownSeats.forEach((seat) => {
-        renderHoldingProbabilities(`odds-${seatSuffix(seat)}`, holdingProbabilities || [], seat);
-        updateSuitExpectedCounts(`summary-${seatSuffix(seat)}`, suitLengthStats || [], seat);
-      });
-      showSimulationInfo(sampleCount, () => fetchSuggestions(handContainerId, BOOSTED_MAX_ATTEMPTS, true));
-      updateCompassColumnWidth(); // the odds panels just appeared/changed, possibly widening the widest row
+      const result = { suggestions, warning, holdingProbabilities, sampleCount, suitLengthStats, handContainerId };
+      suggestionCacheByGame.set(fetchedGameId, result);
+      applySuggestionResult(result);
     },
     (err) => {
       hideProgress();
@@ -1177,14 +1208,16 @@ function allOptionsEqual(cardStrs) {
 // allowSuggest=false is used by every tab-bookkeeping action (switching,
 // duplicating, closing, reopening) -- none of those reach a genuinely NEW
 // position (the tab being shown was already sitting at whatever position
-// it's at), so re-running a fresh simulation for it every time is pure
-// waste; the next actual play/undo/redo/jump on that tab fetches
-// suggestions again as normal.
+// it's at), so it redisplays whatever was already computed for it
+// (suggestionCacheByGame) instead of re-running a fresh simulation; a
+// genuine new position (allowSuggest=true, the default) invalidates that
+// cache first, since it no longer describes the current position, and
+// fetches fresh.
 function renderAndMaybeSuggest(state, allowAutoplay = true, allowSuggest = true) {
   renderAll(state);
   showSampleWarning(null);
   hideProgress();
-  hideSimulationInfo(); // re-shown by fetchSuggestions once the new fetch completes
+  hideSimulationInfo(); // re-shown once a fresh fetch (or a cache hit) redisplays results
 
   if (allowAutoplay && !state.is_complete && autoplayForced && allOptionsEqual(state.current_turn_options)) {
     // Forced play (a true singleton, or every remaining legal card is an
@@ -1199,7 +1232,20 @@ function renderAndMaybeSuggest(state, allowAutoplay = true, allowSuggest = true)
     return;
   }
 
-  if (!allowSuggest || state.is_complete || !suggestibleSeatsOf(state).includes(state.curplayer)) return;
+  if (state.is_complete || !suggestibleSeatsOf(state).includes(state.curplayer)) return;
+
+  if (!allowSuggest) {
+    const cached = suggestionCacheByGame.get(gameId);
+    if (cached) {
+      applySuggestionResult(cached);
+      return;
+    }
+    // Cache miss (a brand-new tab, or one whose earlier fetch was
+    // abandoned by switching away before it finished) -- fall through to
+    // an ordinary fetch below.
+  } else {
+    suggestionCacheByGame.delete(gameId);
+  }
 
   const handContainerId = `hand-${seatSuffix(state.curplayer)}`;
   fetchSuggestions(handContainerId);

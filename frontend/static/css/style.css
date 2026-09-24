@@ -431,6 +431,17 @@ input[type="text"], input[type="number"], select, textarea {
   cursor: pointer;
 }
 
+/* Wraps the "Try example" button next to each mode's own submit button --
+   both sit on one row instead of the example button stacking above/below
+   with its usual standalone .examples-button margin-top. */
+.start-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.start-row > button, .start-row > .examples-button, .start-row > #start-button { margin-top: 0; }
+
 #start-button {
   margin-top: 16px;
   padding: 10px 22px;

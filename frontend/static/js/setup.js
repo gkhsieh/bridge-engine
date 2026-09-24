@@ -7,19 +7,19 @@
 // initCustomSelect/buildCustomSelect now live in api.js (shared with
 // addHcpInSuitRow's dynamically-built suit dropdown) -- see the comment
 // there for why this exists and the <label>-wrapping pitfall to avoid.
-initCustomSelect(
+const contractStrainSelect = initCustomSelect(
   document.getElementById("contract-strain-select"),
   document.getElementById("contract-strain-trigger"),
   document.getElementById("contract-strain-list"),
   document.getElementById("contract-strain")
 );
-initCustomSelect(
+const contractLevelSelect = initCustomSelect(
   document.getElementById("contract-level-select"),
   document.getElementById("contract-level-trigger"),
   document.getElementById("contract-level-list"),
   document.getElementById("contract-level")
 );
-initCustomSelect(
+const onLeadSelect = initCustomSelect(
   document.getElementById("on-lead-select"),
   document.getElementById("on-lead-trigger"),
   document.getElementById("on-lead-list"),
@@ -261,4 +261,22 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
     .finally(() => {
       startButton.disabled = false;
     });
+});
+
+// Fills the form with a premade hand/contract/constraint scenario -- just
+// populates the fields, doesn't submit, so the user can look it over (or
+// tweak it) before clicking "Start hand" themselves.
+document.getElementById("try-example-button").addEventListener("click", () => {
+  document.getElementById("north-hand").value = "432.432.Q432.KQJ";
+  document.getElementById("south-hand").value = "AQJ.QJ9876.5.A32";
+  document.getElementById("north-hand-error").textContent = "";
+  document.getElementById("south-hand-error").textContent = "";
+  document.getElementById("setup-error").textContent = "";
+  contractLevelSelect.setValue("4", true);
+  contractStrainSelect.setValue("H", true);
+  onLeadSelect.setValue("W", true);
+  clearConstraintFields("e");
+  clearConstraintFields("w");
+  document.getElementById("w-freetext").value =
+    "not(spades>=5 and hcp>=8 or weak2(spades, 5, 10) or takeout(hearts,12) or balanced(15,18) and stopper(hearts))";
 });

@@ -610,6 +610,16 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
   }, 10);
 });
 
+// Fills the form with a premade holding -- just populates the fields,
+// doesn't submit.
+document.getElementById("sc-try-example-button").addEventListener("click", () => {
+  document.getElementById("sc-north").value = "AQT9";
+  document.getElementById("sc-south").value = "432";
+  document.getElementById("sc-north-error").textContent = "";
+  document.getElementById("sc-south-error").textContent = "";
+  document.getElementById("sc-setup-error").textContent = "";
+});
+
 // ===== Interactive "play it out" mode =====
 //
 // Lets the user click through a hand trick by trick -- including entering

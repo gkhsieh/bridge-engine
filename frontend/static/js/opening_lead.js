@@ -7,13 +7,13 @@
 // renderExampleHandCells (api.js) and initCustomSelect (also api.js) with
 // the declaring-mode setup form.
 
-initCustomSelect(
+const olContractStrainSelect = initCustomSelect(
   document.getElementById("ol-contract-strain-select"),
   document.getElementById("ol-contract-strain-trigger"),
   document.getElementById("ol-contract-strain-list"),
   document.getElementById("ol-contract-strain")
 );
-initCustomSelect(
+const olContractLevelSelect = initCustomSelect(
   document.getElementById("ol-contract-level-select"),
   document.getElementById("ol-contract-level-trigger"),
   document.getElementById("ol-contract-level-list"),
@@ -721,4 +721,20 @@ document.getElementById("opening-lead-form").addEventListener("submit", (e) => {
       setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail) || err.message;
       analyzeButton.disabled = false;
     });
+});
+
+// Fills the form with a premade hand/contract/constraint scenario -- just
+// populates the fields, doesn't submit.
+document.getElementById("ol-try-example-button").addEventListener("click", () => {
+  document.getElementById("ol-south-hand").value = "9654.865.6.AQT84";
+  document.getElementById("ol-south-hand-error").textContent = "";
+  document.getElementById("ol-setup-error").textContent = "";
+  olContractLevelSelect.setValue("3", true);
+  olContractStrainSelect.setValue("NT", true);
+  clearConstraintFields("oln");
+  clearConstraintFields("ole");
+  clearConstraintFields("olw");
+  document.getElementById("olw-freetext").value =
+    "(bal(10,15) or semibal(10,15)) and not(shape(any 6xxx) and hcp>=12) and ((hearts<4 and spades<4) or shape(any 4333))";
+  document.getElementById("ole-freetext").value = "bal(15,17)";
 });

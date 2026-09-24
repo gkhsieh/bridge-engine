@@ -121,7 +121,7 @@ function scEmitLineTreeResponse(sc, node, parentIndent, nextIsOpening, defenderI
   const defenderSeat = defenderIdx === 0 ? "East" : "West";
   const indent = parentIndent + 1;
   if (indent > SC_MAX_TREE_DEPTH) {
-    lines.push({ indent, text: "(depends on how this trick continues -- play on to see it)" });
+    lines.push({ indent, text: "(play on to continue)" });
     return;
   }
 
@@ -151,11 +151,20 @@ function scEmitLineTreeResponse(sc, node, parentIndent, nextIsOpening, defenderI
       const verb = nextIsOpening ? "leads" : "plays";
       lines.push({ indent, text: `${cond}${SC_LEAD_PLAYER_NAME[next.player]} ${verb} ${sc.group_to_card(next.group)}.` });
       scEmitLineTreeResponse(sc, next.next, indent, !nextIsOpening, next.player, lines, sigCache);
+    } else if (next === null) {
+      // The Line's own tree ends here for this specific historical path --
+      // same "concluded" state scRenderLineTreePanel reports for the whole
+      // current position (see lineTreeAt's own comment: every split still
+      // consistent with this path has already gotten what this Line's
+      // vector asks of it), just localized to one branch instead of the
+      // whole tree. Confirmed directly this is real, not a truncation bug
+      // -- KQT opposite 234's own Line A reaches it by trick 2.
+      lines.push({ indent, text: `${cond}concluded.` });
     } else {
       // No further lead ever follows a response directly in this engine's
       // tree shape, but handled defensively rather than assumed.
       lines.push({ indent, text: cond.trim() });
-      if (next) scEmitLineTreeResponse(sc, next, indent, nextIsOpening, defenderIdx, lines, sigCache);
+      scEmitLineTreeResponse(sc, next, indent, nextIsOpening, defenderIdx, lines, sigCache);
     }
   }
   if (omitted > 0) {
@@ -232,7 +241,7 @@ function scRenderLineTreePanel(session) {
     return;
   }
   if (node === "moot") {
-    container.textContent = `${scLineLabel(session.selectedLineIdx)} doesn't need anything more here -- every split it still tracks has already gotten what this Line asks of it.`;
+    container.textContent = `${scLineLabel(session.selectedLineIdx)} concluded.`;
     return;
   }
 

@@ -1618,15 +1618,27 @@ input[type="text"], input[type="number"], select, textarea {
 /* Cardinal "play it out" compass -- North/South centered above/below,
    West's defender options to the left, East's to the right, played cards
    in a center square, mirroring Declaring mode's own .compass/
-   .center-trick pattern (table.js/style.css) but simplified: suit-combo
-   hands are always small and bounded, so the dynamic
-   updateCompassColumnWidth machinery isn't needed here. `width:max-content`
-   BEFORE `margin:0 auto` per UI_REQUIREMENTS.md #2 -- a grid container's
+   .center-trick pattern (table.js/style.css). `width:max-content` BEFORE
+   `margin:0 auto` per UI_REQUIREMENTS.md #2 -- a grid container's
    `width:auto` fills its parent regardless of what its tracks actually
-   need, so sizing to content first is what makes centering correct. */
+   need, so sizing to content first is what makes centering correct.
+   West/East columns are a FIXED width (not dynamically measured, unlike
+   Declaring's own --seat-column-width): a defender's own outstanding
+   group(s) are small and bounded (realistically well under a dozen
+   cards), so .sc-play-cards is allowed to WRAP onto a second row within
+   this fixed column instead of growing the column to fit everything on
+   one line. This matters because a GROWING column, even when kept equal
+   between West and East, can push the whole compass wider than
+   #setup-view's own max-width (1120px), which flips `margin: 0 auto`
+   from centered to left-aligned (the standard over-constrained-margin
+   fallback) -- confirmed directly this made North/South visibly jump
+   sideways exactly when a defender's options row got wide enough to
+   cross that threshold, even though the two columns stayed equal to each
+   other throughout. A fixed, bounded column width sidesteps the
+   threshold entirely instead of chasing it. */
 .sc-compass {
   display: grid;
-  grid-template-columns: minmax(110px, auto) 1fr minmax(110px, auto);
+  grid-template-columns: 190px 1fr 190px;
   grid-template-areas:
     ".    north  ."
     "west center east"
@@ -1639,8 +1651,8 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .sc-seat-north { grid-area: north; }
 .sc-seat-south { grid-area: south; }
-.sc-seat-west { grid-area: west; }
-.sc-seat-east { grid-area: east; }
+.sc-seat-west { grid-area: west; justify-self: stretch; }
+.sc-seat-east { grid-area: east; justify-self: stretch; }
 
 .sc-center-trick {
   grid-area: center;
@@ -1653,6 +1665,11 @@ input[type="text"], input[type="number"], select, textarea {
     "tw .   te"
     ".  ts  .";
   gap: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  justify-self: center;
 }
 .sc-trick-slot { width: 27px; height: 36px; }
 .sc-trick-slot-N { grid-area: tn; }

@@ -390,8 +390,8 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
     // the displayed lines themselves are unaffected either way.
     if (ls.truncated) {
       scShowWarning(
-        "This combination is unusually fragmented -- the line(s) below are genuine, but a full search of " +
-          "every possible line wasn't completed, so a marginally better one for some goal might exist."
+        "This combination is fragmented, so a full search of every possible line wasn't completed. " +
+          "A marginally better one for some goal might exist."
       );
     } else if (ls.aborted) {
       scShowWarning(
@@ -567,13 +567,29 @@ document.getElementById("sc-line-select").addEventListener("change", (e) => {
 // the Line has no opinion here (the user's play has departed from every
 // branch that Line's own tree anticipated), or if it isn't a declarer
 // decision point at all.
+// Returns `{player, group}` for the one card the selected Line
+// recommends, `{secured: true}` if that Line's whole goal is already
+// guaranteed from here regardless of what's played (see lineTreeAt's own
+// comment on why this is common, not a rare edge case), or `null` if it's
+// a genuine off-tree position (or not a declarer decision point at all).
 function scRecommendedPlay(session) {
   if (session.turn % 4 !== 0 && session.turn % 4 !== 2) return null;
   const row = scLastAnalysis.rows[session.selectedLineIdx];
   if (!row || !row.narrative.tree) return null;
   const node = lineTreeAt(row.narrative.tree, session.plays, session.turn);
+  if (node === "secured") return { secured: true };
   if (!node || node.type !== "lead") return null;
   return { player: node.player, group: node.group };
+}
+
+// A short note appended to the turn label once the SELECTED Line's own
+// goal is already guaranteed no matter what's played from here (see
+// lineTreeAt's own comment) -- without this, the recommendation simply
+// disappearing partway through a hand that still has tricks left to play
+// reads as a bug, not as "you've already secured this line's target."
+function scLineSecuredSuffix(session) {
+  const recommended = scRecommendedPlay(session);
+  return recommended && recommended.secured ? ` (${scLineLabel(session.selectedLineIdx)}'s goal is already secured)` : "";
 }
 
 // Called after every play (declarer or defender) -- if that just completed
@@ -726,8 +742,11 @@ function scRenderCenterTrick(session) {
       // Sized to match .trick-slot (27x36, same as Declaring mode's own
       // center trick) -- NOT .card-square (60x60, used for the clickable
       // hand/defender cards), which would overflow the slot and break the
-      // compass's own grid sizing.
-      slot.appendChild(renderCardElement("S" + tc.card));
+      // compass's own grid sizing. compact=true (no suit symbol): unlike
+      // Declaring mode, the suit here is a meaningless placeholder (a
+      // suit combination is suit-agnostic), so showing a spade symbol on
+      // every card would just be noise.
+      slot.appendChild(renderCardElement("S" + tc.card, true));
     }
   });
 }
@@ -766,7 +785,7 @@ function scRenderPlaySession() {
   if (position === 0) {
     westPanel.innerHTML = "";
     eastPanel.innerHTML = "";
-    turnLabel.textContent = "Lead a card from either hand:";
+    turnLabel.textContent = "Lead a card from either hand:" + scLineSecuredSuffix(session);
     const candidates = seeder.evaluate_candidates(0, session.liveSplits, session.turn, null, valueFn, start);
     scRenderDeclarerHand("north", session, candidates.filter((c) => c.player === 0));
     scRenderDeclarerHand("south", session, candidates.filter((c) => c.player === 1));
@@ -786,7 +805,7 @@ function scRenderPlaySession() {
       scRenderPlaySession();
       return;
     }
-    turnLabel.textContent = `${player === 0 ? "North" : "South"} plays:`;
+    turnLabel.textContent = `${player === 0 ? "North" : "South"} plays:` + scLineSecuredSuffix(session);
     scRenderDeclarerHand(player === 0 ? "north" : "south", session, candidates);
     scRenderDeclarerHand(player === 0 ? "south" : "north", session, null);
   } else {

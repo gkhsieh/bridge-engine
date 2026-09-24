@@ -1204,10 +1204,23 @@ function line_narratives(sc, lines) {
 // target). Used to decide which single card, if any, the currently
 // selected Line recommends next (see suit_combo_tab.js) -- once null, the
 // Line simply has no opinion at this position rather than guessing.
+// Returns the tree node at `uptoTurn`, `null` if the actual play has
+// departed from every branch this Line's tree anticipated (a genuine
+// off-tree event), or the string "secured" if the tree itself ended
+// EARLY, before uptoTurn -- LineTree.check_p1 returns null once every
+// still-relevant split's own target has already been met (see its own
+// comment: "no more relevant tricks -- the rest play out automatically"),
+// which means this Line's whole goal is already guaranteed no matter what
+// happens next, not that the Line has nothing to say. Distinguishing the
+// two matters for the caller's own message (see scRecommendedPlay) --
+// confirmed directly this is a real, reachable case, not a rare edge
+// case: AT42 opposite 953's own top line secures its target after just
+// two tricks along a perfectly plausible defensive sequence, while two
+// more tricks of the hand remain to be played out.
 function lineTreeAt(tree, plays, uptoTurn) {
   let node = tree;
   for (let turn = 0; turn < uptoTurn; ++turn) {
-    if (node === null) return null;
+    if (node === null) return "secured";
     const played = plays[turn];
     // NS's second card being void (turn%4===2) is the one case LineTree
     // itself doesn't represent as a node at all -- check_p3 transparently
@@ -1224,5 +1237,5 @@ function lineTreeAt(tree, plays, uptoTurn) {
       node = branch.next;
     }
   }
-  return node;
+  return node === null ? "secured" : node;
 }

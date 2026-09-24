@@ -47,7 +47,7 @@ normalizes either order before handing it to the real parser, and also
 seat-qualifies a bare `hascard(card)`.
 
 `fourth(card)`/`3rd5th(card)` (also spelled `fourth`/`thirdfifth`, plus
-the rest of the same family -- `highest`/`1st`, `second`/`2nd`,
+the rest of the same family -- `highest`/`first`/`1st`, `second`/`2nd`,
 `third`/`3rd`, `fifth`/`5th`, `secondfourth`/`2nd4th` -- since these are
 plain regex macros expanded on raw text and so aren't bound by the real
 parser's identifier rules) are true iff this seat holds `card` and
@@ -227,10 +227,12 @@ _RANK_ORDER_HIGH_TO_LOW = "AKQJT98765432"
 # expanded by regex on raw text before it ever reaches the real parser, so
 # they aren't constrained by that parser's identifier rules the way a real
 # function name would be -- each maps to which 1-based positions count as
-# a match.
+# a match. `first` is an added alias for position 1, alongside the
+# pre-existing `highest`/`1st`.
 _NTH_HIGHEST_POSITIONS = {
     "1st": (1,),
     "highest": (1,),
+    "first": (1,),
     "2nd": (2,),
     "second": (2,),
     "3rd": (3,),
@@ -251,7 +253,7 @@ _NTH_HIGHEST_POSITIONS = {
 # partial prefix match never satisfies), but keeps the intent obvious
 # without relying on that.
 _NTH_HIGHEST_RE = re.compile(
-    r"\b(2nd4th|secondfourth|3rd5th|thirdfifth|1st|highest|2nd|second|3rd|third|4th|fourth|5th|fifth)"
+    r"\b(2nd4th|secondfourth|3rd5th|thirdfifth|1st|highest|first|2nd|second|3rd|third|4th|fourth|5th|fifth)"
     r"\s*\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?([A-Za-z0-9]{2})\s*\)",
     re.IGNORECASE,
 )
@@ -414,7 +416,7 @@ def _expand_nth_highest(match: "re.Match[str]", default_seat_name: str) -> str:
     card counting from the top of a longer holding vs. a void above it --
     "position" here means "N-1 higher cards are also held", the only
     definition of "Nth highest" that's actually checkable from what a hand
-    holds). `highest`/`second`/`third`/`fifth` are the same idea at
+    holds). `highest` (alias `first`)/`second`/`third`/`fifth` are the same idea at
     positions 1/2/3/5; `secondfourth`/`thirdfifth` are true at EITHER of
     two positions (2 or 4, 3 or 5). Expanded entirely to hascard() sums
     since endplay's own grammar has no notion of card rank position at

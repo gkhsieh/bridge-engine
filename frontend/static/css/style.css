@@ -431,16 +431,35 @@ input[type="text"], input[type="number"], select, textarea {
   cursor: pointer;
 }
 
-/* Wraps the "Try example" button next to each mode's own submit button --
-   both sit on one row instead of the example button stacking above/below
-   with its usual standalone .examples-button margin-top. */
-.start-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 16px;
+/* "Try example" sits to the LEFT of the hands/contract row (or, for Suit
+   Combos, the single holding box) without disturbing that row's own
+   centering -- same technique already used for North's odds panel beside
+   .history-controls (see UI_REQUIREMENTS.md #2/history-controls comment):
+   the row is already a fixed-width box centered via `margin: 0 auto`
+   (.setup-grid) or `margin: 0 auto` on a fixed-width fieldset
+   (.sc-holding-fieldset inherits width from .hands-fieldset), so a
+   `position: relative` on that box lets the button anchor to its own
+   left edge (`right: 100%`) as an absolutely-positioned, out-of-flow
+   sibling -- it can't push or resize the row it's positioned against. */
+.setup-grid, .sc-holding-fieldset { position: relative; }
+
+.try-example-button {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  transform: translateY(-50%);
+  margin-right: 16px;
+  white-space: nowrap;
+  padding: 9px 16px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border: 2px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--accent);
+  cursor: pointer;
 }
-.start-row > button, .start-row > .examples-button, .start-row > #start-button { margin-top: 0; }
+.try-example-button:hover { background: var(--accent); color: white; }
 
 #start-button {
   margin-top: 16px;

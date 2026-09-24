@@ -28,6 +28,7 @@
     <div class="tab-panel" id="declaring-tab-panel" data-tab-panel="declaring">
     <form id="setup-form">
       <div class="setup-grid">
+        <button type="button" id="try-example-button" class="try-example-button">Try example</button>
 
         <fieldset class="hands-fieldset">
           <legend>Hands</legend>
@@ -145,7 +146,7 @@
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
-            <li><code>highest(card)</code> (alias <code>1st</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
+            <li><code>highest(card)</code> (aliases <code>1st</code>, <code>first</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
             <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
@@ -154,7 +155,7 @@
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p><strong>Examples</strong>:</p>
           <ul>
-            <li><code>not(bal and hcp(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
+            <li><code>not(bal(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
             <li><code>hearts>=5 and control(hearts)>=3</code> &mdash; a 5+-card heart suit with strong control there</li>
             <li><code>stopper(clubs) and stopper(diamonds)</code> &mdash; a stopper in both minors</li>
             <li><code>hcp>=16 ? shape(any 4432) : shape(any 5332)</code> &mdash; 4432 shape if strong (16+ HCP), 5332 otherwise</li>
@@ -163,16 +164,14 @@
       </details>
 
       <div class="setup-error" id="setup-error"></div>
-      <div class="start-row">
-        <button type="button" id="try-example-button" class="examples-button">Try example</button>
-        <button type="submit" id="start-button">Start hand</button>
-      </div>
+      <button type="submit" id="start-button">Start hand</button>
     </form>
     </div>
 
     <div class="tab-panel" id="opening-lead-tab-panel" data-tab-panel="opening-lead" hidden>
     <form id="opening-lead-form">
       <div class="setup-grid">
+        <button type="button" id="ol-try-example-button" class="try-example-button">Try example</button>
 
         <fieldset class="hands-fieldset">
           <legend>Hands</legend>
@@ -269,7 +268,7 @@
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
-            <li><code>highest(card)</code> (alias <code>1st</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
+            <li><code>highest(card)</code> (aliases <code>1st</code>, <code>first</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
             <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
@@ -278,7 +277,7 @@
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p><strong>Examples</strong>:</p>
           <ul>
-            <li><code>not(bal and hcp(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
+            <li><code>not(bal(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
             <li><code>hearts>=5 and control(hearts)>=3</code> &mdash; a 5+-card heart suit with strong control there</li>
             <li><code>stopper(clubs) and stopper(diamonds)</code> &mdash; a stopper in both minors</li>
             <li><code>hcp>=16 ? shape(any 4432) : shape(any 5332)</code> &mdash; 4432 shape if strong (16+ HCP), 5332 otherwise</li>
@@ -287,10 +286,7 @@
       </details>
 
       <div class="setup-error" id="ol-setup-error"></div>
-      <div class="start-row">
-        <button type="button" id="ol-try-example-button" class="examples-button">Try example</button>
-        <button type="submit" id="ol-analyze-button">Analyze leads</button>
-      </div>
+      <button type="submit" id="ol-analyze-button">Analyze leads</button>
     </form>
 
     <div class="progress-panel" id="ol-progress-panel" hidden>
@@ -356,6 +352,7 @@
       </div>
 
       <div class="setup-grid">
+        <button type="button" id="df-try-example-button" class="try-example-button">Try example</button>
 
         <fieldset class="hands-fieldset">
           <legend>Hands</legend>
@@ -472,7 +469,7 @@
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
-            <li><code>highest(card)</code> (alias <code>1st</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
+            <li><code>highest(card)</code> (aliases <code>1st</code>, <code>first</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
             <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
@@ -481,7 +478,7 @@
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p><strong>Examples</strong>:</p>
           <ul>
-            <li><code>not(bal and hcp(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
+            <li><code>not(bal(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
             <li><code>hearts>=5 and control(hearts)>=3</code> &mdash; a 5+-card heart suit with strong control there</li>
             <li><code>stopper(clubs) and stopper(diamonds)</code> &mdash; a stopper in both minors</li>
             <li><code>hcp>=16 ? shape(any 4432) : shape(any 5332)</code> &mdash; 4432 shape if strong (16+ HCP), 5332 otherwise</li>
@@ -490,16 +487,14 @@
       </details>
 
       <div class="setup-error" id="df-setup-error"></div>
-      <div class="start-row">
-        <button type="button" id="df-try-example-button" class="examples-button">Try example</button>
-        <button type="submit" id="df-start-button">Start hand</button>
-      </div>
+      <button type="submit" id="df-start-button">Start hand</button>
     </form>
     </div>
 
     <div class="tab-panel" id="suit-combos-tab-panel" data-tab-panel="suit-combos" hidden>
     <form id="suit-combo-form">
       <fieldset class="hands-fieldset sc-holding-fieldset">
+        <button type="button" id="sc-try-example-button" class="try-example-button">Try example</button>
         <legend>Holding</legend>
         <label>North
           <input type="text" id="sc-north" placeholder="e.g. KQT" autocomplete="off">
@@ -515,11 +510,8 @@
       </fieldset>
 
       <div class="setup-error" id="sc-setup-error"></div>
-      <div class="start-row">
-        <button type="button" id="sc-try-example-button" class="examples-button">Try example</button>
-        <button type="submit" id="sc-analyze-button" class="sc-start-button">Analyze suit</button>
-        <span class="sc-analyzing-label" id="sc-analyzing-label" hidden>Analyzing...</span>
-      </div>
+      <button type="submit" id="sc-analyze-button" class="sc-start-button">Analyze suit</button>
+      <span class="sc-analyzing-label" id="sc-analyzing-label" hidden>Analyzing...</span>
     </form>
 
     <div class="warning-banner" id="sc-warning" hidden></div>

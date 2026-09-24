@@ -434,6 +434,7 @@ def test_fourth_macro_is_usable_via_seat_constraints_compile():
     [
         ("1st", 1, _WEST_HEARTS_A9642),
         ("highest", 1, _WEST_HEARTS_A9642),
+        ("first", 1, _WEST_HEARTS_A9642),
         ("2nd", 2, _WEST_HEARTS_A9642),
         ("second", 2, _WEST_HEARTS_A9642),
         ("3rd", 3, _WEST_HEARTS_A9642),

@@ -278,5 +278,5 @@ document.getElementById("try-example-button").addEventListener("click", () => {
   clearConstraintFields("e");
   clearConstraintFields("w");
   document.getElementById("w-freetext").value =
-    "not(spades>=5 and hcp>=8 or weak2(spades, 5, 10) or takeout(hearts,12) or balanced(15,18) and stopper(hearts))";
+    "not(spades>=5 and hcp>=8 or weak2(spades) or takeout(hearts) or balanced(15,18) and stopper(hearts))";
 });

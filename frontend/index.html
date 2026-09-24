@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -524,11 +524,11 @@
               <span class="field-label">Line</span>
               <span id="sc-line-select-container"></span>
             </div>
-            <button type="button" id="sc-play-undo-button">Undo card</button>
-            <button type="button" id="sc-play-redo-button">Redo card</button>
-            <button type="button" id="sc-play-undo-trick-button">Undo trick</button>
-            <button type="button" id="sc-play-redo-trick-button">Redo trick</button>
-            <button type="button" id="sc-play-reset-button">Reset</button>
+            <button type="button" class="history-button" id="sc-play-undo-button">Undo card</button>
+            <button type="button" class="history-button" id="sc-play-redo-button">Redo card</button>
+            <button type="button" class="history-button" id="sc-play-undo-trick-button">Undo trick</button>
+            <button type="button" class="history-button" id="sc-play-redo-trick-button">Redo trick</button>
+            <button type="button" class="history-button" id="sc-play-reset-button">Reset</button>
           </div>
           <p class="sc-play-tricks" id="sc-play-tricks"></p>
           <p class="sc-play-turn-label" id="sc-play-turn-label"></p>
@@ -614,6 +614,7 @@
       <button type="button" class="history-button" id="redo-card-button">Redo card</button>
       <button type="button" class="history-button" id="undo-trick-button">Undo trick</button>
       <button type="button" class="history-button" id="redo-trick-button">Redo trick</button>
+      <button type="button" class="history-button" id="reset-deal-button">Reset</button>
       <div class="odds-panel" id="odds-north" hidden></div>
     </div>
 
@@ -623,7 +624,7 @@
         <div class="seat-label-row">
           <span class="seat-label" id="seat-label-north">North (dummy)</span>
           <div class="edit-info-wrap" hidden>
-            <button type="button" class="edit-info-button" id="edit-info-toggle-north">Edit info</button>
+            <button type="button" class="edit-info-button" id="edit-info-toggle-north">Edit constraints</button>
             <div class="edit-info-panel" id="edit-info-panel-north" hidden></div>
           </div>
         </div>
@@ -638,7 +639,7 @@
         <div class="seat-label-row">
           <span class="seat-label" id="seat-label-west">West</span>
           <div class="edit-info-wrap">
-            <button type="button" class="edit-info-button" id="edit-info-toggle-west">Edit info</button>
+            <button type="button" class="edit-info-button" id="edit-info-toggle-west">Edit constraints</button>
             <div class="edit-info-panel" id="edit-info-panel-west" hidden></div>
           </div>
         </div>
@@ -655,7 +656,7 @@
         <div class="seat-label-row">
           <span class="seat-label" id="seat-label-east">East</span>
           <div class="edit-info-wrap">
-            <button type="button" class="edit-info-button" id="edit-info-toggle-east">Edit info</button>
+            <button type="button" class="edit-info-button" id="edit-info-toggle-east">Edit constraints</button>
             <div class="edit-info-panel" id="edit-info-panel-east" hidden></div>
           </div>
         </div>

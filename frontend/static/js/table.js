@@ -1,4 +1,4 @@
-// Renders the 4-seat table and drives the play loop. Which two (fixed)
+﻿// Renders the 4-seat table and drives the play loop. Which two (fixed)
 // geographic seats play the "known" role (a real, clickable hand -- own
 // cards, with suggestion badges only if that seat is also suggestible) vs
 // the "unknown" role (a plain clickable grid of unaccounted-for cards, for
@@ -36,8 +36,11 @@ function newTabModeState() {
   // click), in which case the tab shows `name` instead of "Tab N".
   // closedStack: same shape, most-recently-closed last -- reopenable via
   // reopenClosedTab, capped at MAX_TABS (beyond that the oldest entry's
-  // backend game is actually freed, not just hidden).
-  return { tabs: [], activeIndex: 0, nextNumber: 1, closedStack: [] };
+  // backend game is actually freed, not just hidden). selected/
+  // selectionAnchor: transient multi-select state (Shift+click a range) --
+  // never persisted, cleared by any action that changes the tab count or
+  // order (indices would otherwise go stale).
+  return { tabs: [], activeIndex: 0, nextNumber: 1, closedStack: [], selected: new Set(), selectionAnchor: null };
 }
 const tabState = { declaring: newTabModeState(), defense: newTabModeState() };
 let currentMode = null; // "declaring" | "defense" -- whichever mode #table-view is currently showing
@@ -50,6 +53,76 @@ function tabLabel(tab) {
   return tab.name || `Tab ${tab.number}`;
 }
 
+// Extends/replaces the selection to the inclusive range between `anchor`
+// and `index` (Shift+click) -- same convention as a file manager's
+// multi-select, not a browser's own tab strip (which has no such
+// feature): the range is purely a selection for bulk actions (currently
+// just "close"), it does NOT switch which tab's position is displayed.
+function selectTabRange(anchor, index) {
+  const state = currentTabs();
+  const [lo, hi] = anchor <= index ? [anchor, index] : [index, anchor];
+  state.selected = new Set();
+  for (let i = lo; i <= hi; i++) state.selected.add(i);
+  renderTabBar();
+}
+
+let dragSourceIndex = null;
+
+// Moves one tab to another position in the SAME mode's tab list (plain
+// HTML5 drag-and-drop between .hand-tab buttons). Tracks the active tab
+// by object reference (not index) across the splice so it stays the
+// active one wherever it ends up; clears any multi-select, since a
+// reorder invalidates whatever indices it referred to.
+function reorderTab(from, to) {
+  const state = currentTabs();
+  if (from === to) return;
+  const activeTab = state.tabs[state.activeIndex];
+  const [moved] = state.tabs.splice(from, 1);
+  state.tabs.splice(to, 0, moved);
+  state.activeIndex = state.tabs.indexOf(activeTab);
+  state.selected.clear();
+  state.selectionAnchor = null;
+  renderTabBar();
+}
+
+// Closes several tabs at once -- clicking any SELECTED tab's × when more
+// than one is selected closes the whole selection, same as closeTab (one
+// at a time, still capped-eviction via closedStack) just batched. Always
+// leaves at least one tab open, even if the whole tab set was selected.
+function closeTabs(indices) {
+  const state = currentTabs();
+  const uniqueSorted = [...new Set(indices)].sort((a, b) => a - b);
+  const toClose = uniqueSorted.length >= state.tabs.length ? uniqueSorted.slice(1) : uniqueSorted;
+  if (!toClose.length) return;
+
+  const activeTab = state.tabs[state.activeIndex];
+  const closingActive = toClose.includes(state.activeIndex);
+  const firstClosedIndex = toClose[0];
+
+  for (let i = toClose.length - 1; i >= 0; i--) {
+    const [closed] = state.tabs.splice(toClose[i], 1);
+    state.closedStack.push(closed);
+  }
+  while (state.closedStack.length > MAX_TABS) {
+    Api.closeGame(state.closedStack.shift().gameId).catch(() => {});
+  }
+  state.selected.clear();
+  state.selectionAnchor = null;
+
+  if (!closingActive) {
+    state.activeIndex = state.tabs.indexOf(activeTab);
+    renderTabBar();
+    return;
+  }
+  state.activeIndex = Math.min(firstClosedIndex, state.tabs.length - 1);
+  gameId = state.tabs[state.activeIndex].gameId;
+  suggestionRequestId++;
+  Api.getState(gameId).then((s) => {
+    renderTabBar();
+    renderAndMaybeSuggest(s, false, false);
+  });
+}
+
 function renderTabBar() {
   const state = currentTabs();
   const bar = document.getElementById("hand-tabs-bar");
@@ -57,15 +130,47 @@ function renderTabBar() {
   state.tabs.forEach((tab, index) => {
     const tabEl = document.createElement("button");
     tabEl.type = "button";
-    tabEl.className = "hand-tab" + (index === state.activeIndex ? " active" : "");
+    tabEl.className =
+      "hand-tab" + (index === state.activeIndex ? " active" : "") + (state.selected.has(index) ? " selected" : "");
+    tabEl.draggable = true;
     const labelSpan = document.createElement("span");
     labelSpan.className = "hand-tab-label";
     labelSpan.textContent = tabLabel(tab);
     tabEl.appendChild(labelSpan);
-    tabEl.addEventListener("click", () => switchToTab(index));
+    tabEl.addEventListener("click", (e) => {
+      if (e.shiftKey) {
+        const anchor = state.selectionAnchor !== null ? state.selectionAnchor : state.activeIndex;
+        state.selectionAnchor = anchor;
+        selectTabRange(anchor, index);
+        return;
+      }
+      const hadSelection = state.selected.size > 0;
+      state.selected.clear();
+      state.selectionAnchor = index;
+      if (index === state.activeIndex) {
+        if (hadSelection) renderTabBar();
+        return;
+      }
+      switchToTab(index);
+    });
     tabEl.addEventListener("dblclick", (e) => {
       e.stopPropagation();
       startRenamingTab(index);
+    });
+    tabEl.addEventListener("dragstart", (e) => {
+      dragSourceIndex = index;
+      e.dataTransfer.effectAllowed = "move";
+    });
+    tabEl.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    });
+    tabEl.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (dragSourceIndex === null) return;
+      const from = dragSourceIndex;
+      dragSourceIndex = null;
+      reorderTab(from, index);
     });
     if (state.tabs.length > 1) {
       const closeBtn = document.createElement("span");
@@ -74,7 +179,8 @@ function renderTabBar() {
       closeBtn.title = "Close this tab";
       closeBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        closeTab(index);
+        if (state.selected.has(index) && state.selected.size > 1) closeTabs([...state.selected]);
+        else closeTab(index);
       });
       tabEl.appendChild(closeBtn);
     }
@@ -138,7 +244,7 @@ function startRenamingTab(index) {
 
 function resetTabs(mode, id) {
   currentMode = mode;
-  tabState[mode] = { tabs: [{ gameId: id, number: 1, name: null }], activeIndex: 0, nextNumber: 2, closedStack: [] };
+  tabState[mode] = { ...newTabModeState(), tabs: [{ gameId: id, number: 1, name: null }], nextNumber: 2 };
   renderTabBar();
 }
 
@@ -151,7 +257,7 @@ function switchToTab(index) {
       state.activeIndex = index;
       gameId = state.tabs[index].gameId;
       renderTabBar();
-      renderAndMaybeSuggest(s, false);
+      renderAndMaybeSuggest(s, false, false);
     })
     .catch((err) => {
       const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
@@ -169,7 +275,7 @@ function duplicateTab() {
       state.activeIndex = state.tabs.length - 1;
       gameId = s.game_id;
       renderTabBar();
-      renderAndMaybeSuggest(s, false);
+      renderAndMaybeSuggest(s, false, false);
     })
     .catch((err) => {
       const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
@@ -181,28 +287,11 @@ function duplicateTab() {
 // one. Moved to closedStack (capped at MAX_TABS -- see reopenClosedTab)
 // rather than immediately freed on the backend, so Ctrl+Shift+T-style
 // "reopen closed tab" can restore it exactly, undo/redo history and all;
-// only actually evicted once the stack itself overflows.
+// only actually evicted once the stack itself overflows. Just the
+// single-tab case of closeTabs.
 function closeTab(index) {
-  const state = currentTabs();
-  if (state.tabs.length <= 1) return;
-  const [closed] = state.tabs.splice(index, 1);
-  state.closedStack.push(closed);
-  if (state.closedStack.length > MAX_TABS) {
-    const evicted = state.closedStack.shift();
-    Api.closeGame(evicted.gameId).catch(() => {});
-  }
-  if (index !== state.activeIndex) {
-    if (index < state.activeIndex) state.activeIndex--;
-    renderTabBar();
-    return;
-  }
-  state.activeIndex = Math.min(index, state.tabs.length - 1);
-  gameId = state.tabs[state.activeIndex].gameId;
-  suggestionRequestId++;
-  Api.getState(gameId).then((s) => {
-    renderTabBar();
-    renderAndMaybeSuggest(s, false);
-  });
+  if (currentTabs().tabs.length <= 1) return;
+  closeTabs([index]);
 }
 
 // Restores the most recently closed tab (this mode's own -- closedStack
@@ -219,7 +308,7 @@ function reopenClosedTab() {
   Api.getState(gameId)
     .then((s) => {
       renderTabBar();
-      renderAndMaybeSuggest(s, false);
+      renderAndMaybeSuggest(s, false, false);
     })
     .catch((err) => {
       const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
@@ -327,7 +416,11 @@ function trickWinnerSeat(trick, trump) {
 // flipping the toggle can re-highlight instantly without re-simulating;
 // both are cleared on every renderAll so a stale cache from a previous
 // turn's (now-replaced) hand can't be reapplied to the wrong cards.
-let highlightCriterion = "tricks";
+// Reads whichever button settings.js already marked `.active` (a general
+// preference persisted across sessions -- see settings.js's own comment
+// on why it can't just call .click() at its own, earlier point in script
+// load order), falling back to "tricks" if nothing was ever saved.
+let highlightCriterion = document.querySelector("#highlight-toggle .toggle-option.active").dataset.value;
 let lastSuggestions = [];
 let lastHandContainerId = null;
 // The current game's two unknown seats, refreshed every renderAll -- used
@@ -354,6 +447,11 @@ document.querySelectorAll("#highlight-toggle .toggle-option").forEach((button) =
     document.querySelectorAll("#highlight-toggle .toggle-option").forEach((b) => b.classList.remove("active"));
     button.classList.add("active");
     highlightCriterion = button.dataset.value;
+    try {
+      localStorage.setItem("bridge-engine:highlight-toggle", highlightCriterion);
+    } catch (e) {
+      // private window, disabled storage, etc. -- fine to just not persist
+    }
     reapplyHighlight();
   });
 });
@@ -536,12 +634,17 @@ function renderCenterTrick(state) {
 
 // Builds a single trick chip: `cards` is always exactly 4 {seat, card}
 // entries here (renderTricksRow already filters out any trailing partial
-// chunk). `winnerSeatOverride` (optional) skips trickWinnerSeat's own
-// card-string parsing entirely -- needed by a caller (e.g. Suit Combos'
-// single-suit trick history) whose cards all share one cosmetic
-// placeholder suit letter and can include a void, neither of which
-// trickWinnerSeat's real led-suit/trump logic was written to handle.
-function buildOneChip(cards, label, isFuture, trump, onClick, extraClass, winnerSeatOverride) {
+// chunk), in play order -- cards[0] is whoever led, marked with a small
+// dot beside their card. `winnerSeatOverride` (optional) skips
+// trickWinnerSeat's own card-string parsing entirely -- needed by a
+// caller (e.g. Suit Combos' single-suit trick history) whose cards all
+// share one cosmetic placeholder suit letter and can include a void,
+// neither of which trickWinnerSeat's real led-suit/trump logic was
+// written to handle. `compact` (also for Suit Combos) hides the suit
+// symbol, matching its live center-trick's own compact card rendering --
+// the suit there is a meaningless placeholder, so showing it would just
+// be noise.
+function buildOneChip(cards, label, isFuture, trump, onClick, extraClass, winnerSeatOverride, compact) {
   const chip = document.createElement("div");
   chip.className = "trick-chip" + (isFuture ? " trick-chip-future" : "") + (extraClass ? ` ${extraClass}` : "");
   chip.textContent = label;
@@ -551,12 +654,18 @@ function buildOneChip(cards, label, isFuture, trump, onClick, extraClass, winner
   popover.className = "trick-popover";
   const grid = document.createElement("div");
   grid.className = "trick-popover-grid";
-  cards.forEach(({ seat, card }) => {
+  cards.forEach(({ seat, card }, index) => {
     const slot = document.createElement("div");
     slot.className = `trick-slot trick-slot-${seat}`;
-    const cardEl = renderCardElement(card);
+    const cardEl = renderCardElement(card, compact);
     if (seat === winnerSeat) cardEl.classList.add("trick-winner");
     slot.appendChild(cardEl);
+    if (index === 0) {
+      const leaderDot = document.createElement("span");
+      leaderDot.className = "trick-leader-dot";
+      leaderDot.title = "Led this trick";
+      slot.appendChild(leaderDot);
+    }
     grid.appendChild(slot);
   });
   popover.appendChild(grid);
@@ -1064,7 +1173,14 @@ function allOptionsEqual(cardStrs) {
 // shouldn't immediately autoplay it again -- that would make undoing an
 // autoplayed card a no-op. Autoplay only fires for genuinely new positions
 // reached by playing a card (or by turning the checkbox on).
-function renderAndMaybeSuggest(state, allowAutoplay = true) {
+//
+// allowSuggest=false is used by every tab-bookkeeping action (switching,
+// duplicating, closing, reopening) -- none of those reach a genuinely NEW
+// position (the tab being shown was already sitting at whatever position
+// it's at), so re-running a fresh simulation for it every time is pure
+// waste; the next actual play/undo/redo/jump on that tab fetches
+// suggestions again as normal.
+function renderAndMaybeSuggest(state, allowAutoplay = true, allowSuggest = true) {
   renderAll(state);
   showSampleWarning(null);
   hideProgress();
@@ -1083,7 +1199,7 @@ function renderAndMaybeSuggest(state, allowAutoplay = true) {
     return;
   }
 
-  if (state.is_complete || !suggestibleSeatsOf(state).includes(state.curplayer)) return;
+  if (!allowSuggest || state.is_complete || !suggestibleSeatsOf(state).includes(state.curplayer)) return;
 
   const handContainerId = `hand-${seatSuffix(state.curplayer)}`;
   fetchSuggestions(handContainerId);
@@ -1128,6 +1244,13 @@ document.getElementById("undo-card-button").addEventListener("click", () => runH
 document.getElementById("undo-trick-button").addEventListener("click", () => runHistoryAction(Api.undoTrick));
 document.getElementById("redo-card-button").addEventListener("click", () => runHistoryAction(Api.redoCard));
 document.getElementById("redo-trick-button").addEventListener("click", () => runHistoryAction(Api.redoTrick));
+// "Reset" just jumps this tab back to the very start (trick 0) -- like any
+// other jump, it never actually discards anything, so the old line is
+// still there to redo back into afterward if the confirm was a mistake.
+document.getElementById("reset-deal-button").addEventListener("click", () => {
+  if (!confirm("Reset deal?")) return;
+  jumpToTrick(0);
+});
 
 document.getElementById("tricks-needed-input").addEventListener("change", (e) => {
   const value = intOrDefault(e.target.value, null);
@@ -1154,13 +1277,7 @@ function buildEditInfoPanel(seat, panel) {
     .then((info) => {
       panel.innerHTML = "";
 
-      // Same fields as the setup form (suit lengths, HCP range, HCP-in-suit
-      // rows, free text), pre-populated with what's already set for this
-      // seat instead of starting blank -- namespaced under "edit-<seat>" so
-      // these ids don't collide with the setup form's own "e"/"w" fields,
-      // which stay in the DOM (just hidden) once a hand is underway.
-      buildConstraintFields(panel, idPrefix, seat, info);
-
+      // "Known cards" first, matching the setup form's own field order.
       const knownRow = document.createElement("div");
       knownRow.className = "known-cards-row";
       const knownLabel = document.createElement("label");
@@ -1181,6 +1298,13 @@ function buildEditInfoPanel(seat, panel) {
       }
       knownRow.append(knownLabel, knownInput);
       panel.appendChild(knownRow);
+
+      // Same fields as the setup form (suit lengths, HCP range, HCP-in-suit
+      // rows, free text), pre-populated with what's already set for this
+      // seat instead of starting blank -- namespaced under "edit-<seat>" so
+      // these ids don't collide with the setup form's own "e"/"w" fields,
+      // which stay in the DOM (just hidden) once a hand is underway.
+      buildConstraintFields(panel, idPrefix, seat, info);
 
       const errorEl = document.createElement("div");
       errorEl.className = "field-error";

@@ -738,6 +738,11 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .hand-tab:hover { color: var(--ink); }
 .hand-tab.active { color: var(--accent); border-color: var(--accent); }
+/* Shift+click range selection (for bulk-close via any selected tab's ×) --
+   a distinct fill rather than reusing .active's own border-only treatment,
+   so a selected-but-not-active tab is still tellable apart from the
+   actually-displayed one. */
+.hand-tab.selected { background: var(--bg); border-color: var(--muted); }
 /* nowrap, not truncated -- a renamed tab (capped at 20 characters) is
    meant to always show in full, so the tab itself grows to fit rather
    than ellipsizing. */
@@ -1099,11 +1104,27 @@ input[type="text"], input[type="number"], select, textarea {
   justify-items: center;
   align-items: center;
 }
-.trick-slot { width: 27px; height: 36px; }
+.trick-slot { width: 27px; height: 36px; position: relative; }
 .trick-slot-N { grid-area: tn; }
 .trick-slot-E { grid-area: te; }
 .trick-slot-S { grid-area: ts; }
 .trick-slot-W { grid-area: tw; }
+
+/* Marks whichever seat led the trick (see buildOneChip), positioned just
+   outside that seat's own slot, pointing away from the compass center --
+   e.g. North's dot sits just above its card, matching the seat's own
+   position in the layout. */
+.trick-leader-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.trick-slot-N .trick-leader-dot { top: -9px; left: 50%; transform: translateX(-50%); }
+.trick-slot-S .trick-leader-dot { bottom: -9px; left: 50%; transform: translateX(-50%); }
+.trick-slot-W .trick-leader-dot { left: -9px; top: 50%; transform: translateY(-50%); }
+.trick-slot-E .trick-leader-dot { right: -9px; top: 50%; transform: translateY(-50%); }
 
 /* --- Trick history (hover a chip to see the order cards were played) --- */
 
@@ -1157,7 +1178,9 @@ input[type="text"], input[type="number"], select, textarea {
   background: white;
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 8px;
+  /* Wide enough to fit .trick-leader-dot's outward-pointing dots (9px past
+     each edge of the compass grid) without clipping any of the 4 sides. */
+  padding: 14px;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
   z-index: 10;
 }
@@ -1275,6 +1298,14 @@ input[type="text"], input[type="number"], select, textarea {
   border-radius: 8px;
   padding: 10px;
   min-width: 260px;
+  /* Explicit, not relying on an absolutely-positioned element's own
+     implicit shrink-to-fit default -- the "HCP in a suit" row (label +
+     suit picker + two number inputs + remove button, none of which are
+     allowed to shrink) is wider than min-width alone, and per
+     UI_REQUIREMENTS.md's own established pattern, width:max-content
+     before any width-dependent layout is what actually guarantees the
+     box always grows to fit its own widest row instead of clipping it. */
+  width: max-content;
   text-align: left;
 }
 #seat-west .edit-info-panel { right: 100%; margin-right: 6px; }
@@ -1596,8 +1627,6 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-line-field .custom-select { width: auto; min-width: 44px; }
 .sc-line-field .custom-select-trigger { text-align: center; }
 .sc-line-field .custom-select-list li { text-align: center; }
-#sc-play-undo-button:disabled, #sc-play-redo-button:disabled,
-#sc-play-undo-trick-button:disabled, #sc-play-redo-trick-button:disabled { opacity: 0.4; cursor: default; }
 .sc-play-tricks { font-weight: 600; }
 .sc-play-turn-label { font-weight: 600; min-height: 1.2em; }
 .sc-play-hand-label { font-weight: 600; color: var(--muted); margin-bottom: 4px; text-align: center; }

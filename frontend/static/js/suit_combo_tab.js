@@ -1022,7 +1022,7 @@ function scRenderTrickHistory(session) {
   session.tricksHistory.forEach((trick, idx) => {
     const popoverCards = trick.cards.filter((tc) => tc.card !== "(void)").map((tc) => ({ seat: tc.seat, card: "S" + tc.card }));
     container.appendChild(
-      buildOneChip(popoverCards, String(idx + 1), false, null, () => scJumpToHistoryIndex(session, idx * 4), undefined, trick.winnerSeat)
+      buildOneChip(popoverCards, String(idx + 1), false, null, () => scJumpToHistoryIndex(session, idx * 4), undefined, trick.winnerSeat, true)
     );
   });
 }
@@ -1031,7 +1031,7 @@ function scRenderPlaySession() {
   const session = scPlaySession;
   const { sc, seeder } = session;
 
-  document.getElementById("sc-play-tricks").textContent = `N/S: ${session.nsTricksWon}, E/W: ${session.tricksHistory.length - session.nsTricksWon}`;
+  document.getElementById("sc-play-tricks").textContent = `NS ${session.nsTricksWon} – EW ${session.tricksHistory.length - session.nsTricksWon}`;
   scRenderCenterTrick(session);
   scRenderTrickHistory(session);
   scRenderSplitsDetail();

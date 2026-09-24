@@ -1,34 +1,22 @@
-// Persists a small set of general "preference" fields (sample counts, and
-// the last-used contract level/strain/declarer/opening-leader) across
-// sessions via localStorage, so they don't reset to the form defaults
-// every time the app starts. Deliberately does NOT persist hands or
-// per-seat constraints -- those describe whatever specific deal you're
-// currently working on, not a general preference, and auto-filling them
-// on a fresh launch would be surprising more often than useful.
+// Persists a small set of general "preference" fields (simulation sample
+// counts and the autoplay-singletons checkbox) across sessions via
+// localStorage, so they don't reset to the form defaults every time the
+// app starts. Deliberately does NOT persist hands, per-seat constraints,
+// or contract info (level/strain/declarer/opening-leader) -- those
+// describe whatever specific deal you're currently working on (or, for
+// the contract fields, are just a common starting default -- 3NT -- not
+// a remembered preference), and auto-filling them on a fresh launch would
+// be surprising more often than useful.
 //
 // Restoring happens here as the FIRST tab-specific script (loaded right
 // after api.js, before table.js/setup.js/opening_lead.js/defense.js) by
 // writing directly onto each field's underlying value/checked property.
-// For the custom-select dropdowns (contract level/strain/declarer/opening
-// leader), that's enough on its own: setup.js/opening_lead.js/defense.js
-// call initCustomSelect(...) on the underlying native <select> AFTER this
-// runs, and initCustomSelect's own init-time sync (setValue(nativeSelect
-// .value, false)) picks up the restored value automatically -- this file
-// never needs to touch the visible dropdown UI itself.
 
 const SETTINGS_STORAGE_PREFIX = "bridge-engine:";
 
 const PERSISTED_FIELDS = [
-  { id: "contract-level", type: "value" },
-  { id: "contract-strain", type: "value" },
-  { id: "on-lead", type: "value" },
   { id: "num-samples", type: "value" },
-  { id: "ol-contract-level", type: "value" },
-  { id: "ol-contract-strain", type: "value" },
   { id: "ol-num-samples", type: "value" },
-  { id: "df-contract-level", type: "value" },
-  { id: "df-contract-strain", type: "value" },
-  { id: "df-declarer", type: "value" },
   { id: "df-num-samples", type: "value" },
   { id: "autoplay-singletons-checkbox", type: "checked" },
 ];
@@ -68,3 +56,27 @@ document.addEventListener("change", (e) => {
     // private window, disabled storage, etc. -- fine to just not persist
   }
 });
+
+// The "highlight card with highest: expected tricks / make chance" toggle
+// is a genuine general preference too (how you like suggestions
+// displayed, not anything about a specific deal), but it's a plain
+// button group (table.js's #highlight-toggle .toggle-option), not a
+// native form control -- so it's restored/persisted separately from the
+// generic PERSISTED_FIELDS list above. Only the `.active` class is
+// applied here (table.js hasn't attached its own click listener yet at
+// this point in script load order, so a real .click() would do nothing);
+// table.js's own `highlightCriterion` reads whichever button already has
+// `.active` at its own init time, same split-responsibility pattern the
+// custom-select dropdowns already use elsewhere in this file.
+try {
+  const storedHighlight = localStorage.getItem(settingsStorageKey("highlight-toggle"));
+  if (storedHighlight) {
+    const target = document.querySelector(`#highlight-toggle .toggle-option[data-value="${storedHighlight}"]`);
+    if (target) {
+      document.querySelectorAll("#highlight-toggle .toggle-option").forEach((b) => b.classList.remove("active"));
+      target.classList.add("active");
+    }
+  }
+} catch (e) {
+  // private window, disabled storage, etc.
+}

@@ -1621,12 +1621,8 @@ input[type="text"], input[type="number"], select, textarea {
    comparable at a glance. */
 .sc-split-row-dead { opacity: 0.35; }
 
-/* Interactive "play it out" view. No `display` rule on .sc-play-summary --
-   toggled via `hidden` in JS, and per the UI_REQUIREMENTS.md [hidden]
-   gotcha, a class that sets `display` always overrides `[hidden]`'s UA
-   default; a <p> with no display rule sidesteps needing an explicit
-   override (same pattern as .tab-panel/.ol-results). .sc-play itself is
-   no longer separately hidden -- it shows whenever .sc-analysis does. */
+/* Interactive "play it out" view. .sc-play itself is no longer separately
+   hidden -- it shows whenever .sc-analysis does. */
 .sc-play { max-width: 1120px; margin: 20px auto 0; }
 .sc-play-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sc-line-field { display: flex; align-items: center; gap: 6px; margin: 0; }
@@ -1634,7 +1630,8 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-line-field .custom-select { width: auto; min-width: 44px; }
 .sc-line-field .custom-select-trigger { text-align: center; }
 .sc-line-field .custom-select-list li { text-align: center; }
-#sc-play-undo-button:disabled, #sc-play-redo-button:disabled { opacity: 0.4; cursor: default; }
+#sc-play-undo-button:disabled, #sc-play-redo-button:disabled,
+#sc-play-undo-trick-button:disabled, #sc-play-redo-trick-button:disabled { opacity: 0.4; cursor: default; }
 .sc-play-tricks { font-weight: 600; }
 .sc-play-turn-label { font-weight: 600; min-height: 1.2em; }
 .sc-play-hand-label { font-weight: 600; color: var(--muted); margin-bottom: 4px; text-align: center; }
@@ -1654,7 +1651,6 @@ input[type="text"], input[type="number"], select, textarea {
   font-weight: 700;
 }
 .sc-play-defender-btn:hover { background: #eef6ef; }
-.sc-play-summary { font-weight: 600; color: var(--make-high); }
 
 /* Cardinal "play it out" compass -- North/South centered above/below,
    West's defender options to the left, East's to the right, played cards

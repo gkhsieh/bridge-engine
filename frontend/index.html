@@ -496,7 +496,7 @@
         </label>
         <div class="field-error" id="sc-south-error"></div>
 
-        <p class="hint">Enter the cards held in one suit only.</p>
+        <p class="hint">Enter the cards held in one suit only. Use spot cards as low as possible to reduce computation time (e.g. 432 instead of 753).</p>
       </fieldset>
 
       <div class="setup-error" id="sc-setup-error"></div>
@@ -524,8 +524,10 @@
               <span class="field-label">Line</span>
               <span id="sc-line-select-container"></span>
             </div>
-            <button type="button" id="sc-play-undo-button">Undo</button>
-            <button type="button" id="sc-play-redo-button">Redo</button>
+            <button type="button" id="sc-play-undo-trick-button">Undo trick</button>
+            <button type="button" id="sc-play-undo-button">Undo card</button>
+            <button type="button" id="sc-play-redo-button">Redo card</button>
+            <button type="button" id="sc-play-redo-trick-button">Redo trick</button>
             <button type="button" id="sc-play-reset-button">Reset</button>
           </div>
           <p class="sc-play-tricks" id="sc-play-tricks"></p>
@@ -559,8 +561,6 @@
           </div>
 
           <div class="tricks-row" id="sc-tricks-row"></div>
-
-          <p class="sc-play-summary" id="sc-play-summary" hidden></p>
         </div>
 
         <div class="sc-line-tree-panel" id="sc-line-tree-panel">

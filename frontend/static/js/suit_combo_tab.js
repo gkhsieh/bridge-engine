@@ -417,7 +417,7 @@ let scSplitsSort = { column: "natural", direction: "asc" };
 // while "updated" has no value for them at all (shown as "-"), so they
 // always sink to the bottom regardless of direction rather than
 // flip-flopping to the top on a "desc" click.
-function scSortedSplitIndices(sc, liveIdxSet) {
+function scSortedSplitIndices(sc, liveIdxSet, rows) {
   const indices = sc.splits.map((_, i) => i);
   const dir = scSplitsSort.direction === "desc" ? -1 : 1;
   if (scSplitsSort.column === "natural") {
@@ -430,6 +430,15 @@ function scSortedSplitIndices(sc, liveIdxSet) {
       if (aLive !== bLive) return aLive ? -1 : 1;
       return aLive ? dir * (sc.prob[a] - sc.prob[b]) : 0;
     });
+    return indices;
+  }
+  if (scSplitsSort.column.startsWith("line:")) {
+    // A Line's own trick count is well-defined for every split regardless
+    // of live/dead status (it doesn't depend on what's actually been
+    // played), so unlike "updated" there's no separate dead-splits rule
+    // here -- ordinary numeric sort, same as "prob".
+    const line = rows[Number(scSplitsSort.column.slice(5))].line;
+    indices.sort((a, b) => dir * (line[a] - line[b]));
     return indices;
   }
   indices.sort((a, b) => dir * (sc.prob[a] - sc.prob[b]));
@@ -473,7 +482,7 @@ function scRenderSplitsDetail() {
       if (scSplitsSort.column === column) {
         scSplitsSort.direction = scSplitsSort.direction === "asc" ? "desc" : "asc";
       } else {
-        scSplitsSort = { column, direction: SORT_DEFAULT_DIRECTION[column] };
+        scSplitsSort = { column, direction: SORT_DEFAULT_DIRECTION[column] || "desc" };
       }
       scRenderSplitsDetail();
     });
@@ -485,15 +494,13 @@ function scRenderSplitsDetail() {
   const headRow = document.createElement("tr");
   headRow.append(sortableTh("Split (West - East)", "natural"), sortableTh("Probability", "prob"), sortableTh("Updated probability", "updated"));
   rows.forEach((row, displayIndex) => {
-    const th = document.createElement("th");
-    th.textContent = scLineLabel(displayIndex);
-    headRow.appendChild(th);
+    headRow.appendChild(sortableTh(scLineLabel(displayIndex), `line:${displayIndex}`));
   });
   thead.appendChild(headRow);
 
   const tbody = document.getElementById("sc-splits-body");
   tbody.innerHTML = "";
-  scSortedSplitIndices(sc, liveIdxSet).forEach((splitIndex) => {
+  scSortedSplitIndices(sc, liveIdxSet, rows).forEach((splitIndex) => {
     const split = sc.splits[splitIndex];
     const tr = document.createElement("tr");
     const isLive = !liveIdxSet || liveIdxSet.has(splitIndex);
@@ -771,8 +778,39 @@ function scRedo() {
   scRenderPlaySession();
 }
 
+// The largest trick-boundary (a multiple of 4) strictly before `turn` --
+// e.g. 6 (mid-trick 2) and 8 (right at trick 3's own boundary) both go to
+// 4, since both cases mean "undo back to before the last full trick you
+// were working on." Shared by the Undo trick button and a trick-history
+// chip's own "jump to before this trick" (scRenderTrickHistory already
+// computes idx*4 directly, an equivalent special case of this same rule).
+function scTrickBoundaryBack(turn) {
+  return Math.max(0, Math.floor((turn - 1) / 4) * 4);
+}
+
+// The smallest trick-boundary strictly after `turn`, capped at maxTurn
+// (session.history's own last recorded turn -- Redo trick can't jump past
+// what redo history actually has).
+function scTrickBoundaryForward(turn, maxTurn) {
+  return Math.min(maxTurn, (Math.floor(turn / 4) + 1) * 4);
+}
+
+function scUndoTrick() {
+  const session = scPlaySession;
+  if (!session) return;
+  scJumpToHistoryIndex(session, scTrickBoundaryBack(session.turn));
+}
+
+function scRedoTrick() {
+  const session = scPlaySession;
+  if (!session) return;
+  scJumpToHistoryIndex(session, scTrickBoundaryForward(session.turn, session.history.length - 1));
+}
+
 document.getElementById("sc-play-undo-button").addEventListener("click", scUndo);
 document.getElementById("sc-play-redo-button").addEventListener("click", scRedo);
+document.getElementById("sc-play-undo-trick-button").addEventListener("click", scUndoTrick);
+document.getElementById("sc-play-redo-trick-button").addEventListener("click", scRedoTrick);
 
 // Walks the currently-selected Line's own tree (line_narratives' output,
 // same shape LineTree builds) down exactly what's been played so far --
@@ -993,31 +1031,30 @@ function scRenderPlaySession() {
   const session = scPlaySession;
   const { sc, seeder } = session;
 
-  document.getElementById("sc-play-tricks").textContent = `North/South tricks: ${session.nsTricksWon}`;
+  document.getElementById("sc-play-tricks").textContent = `N/S: ${session.nsTricksWon}, E/W: ${session.tricksHistory.length - session.nsTricksWon}`;
   scRenderCenterTrick(session);
   scRenderTrickHistory(session);
   scRenderSplitsDetail();
   scRenderLineTreePanel(session);
   document.getElementById("sc-play-undo-button").disabled = session.historyIndex <= 0;
   document.getElementById("sc-play-redo-button").disabled = session.historyIndex >= session.history.length - 1;
+  document.getElementById("sc-play-undo-trick-button").disabled = scTrickBoundaryBack(session.turn) === session.historyIndex;
+  document.getElementById("sc-play-redo-trick-button").disabled =
+    scTrickBoundaryForward(session.turn, session.history.length - 1) === session.historyIndex;
 
   const westPanel = document.getElementById("sc-play-defender-options-west");
   const eastPanel = document.getElementById("sc-play-defender-options-east");
-  const summaryPanel = document.getElementById("sc-play-summary");
   const turnLabel = document.getElementById("sc-play-turn-label");
 
   if (session.turn >= 4 * seeder.tricks_total) {
     westPanel.innerHTML = "";
     eastPanel.innerHTML = "";
     turnLabel.textContent = "";
-    summaryPanel.hidden = false;
-    summaryPanel.textContent = `Hand complete -- North/South won ${session.nsTricksWon} of ${seeder.tricks_total} relevant tricks.`;
     scRenderDeclarerHand("north", session, null);
     scRenderDeclarerHand("south", session, null);
     scUpdateCompassColumnWidth();
     return;
   }
-  summaryPanel.hidden = true;
 
   const position = session.turn % 4;
   const valueFn = scPlayValueFn(sc);

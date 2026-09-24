@@ -1196,31 +1196,28 @@ function line_narratives(sc, lines) {
 // Walks a Line's own tree (from line_narratives, same shape LineTree
 // builds) down the EXACT sequence of groups actually played so far in an
 // interactive session (`plays[0..uptoTurn-1]`, -1 for a void discard --
-// the same encoding the interactive session already records), returning
-// the node at the current position, or `null` once the actual play has
-// departed from every branch this Line's tree anticipated (the user
-// choosing a different card than the Line recommends, or a defender
-// showing a card the Line's own tree never explored for THIS trick
-// target). Used to decide which single card, if any, the currently
-// selected Line recommends next (see suit_combo_tab.js) -- once null, the
-// Line simply has no opinion at this position rather than guessing.
-// Returns the tree node at `uptoTurn`, `null` if the actual play has
-// departed from every branch this Line's tree anticipated (a genuine
-// off-tree event), or the string "secured" if the tree itself ended
-// EARLY, before uptoTurn -- LineTree.check_p1 returns null once every
-// still-relevant split's own target has already been met (see its own
-// comment: "no more relevant tricks -- the rest play out automatically"),
-// which means this Line's whole goal is already guaranteed no matter what
-// happens next, not that the Line has nothing to say. Distinguishing the
-// two matters for the caller's own message (see scRecommendedPlay) --
-// confirmed directly this is a real, reachable case, not a rare edge
-// case: AT42 opposite 953's own top line secures its target after just
-// two tricks along a perfectly plausible defensive sequence, while two
-// more tricks of the hand remain to be played out.
+// the same encoding the interactive session already records). Returns:
+// - the tree node at `uptoTurn`, if the whole path matched a real branch;
+// - `null` if the actual play has departed from every branch this Line's
+//   tree anticipated (a genuine off-tree event: the user chose a
+//   different card than the Line recommends, or a defender showed a card
+//   the Line's own tree never explored for this trick target);
+// - the string "moot" if the tree itself ended EARLY, before uptoTurn.
+//   LineTree.check_p1 returns null once every split still consistent
+//   with this path has ALREADY MET ITS OWN TARGET IN THIS LINE'S VECTOR
+//   (see its own comment: "no more relevant tricks -- the rest play out
+//   automatically") -- that target can be as low as 1, so this does NOT
+//   mean the Line's own headline goal (e.g. "2 tricks") is guaranteed; it
+//   means these specific splits were never being asked for more than
+//   they've already given, so nothing this Line still tracks depends on
+//   what gets played from here. Confirmed directly this is a real,
+//   reachable case, not a rare edge case: AT42 opposite 953's own top
+//   line reaches this point after only one trick along a perfectly
+//   plausible defensive sequence, well before a second trick is secure.
 function lineTreeAt(tree, plays, uptoTurn) {
   let node = tree;
   for (let turn = 0; turn < uptoTurn; ++turn) {
-    if (node === null) return "secured";
+    if (node === null) return "moot";
     const played = plays[turn];
     // NS's second card being void (turn%4===2) is the one case LineTree
     // itself doesn't represent as a node at all -- check_p3 transparently
@@ -1237,5 +1234,5 @@ function lineTreeAt(tree, plays, uptoTurn) {
       node = branch.next;
     }
   }
-  return node === null ? "secured" : node;
+  return node === null ? "moot" : node;
 }

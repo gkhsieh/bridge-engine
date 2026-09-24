@@ -1580,7 +1580,6 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-splits-panel h3 { margin-top: 0; }
 
 .sc-results { margin: 20px auto 0; max-width: 1120px; }
-.sc-results-summary { font-size: 0.85rem; color: var(--muted); margin: 4px 0 12px; }
 .sc-results-table td.ol-set-cell { font-weight: 600; }
 
 /* A split no longer consistent with what's been played in the interactive
@@ -1603,7 +1602,7 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-play-tricks { font-weight: 600; }
 .sc-play-turn-label { font-weight: 600; min-height: 1.2em; }
 .sc-play-hand-label { font-weight: 600; color: var(--muted); margin-bottom: 4px; text-align: center; }
-.sc-play-cards { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-height: 44px; }
+.sc-play-cards { display: flex; gap: 6px; justify-content: center; min-height: 44px; }
 .sc-play-defender-btn {
   padding: 6px 10px;
   border: 1px solid var(--border);
@@ -1622,23 +1621,32 @@ input[type="text"], input[type="number"], select, textarea {
    `margin:0 auto` per UI_REQUIREMENTS.md #2 -- a grid container's
    `width:auto` fills its parent regardless of what its tracks actually
    need, so sizing to content first is what makes centering correct.
-   West/East columns are a FIXED width (not dynamically measured, unlike
-   Declaring's own --seat-column-width): a defender's own outstanding
-   group(s) are small and bounded (realistically well under a dozen
-   cards), so .sc-play-cards is allowed to WRAP onto a second row within
-   this fixed column instead of growing the column to fit everything on
-   one line. This matters because a GROWING column, even when kept equal
-   between West and East, can push the whole compass wider than
-   #setup-view's own max-width (1120px), which flips `margin: 0 auto`
-   from centered to left-aligned (the standard over-constrained-margin
-   fallback) -- confirmed directly this made North/South visibly jump
-   sideways exactly when a defender's options row got wide enough to
-   cross that threshold, even though the two columns stayed equal to each
-   other throughout. A fixed, bounded column width sidesteps the
-   threshold entirely instead of chasing it. */
+   West/East columns share ONE computed width (--sc-seat-column-width, set
+   in scUpdateCompassColumnWidth in suit_combo_tab.js, the same pattern as
+   Declaring's own --seat-column-width/updateCompassColumnWidth) -- without
+   this, whichever side has more defender-option cards on screen gets a
+   wider column than the other, and since a bare 1fr center column just
+   fills whatever's left between two UNEQUAL side columns, North/South
+   would visibly shift toward whichever side had fewer cards.
+   .sc-compass-wrapper (the actual parent element here) breaks out of
+   #setup-view's own max-width (1120px) to span the full viewport width --
+   without it, a wide-enough defender-options row could push the whole
+   compass past that cap, flipping `margin: 0 auto` from centered to
+   left-aligned (the standard over-constrained-margin fallback) --
+   confirmed directly this made North/South visibly jump sideways exactly
+   when a defender's options row crossed that threshold, even with the
+   two columns already kept equal to each other. See .sc-compass-wrapper's
+   own comment for why a full-bleed wrapper, not a wider #setup-view, is
+   the fix (the other 3 tabs' setup forms want to stay narrow). */
+.sc-compass-wrapper {
+  width: 100vw;
+  position: relative;
+  left: 50%;
+  margin-left: -50vw;
+}
 .sc-compass {
   display: grid;
-  grid-template-columns: 190px 1fr 190px;
+  grid-template-columns: var(--sc-seat-column-width, 110px) 1fr var(--sc-seat-column-width, 110px);
   grid-template-areas:
     ".    north  ."
     "west center east"
@@ -1653,6 +1661,20 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-seat-south { grid-area: south; }
 .sc-seat-west { grid-area: west; justify-self: stretch; }
 .sc-seat-east { grid-area: east; justify-self: stretch; }
+/* A defender's candidate cards sit in a single row (never wrapped, per
+   UI_REQUIREMENTS.md #1 -- cards are never squished, scrolled, or forced
+   to wrap to be seen), anchored toward the compass's own center and
+   growing outward as more cards are offered -- West's row hugs its right
+   edge (nearest North/South) and grows leftward; East's hugs its left
+   edge and grows rightward. width:max-content shrink-wraps the row to
+   its own content within the stretched seat box (needed both for this
+   anchoring via margin, and so scUpdateCompassColumnWidth's own
+   scrollWidth measurement reflects actual content rather than the
+   currently-applied column width -- the same runaway-feedback risk
+   UI_REQUIREMENTS.md #8 documents for Declaring's .suit-row). */
+.sc-play-cards { width: max-content; }
+#sc-play-defender-options-west { margin-left: auto; }
+#sc-play-defender-options-east { margin-right: auto; }
 
 .sc-center-trick {
   grid-area: center;

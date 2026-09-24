@@ -253,9 +253,7 @@ function scRenderResults(sc, lc, lines) {
   });
 
   scLastAnalysis = { sc, lines, rows };
-  document.getElementById("sc-results-summary").textContent =
-    `${sc.groups.reduce((n, g) => n + g[2], 0)} outstanding card${sc.groups.reduce((n, g) => n + g[2], 0) === 1 ? "" : "s"}, ` +
-    `${sc.splits.length} possible split${sc.splits.length === 1 ? "" : "s"}, ${lines.length} line${lines.length === 1 ? "" : "s"} to compare.`;
+  document.getElementById("sc-splits-heading").textContent = `Possible splits (${sc.splits.length})`;
   document.getElementById("sc-analysis").hidden = false;
   scPopulateLineSelect();
   // "Play it out" is always shown once analysis completes (see
@@ -568,28 +566,28 @@ document.getElementById("sc-line-select").addEventListener("change", (e) => {
 // branch that Line's own tree anticipated), or if it isn't a declarer
 // decision point at all.
 // Returns `{player, group}` for the one card the selected Line
-// recommends, `{secured: true}` if that Line's whole goal is already
-// guaranteed from here regardless of what's played (see lineTreeAt's own
-// comment on why this is common, not a rare edge case), or `null` if it's
-// a genuine off-tree position (or not a declarer decision point at all).
+// recommends, `{moot: true}` if that Line no longer tracks anything for
+// the splits still consistent with this path -- NOT that its headline
+// goal is guaranteed, see lineTreeAt's own comment -- or `null` if it's a
+// genuine off-tree position (or not a declarer decision point at all).
 function scRecommendedPlay(session) {
   if (session.turn % 4 !== 0 && session.turn % 4 !== 2) return null;
   const row = scLastAnalysis.rows[session.selectedLineIdx];
   if (!row || !row.narrative.tree) return null;
   const node = lineTreeAt(row.narrative.tree, session.plays, session.turn);
-  if (node === "secured") return { secured: true };
+  if (node === "moot") return { moot: true };
   if (!node || node.type !== "lead") return null;
   return { player: node.player, group: node.group };
 }
 
-// A short note appended to the turn label once the SELECTED Line's own
-// goal is already guaranteed no matter what's played from here (see
-// lineTreeAt's own comment) -- without this, the recommendation simply
-// disappearing partway through a hand that still has tricks left to play
-// reads as a bug, not as "you've already secured this line's target."
-function scLineSecuredSuffix(session) {
+// A short note appended to the turn label once the SELECTED Line no
+// longer tracks anything for this path (see lineTreeAt's own comment) --
+// without this, the recommendation simply disappearing partway through a
+// hand that still has tricks left to play reads as a bug, not as "this
+// Line doesn't care which of these you play."
+function scLineMootSuffix(session) {
   const recommended = scRecommendedPlay(session);
-  return recommended && recommended.secured ? ` (${scLineLabel(session.selectedLineIdx)}'s goal is already secured)` : "";
+  return recommended && recommended.moot ? ` (${scLineLabel(session.selectedLineIdx)} doesn't need anything more here -- play any card)` : "";
 }
 
 // Called after every play (declarer or defender) -- if that just completed
@@ -671,7 +669,11 @@ function scRenderDeclarerHand(seatKey, session, candidates) {
       if (byGroup.has(g)) {
         el.classList.add("clickable");
         el.addEventListener("click", () => scPlayDeclarerCard(g, player, rank));
-        if (recommended && recommended.player === player && recommended.group === g) {
+        // Once the selected Line no longer tracks anything for this path
+        // (see lineTreeAt's own comment), every legal card is equally
+        // fine -- highlight all of them, not none.
+        const matchesRecommendedGroup = recommended && recommended.player === player && recommended.group === g;
+        if ((recommended && recommended.moot) || matchesRecommendedGroup) {
           el.classList.add("recommended");
         }
       } else {
@@ -713,7 +715,7 @@ function scRenderDefenderOptions(session, candidates, player, seatKey) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "sc-play-defender-btn";
-      btn.textContent = "No card (void)";
+      btn.textContent = "-";
       btn.addEventListener("click", () => scPlayDefenderCard(-1, player, c.legalFor));
       container.appendChild(btn);
       return;
@@ -755,7 +757,7 @@ function scRenderPlaySession() {
   const session = scPlaySession;
   const { sc, seeder } = session;
 
-  document.getElementById("sc-play-tricks").textContent = `North/South tricks so far: ${session.nsTricksWon}`;
+  document.getElementById("sc-play-tricks").textContent = `North/South tricks: ${session.nsTricksWon}`;
   scRenderCenterTrick(session);
   scRenderSplitsDetail();
   document.getElementById("sc-play-undo-button").disabled = session.historyIndex <= 0;
@@ -774,6 +776,7 @@ function scRenderPlaySession() {
     summaryPanel.textContent = `Hand complete -- North/South won ${session.nsTricksWon} of ${seeder.tricks_total} relevant tricks.`;
     scRenderDeclarerHand("north", session, null);
     scRenderDeclarerHand("south", session, null);
+    scUpdateCompassColumnWidth();
     return;
   }
   summaryPanel.hidden = true;
@@ -785,7 +788,7 @@ function scRenderPlaySession() {
   if (position === 0) {
     westPanel.innerHTML = "";
     eastPanel.innerHTML = "";
-    turnLabel.textContent = "Lead a card from either hand:" + scLineSecuredSuffix(session);
+    turnLabel.textContent = "Lead a card from either hand:" + scLineMootSuffix(session);
     const candidates = seeder.evaluate_candidates(0, session.liveSplits, session.turn, null, valueFn, start);
     scRenderDeclarerHand("north", session, candidates.filter((c) => c.player === 0));
     scRenderDeclarerHand("south", session, candidates.filter((c) => c.player === 1));
@@ -805,7 +808,7 @@ function scRenderPlaySession() {
       scRenderPlaySession();
       return;
     }
-    turnLabel.textContent = `${player === 0 ? "North" : "South"} plays:` + scLineSecuredSuffix(session);
+    turnLabel.textContent = `${player === 0 ? "North" : "South"} plays:` + scLineMootSuffix(session);
     scRenderDeclarerHand(player === 0 ? "north" : "south", session, candidates);
     scRenderDeclarerHand(player === 0 ? "south" : "north", session, null);
   } else {
@@ -820,6 +823,23 @@ function scRenderPlaySession() {
     scRenderDeclarerHand("north", session, null);
     scRenderDeclarerHand("south", session, null);
   }
+  scUpdateCompassColumnWidth();
+}
+
+// Keeps West's and East's compass columns the SAME width regardless of
+// whose turn it actually is (see .sc-compass's own CSS comment for why
+// unequal columns visibly shift North/South sideways) -- the shared width
+// is whichever side's defender-options row currently needs more room, so
+// it shrinks back down once neither side has a wide row on screen. Safe
+// to grow arbitrarily wide now that .sc-compass-wrapper breaks out of
+// #setup-view's own max-width (see its own CSS comment) -- a wide value
+// here no longer risks flipping the compass from centered to
+// left-aligned the way it did before that fix.
+function scUpdateCompassColumnWidth() {
+  const west = document.getElementById("sc-play-defender-options-west");
+  const east = document.getElementById("sc-play-defender-options-east");
+  const columnWidth = Math.max(110, west.scrollWidth, east.scrollWidth);
+  document.querySelector(".sc-compass").style.setProperty("--sc-seat-column-width", `${columnWidth}px`);
 }
 
 document.getElementById("sc-play-reset-button").addEventListener("click", scStartPlaySession);

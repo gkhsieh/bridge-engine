@@ -22,7 +22,7 @@
       <button type="button" class="mode-tab active" data-tab="declaring" role="tab" aria-selected="true">Declaring</button>
       <button type="button" class="mode-tab" data-tab="opening-lead" role="tab" aria-selected="false">Opening Lead</button>
       <button type="button" class="mode-tab" data-tab="defense" role="tab" aria-selected="false">Defense</button>
-      <button type="button" class="mode-tab" data-tab="suit-combos" role="tab" aria-selected="false">Suit Combos</button>
+      <button type="button" class="mode-tab" data-tab="suit-combos" role="tab" aria-selected="false">Suit Combination</button>
     </div>
 
     <div class="tab-panel" id="declaring-tab-panel" data-tab-panel="declaring">
@@ -496,13 +496,11 @@
         </label>
         <div class="field-error" id="sc-south-error"></div>
 
-        <p class="hint">Enter the cards held in ONE suit only (e.g. <code>AQT9</code>), not a full
-          hand -- ranks: 2-9, T, J, Q, K, A. Whatever's left is assumed split between the other two
-          hands with no further information.</p>
+        <p class="hint">Enter the cards held in one suit only.</p>
       </fieldset>
 
       <div class="setup-error" id="sc-setup-error"></div>
-      <button type="submit" id="sc-analyze-button" class="sc-start-button">Start analysis</button>
+      <button type="submit" id="sc-analyze-button" class="sc-start-button">Analyze suit combination</button>
       <span class="sc-analyzing-label" id="sc-analyzing-label" hidden>Analyzing...</span>
     </form>
 
@@ -511,7 +509,6 @@
     <div class="sc-analysis" id="sc-analysis" hidden>
         <div class="sc-results" id="sc-results">
           <h3>Suit combination analysis</h3>
-          <p class="sc-results-summary" id="sc-results-summary"></p>
           <div class="ol-table-scroll">
             <table class="ol-results-table sc-results-table">
               <thead id="sc-results-head"></thead>
@@ -534,6 +531,7 @@
           <p class="sc-play-tricks" id="sc-play-tricks"></p>
           <p class="sc-play-turn-label" id="sc-play-turn-label"></p>
 
+          <div class="sc-compass-wrapper">
           <div class="sc-compass">
             <div class="sc-seat sc-seat-north" id="sc-play-hand-north">
               <div class="sc-play-hand-label">North</div>
@@ -558,12 +556,13 @@
               <div class="sc-play-cards" id="sc-play-cards-south"></div>
             </div>
           </div>
+          </div>
 
           <p class="sc-play-summary" id="sc-play-summary" hidden></p>
         </div>
 
         <div class="sc-splits-panel">
-          <h3>Every possible split</h3>
+          <h3 id="sc-splits-heading">Possible splits</h3>
           <div class="ol-table-scroll">
             <table class="ol-results-table sc-splits-table">
               <thead id="sc-splits-head"></thead>

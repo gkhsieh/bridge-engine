@@ -287,7 +287,8 @@ let dfPendingExampleTabName = null;
 // Captures every field's raw current value, same reasoning/shape as
 // setup.js's snapshotSetupFields() -- used purely for equality comparison
 // against a fresh snapshot to detect "did anything actually change since
-// Back was clicked".
+// Back was clicked". Deliberately excludes num-samples -- see setup.js's
+// own snapshotSetupFields comment for why.
 function dfSnapshotSetupFields() {
   const snapshot = {
     south_hand: document.getElementById("df-south-hand").value,
@@ -296,7 +297,6 @@ function dfSnapshotSetupFields() {
     strain: document.getElementById("df-contract-strain").value,
     declarer: document.getElementById("df-declarer").value,
     opening_lead: document.getElementById("df-opening-lead").value,
-    num_samples: document.getElementById("df-num-samples").value,
   };
   ["dfd", "dfn"].forEach((idPrefix) => {
     snapshot[`${idPrefix}-known-cards`] = document.getElementById(`${idPrefix}-known-cards`).value;
@@ -485,4 +485,10 @@ document.getElementById("df-try-example-button").addEventListener("click", () =>
 
   document.getElementById("dfd-freetext").value = "bal(15,17)";
   dfPendingExampleTabName = "Merrimac coup";
+  // Highlight by set chance for this scenario specifically -- without
+  // overwriting whatever criterion the user has actually chosen as their
+  // own preference. Same underlying "make" value as Declaring's own
+  // example; the toggle's own label just reads "set chance" here since
+  // South's side is defending.
+  setHighlightCriterionTemporarily("make");
 });

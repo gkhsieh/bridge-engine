@@ -127,7 +127,13 @@ document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
 // booleans are simpler and avoid choking on a field mid-edit that wouldn't
 // parse yet). Used by the Back button (table.js) to remember "what the form
 // looked like when I left" and by the submit handler below to detect
-// whether anything has actually changed since then.
+// whether anything has actually changed since then. Deliberately excludes
+// num-samples: it's a sampling-budget preference, not part of the hand
+// itself (it doesn't even change anything for a RESUMED game -- num_samples
+// is baked into the Game object at creation, with no way to update it after
+// the fact -- see Game.num_samples), so editing it alone shouldn't trigger
+// "this will delete all tabs" and a fresh Tab 1 the way an actual hand-
+// defining change (hands, contract, constraints) should.
 function snapshotSetupFields() {
   const snapshot = {
     north_hand: document.getElementById("north-hand").value,
@@ -135,7 +141,6 @@ function snapshotSetupFields() {
     level: document.getElementById("contract-level").value,
     strain: document.getElementById("contract-strain").value,
     on_lead: document.getElementById("on-lead").value,
-    num_samples: document.getElementById("num-samples").value,
   };
   ["e", "w"].forEach((idPrefix) => {
     snapshot[`${idPrefix}-known-cards`] = document.getElementById(`${idPrefix}-known-cards`).value;
@@ -292,4 +297,8 @@ document.getElementById("try-example-button").addEventListener("click", () => {
   document.getElementById("w-known-cards").value = "..JT.";
   document.getElementById("e-known-cards").value = "..AK.";
   pendingExample = { tabName: "Bridge Master 3-A5", leadSeat: "W", leadCard: "DJ" };
+  // Highlight by make chance for this scenario specifically -- the whole
+  // point of a "find the line" example -- without overwriting whatever
+  // criterion the user has actually chosen as their own preference.
+  setHighlightCriterionTemporarily("make");
 });

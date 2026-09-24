@@ -489,6 +489,22 @@ document.querySelectorAll("#highlight-toggle .toggle-option").forEach((button) =
   });
 });
 
+// Sets the highlight criterion (and the toggle's own visual state)
+// WITHOUT persisting it as the user's general preference the way actually
+// clicking the toggle does -- used by each setup form's "Try example"
+// button, which wants that specific scenario to highlight by make/set
+// chance (the most relevant criterion for "can you find the line that
+// makes/sets this contract") regardless of whatever criterion the user has
+// generally chosen, without silently overwriting that stored preference
+// out from under them.
+function setHighlightCriterionTemporarily(value) {
+  document.querySelectorAll("#highlight-toggle .toggle-option").forEach((b) => {
+    b.classList.toggle("active", b.dataset.value === value);
+  });
+  highlightCriterion = value;
+  reapplyHighlight();
+}
+
 // Set by the Back button so "Start hand" can resume the paused game instead
 // of starting a genuinely new one, if the setup form wasn't actually
 // touched in the meantime (compared via setup.js's snapshotSetupFields()).

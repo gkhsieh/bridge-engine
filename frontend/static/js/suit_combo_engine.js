@@ -456,36 +456,120 @@ class LineSeeder {
     return true;
   }
 
+  // Resets internal state either fresh (the whole hand, from the top) or
+  // from a given mid-hand position -- shared by find_best_line (the static
+  // table's use, always fresh) and evaluate_candidates (the interactive
+  // view's use, always mid-hand). `start`, when given, is
+  // `{turn, playedNs, playedEw}` describing exactly what's been played so
+  // far (plus `trickPlays`, read directly by evaluate_candidates -- see
+  // its own comment on p1_ for why the CURRENT trick's plays are threaded
+  // as an explicit value rather than kept here as shared state);
+  // playedNs/playedEw are cloned, never mutated in place, since the
+  // interactive view keeps its own copy across calls.
+  //
+  // NOTE: this used to also memoize p1_-p4_ by (turn, played_ns,
+  // played_ew), which was a meaningful speedup, but it produced two
+  // separate confirmed-wrong results (KQT opposite 357 undershooting a
+  // provably-achievable 54.84% down to 54.60%, and AT42 opposite 953
+  // reporting a mathematically-impossible guaranteed 4.0 average tricks
+  // for leading the ace, when the position's own static analysis shows
+  // 0% chance of even reaching 4 tricks). The first was root-caused
+  // (memoized p1_-p4_ calls skip re-executing the this.plays[]
+  // assignment their loop body would have made, so a later, unmemoized
+  // p5_ call reading this.plays[] for is_ns_trick could see stale values
+  // left over from a different candidate's exploration -- fixed by
+  // threading the current trick's plays as an explicit argument instead,
+  // see p1_'s own comment) but that fix alone did NOT resolve the second
+  // case, and the remaining cause wasn't found despite real effort.
+  // Confirmed directly, twice, that removing the memoization entirely
+  // (this method used to also reset this.memo, and p1_-p4_ used to check
+  // it) makes both cases correct. Given how much scrutiny this searching
+  // code specifically needs (it feeds recommendations shown directly to
+  // the user with no independent verification, unlike LineSolver's own
+  // seeding use of find_best_line, which is always re-checked against
+  // LineChecker.feasible() before being trusted), plain unmemoized
+  // recursion is the right tradeoff even though it's slower -- still
+  // fast enough in practice (LineSeeder's own top comment has the
+  // profiling), and provably correct beats fast-but-wrong here.
+  reset_(start) {
+    if (start) {
+      this.played_ns = [start.playedNs[0].slice(), start.playedNs[1].slice()];
+      this.played_ew = [start.playedEw[0].slice(), start.playedEw[1].slice()];
+    } else {
+      this.played_ns = [new Array(this.num_groups).fill(0), new Array(this.num_groups).fill(0)];
+      this.played_ew = [new Array(this.num_groups).fill(0), new Array(this.num_groups).fill(0)];
+    }
+  }
+
   // valueFn(splitIdx, finalTricks) -> number, higher is better for
   // declarer. Returns a vector (one entry per split, indexed the same way
   // as SuitCombination.splits/LineChecker.dealt_ew) of the tricks achieved
   // by the single strategy that maximizes sum(valueFn(idx, tricks)).
-  find_best_line(valueFn) {
-    this.played_ns = [new Array(this.num_groups).fill(0), new Array(this.num_groups).fill(0)];
-    this.played_ew = [new Array(this.num_groups).fill(0), new Array(this.num_groups).fill(0)];
-    this.plays = new Array(4 * this.tricks_total).fill(-1);
+  // `start` (optional): evaluate from a mid-hand position instead of the
+  // top of the hand -- see reset_.
+  find_best_line(valueFn, start) {
+    this.reset_(start);
     this.valueFn = valueFn;
-    // Transposition cache: the same (turn, played_ns, played_ew) state can
-    // be reached via more than one play order (e.g. two tricks led in
-    // either order landing on the same resulting position), and which
-    // splits are still "live" is fully determined by played_ew alone (a
-    // split stays live exactly as long as no group's accumulated
-    // played_ew count has exceeded what that split's own holding could
-    // supply) -- so the state alone is enough to key the cache, without
-    // needing liveSplits itself as part of the key. This alone accounted
-    // for the bulk of LineSeeder's remaining cost on fragmented
-    // combinations. Reset per find_best_line call since it's specific to
-    // this call's valueFn.
-    this.memo = new Map();
-    const liveSplits = this.dealt_ew.map((ew, idx) => ({ idx, ew }));
-    const result = this.p1_(liveSplits, 0);
+    const turn = start ? start.turn : 0;
+    const liveSplits = start ? start.liveSplits : this.dealt_ew.map((ew, idx) => ({ idx, ew }));
+    const result = this.p1_(liveSplits, turn);
     const vector = new Array(this.dealt_ew.length).fill(0);
     result.perSplit.forEach((tricks, idx) => (vector[idx] = tricks));
     return vector;
   }
 
-  memo_key_(turn, player) {
-    return `${turn}|${player}|${this.played_ns[0]},${this.played_ns[1]}|${this.played_ew[0]},${this.played_ew[1]}`;
+  // For the interactive view: enumerates every LEGAL play at the given
+  // decision point without picking a "best" one (the interactive user
+  // picks), evaluating each candidate's continuation via the same
+  // recursion p1_-p4_ use so the numbers are directly comparable to the
+  // static table's. `position` is turn%4 (0/2 = North or South's own
+  // choice, 1/3 = a defender's response). For position 2, returns null if
+  // that hand is void (is_void_NS) -- there's no choice to show, the
+  // caller should skip straight to that hand's forced play.
+  //
+  // Declarer candidates (position 0/2) come back as
+  // `{group, player, perSplit}` -- perSplit is that choice's own
+  // continuation, suitable for expected-tricks/guaranteed-tricks-style
+  // aggregation. Defender candidates (position 1/3) come back as
+  // `{group, legalFor}` (group === -1 for the void option) -- there's
+  // nothing to recommend here, just which groups are legal given what's
+  // still live, since the interactive user is recording what actually
+  // gets shown, not choosing on the defense's behalf.
+  evaluate_candidates(position, liveSplits, turn, player, valueFn, start) {
+    this.reset_(start);
+    this.valueFn = valueFn;
+    const trickPlays = start && start.trickPlays ? start.trickPlays : [];
+    const candidates = [];
+    if (position === 0) {
+      for (let play = 0; play < this.num_groups; ++play) {
+        for (let p = 0; p < 2; ++p) {
+          if (this.played_ns[p][play] < this.dealt_ns[p][play]) {
+            this.played_ns[p][play]++;
+            const child = this.p2_(liveSplits, turn + 1, p, [play]);
+            this.played_ns[p][play]--;
+            candidates.push({ group: play, player: p, perSplit: child.perSplit });
+          }
+        }
+      }
+    } else if (position === 2) {
+      if (this.is_void_NS(player)) return null;
+      for (let play = 0; play < this.num_groups; ++play) {
+        if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
+          this.played_ns[player][play]++;
+          const child = this.p4_(liveSplits, turn + 1, player, [...trickPlays, play]);
+          this.played_ns[player][play]--;
+          candidates.push({ group: play, player, perSplit: child.perSplit });
+        }
+      }
+    } else {
+      for (let play = 0; play < this.num_groups; ++play) {
+        const remaining = liveSplits.filter((s) => s.ew[player][play] > this.played_ew[player][play]);
+        if (remaining.length) candidates.push({ group: play, legalFor: remaining });
+      }
+      const voidSplits = liveSplits.filter((s) => sum(s.ew[player]) <= Math.floor(turn / 4));
+      if (voidSplits.length) candidates.push({ group: -1, legalFor: voidSplits });
+    }
+    return candidates;
   }
 
   local_value_(liveSplits, perSplit) {
@@ -494,19 +578,24 @@ class LineSeeder {
     return total;
   }
 
+  // `trickPlays`: the groups played so far THIS trick (0-3 entries so
+  // far, -1 for a void discard), threaded as an explicit value rather
+  // than read from shared mutable state -- p5_ needs the exact 4 plays of
+  // the trick it's scoring. This used to be read from a shared
+  // `this.plays[]` array instead, which broke under memoization (see
+  // reset_'s own comment for the full story of why memoization was
+  // removed here entirely) -- kept as an explicit argument even without
+  // memoization since it's the correct, robust way to compute it
+  // regardless.
   p1_(liveSplits, turn) {
     if (turn >= 4 * this.tricks_total) return { perSplit: new Map(liveSplits.map((s) => [s.idx, 0])) };
-    const key = this.memo_key_(turn, "p1");
-    const cached = this.memo.get(key);
-    if (cached !== undefined) return cached;
     let best = null;
     let bestValue = -Infinity;
     for (let play = 0; play < this.num_groups; ++play) {
       for (let player = 0; player < 2; ++player) {
         if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
-          this.plays[turn] = play;
           this.played_ns[player][play]++;
-          const child = this.p2_(liveSplits, turn + 1, player);
+          const child = this.p2_(liveSplits, turn + 1, player, [play]);
           this.played_ns[player][play]--;
           const value = this.local_value_(liveSplits, child.perSplit);
           if (value > bestValue) {
@@ -516,49 +605,36 @@ class LineSeeder {
         }
       }
     }
-    this.memo.set(key, best);
     return best;
   }
 
-  p2_(liveSplits, turn, player) {
-    const key = this.memo_key_(turn, `p2-${player}`);
-    const cached = this.memo.get(key);
-    if (cached !== undefined) return cached;
+  p2_(liveSplits, turn, player, trickPlays) {
     const branches = [];
     for (let play = 0; play < this.num_groups; ++play) {
       const remaining = liveSplits.filter((s) => s.ew[player][play] > this.played_ew[player][play]);
       if (remaining.length) {
-        this.plays[turn] = play;
         this.played_ew[player][play]++;
-        branches.push({ splits: remaining, result: this.p3_(remaining, turn + 1, 1 - player) });
+        branches.push({ splits: remaining, result: this.p3_(remaining, turn + 1, 1 - player, [...trickPlays, play]) });
         this.played_ew[player][play]--;
       }
     }
     const voidSplits = liveSplits.filter((s) => sum(s.ew[player]) <= Math.floor(turn / 4));
     if (voidSplits.length) {
-      this.plays[turn] = -1;
-      branches.push({ splits: voidSplits, result: this.p3_(voidSplits, turn + 1, 1 - player) });
+      branches.push({ splits: voidSplits, result: this.p3_(voidSplits, turn + 1, 1 - player, [...trickPlays, -1]) });
     }
-    const result = this.combine_(branches);
-    this.memo.set(key, result);
-    return result;
+    return this.combine_(branches);
   }
 
-  p3_(liveSplits, turn, player) {
+  p3_(liveSplits, turn, player, trickPlays) {
     if (this.is_void_NS(player)) {
-      this.plays[turn] = -1;
-      return this.p4_(liveSplits, turn + 1, player);
+      return this.p4_(liveSplits, turn + 1, player, [...trickPlays, -1]);
     }
-    const key = this.memo_key_(turn, `p3-${player}`);
-    const cached = this.memo.get(key);
-    if (cached !== undefined) return cached;
     let best = null;
     let bestValue = -Infinity;
     for (let play = 0; play < this.num_groups; ++play) {
       if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
-        this.plays[turn] = play;
         this.played_ns[player][play]++;
-        const child = this.p4_(liveSplits, turn + 1, player);
+        const child = this.p4_(liveSplits, turn + 1, player, [...trickPlays, play]);
         this.played_ns[player][play]--;
         const value = this.local_value_(liveSplits, child.perSplit);
         if (value > bestValue) {
@@ -567,38 +643,66 @@ class LineSeeder {
         }
       }
     }
-    this.memo.set(key, best);
     return best;
   }
 
-  p4_(liveSplits, turn, player) {
-    const key = this.memo_key_(turn, `p4-${player}`);
-    const cached = this.memo.get(key);
-    if (cached !== undefined) return cached;
+  p4_(liveSplits, turn, player, trickPlays) {
     const branches = [];
     for (let play = 0; play < this.num_groups; ++play) {
       const remaining = liveSplits.filter((s) => s.ew[player][play] > this.played_ew[player][play]);
       if (remaining.length) {
-        this.plays[turn] = play;
         this.played_ew[player][play]++;
-        branches.push({ splits: remaining, result: this.p5_(remaining, turn + 1) });
+        branches.push({ splits: remaining, result: this.p5_(remaining, turn + 1, [...trickPlays, play]) });
         this.played_ew[player][play]--;
       }
     }
     const voidSplits = liveSplits.filter((s) => sum(s.ew[player]) <= Math.floor(turn / 4));
     if (voidSplits.length) {
-      this.plays[turn] = -1;
-      branches.push({ splits: voidSplits, result: this.p5_(voidSplits, turn + 1) });
+      branches.push({ splits: voidSplits, result: this.p5_(voidSplits, turn + 1, [...trickPlays, -1]) });
     }
-    const result = this.combine_(branches);
-    this.memo.set(key, result);
-    return result;
+    return this.combine_(branches);
   }
 
   // The defense's response can differ per split (it's their hidden hand);
   // since the objective is separable, whichever LEGAL branch is worse for
   // a given split is independently the right one to charge that split
   // with, regardless of what's best for any other split.
+  //
+  // IMPORTANT: this reasoning, and therefore this whole class, is only
+  // sound for a LINEAR valueFn (one where valueFn(idx, a+b) really does
+  // equal "however a and b each separately contribute" -- concretely,
+  // valueFn(idx, tricks) = prob[idx] * tricks, used throughout this file,
+  // e.g. LineSolver.seed_from_weighted_objectives' expected-tricks
+  // objective and suit_combo_tab.js's interactive-view recommendations).
+  // valueFn AND local_value_ get evaluated at EVERY intermediate node on
+  // whatever partial trick count that node's own subtree has produced SO
+  // FAR (not yet including whatever the trick(s) before it already
+  // contributed) -- for a linear valueFn this is fine, since maximizing
+  // the partial sum at every step is exactly what maximizes the final
+  // sum (this is the standard "optimal substructure" that makes greedy
+  // step-by-step DP valid for an additive objective). It is NOT fine for
+  // a non-linear valueFn like a threshold indicator
+  // (prob[idx] * (tricks >= k ? 1 : 0)), because indicator(a+b >= k) is
+  // NOT decomposable into indicator(a >= x) and indicator(b >= y)
+  // evaluated separately at different points in the recursion -- the
+  // check needs the FINAL total, not a partial one. Confirmed directly:
+  // this is exactly why seed_from_weighted_objectives' "maximize
+  // P(>=k)" objectives can produce a vector LineChecker.feasible()
+  // rejects (root-caused via a minimal 2-split reproduction on KQT
+  // opposite 357, tracing the exact node where two splits' own
+  // genuinely-achievable-in-isolation values got merged into a jointly
+  // impossible pair), while the linear "maximize expected tricks"
+  // objective was verified feasible on every fixture including that same
+  // pathological case. The static table's use of the threshold
+  // objectives is safe regardless (see LineSolver.check_line -- every
+  // seed is re-verified against feasible() before ever being trusted);
+  // the interactive view in suit_combo_tab.js only ever uses the linear
+  // objective, so it isn't exposed to this at all. Fixing combine_ itself
+  // to handle non-linear objectives correctly would need it to track a
+  // small set of possible (tricks, downstream-value) pairs per split
+  // instead of a single number, deferring valueFn until the true root --
+  // not attempted here since nothing currently needs a non-linear
+  // objective to be exact, only fast-and-safely-gated.
   combine_(branches) {
     const best = new Map(); // idx -> {tricks, value}
     for (const branch of branches) {
@@ -614,11 +718,10 @@ class LineSeeder {
     return { perSplit };
   }
 
-  p5_(liveSplits, turn) {
-    const i = turn - 4;
+  p5_(liveSplits, turn, trickPlays) {
     const is_ns_trick =
-      (this.plays[i + 0] > this.plays[i + 1] && this.plays[i + 0] > this.plays[i + 3]) ||
-      (this.plays[i + 2] > this.plays[i + 1] && this.plays[i + 2] > this.plays[i + 3]);
+      (trickPlays[0] > trickPlays[1] && trickPlays[0] > trickPlays[3]) ||
+      (trickPlays[2] > trickPlays[1] && trickPlays[2] > trickPlays[3]);
     const child = this.p1_(liveSplits, turn);
     if (!is_ns_trick) return child;
     const perSplit = new Map();

@@ -511,6 +511,7 @@
     <div class="sc-results" id="sc-results" hidden>
       <h3>Suit combination analysis</h3>
       <p class="sc-results-summary" id="sc-results-summary"></p>
+      <button type="button" id="sc-play-button">Play it out</button>
       <div class="ol-table-scroll">
         <table class="ol-results-table sc-results-table">
           <thead id="sc-results-head"></thead>
@@ -527,6 +528,31 @@
           </table>
         </div>
       </details>
+    </div>
+
+    <div class="sc-play" id="sc-play" hidden>
+      <div class="sc-play-header">
+        <h3>Play it out</h3>
+        <button type="button" id="sc-play-reset-button">Reset</button>
+      </div>
+      <p class="sc-play-tricks" id="sc-play-tricks"></p>
+      <p class="sc-play-trick" id="sc-play-trick"></p>
+      <p class="sc-play-turn-label" id="sc-play-turn-label"></p>
+
+      <div class="sc-play-hand" id="sc-play-hand-north">
+        <div class="sc-play-hand-label">North</div>
+        <div class="sc-play-cards" id="sc-play-cards-north"></div>
+      </div>
+      <div class="sc-play-defender" id="sc-play-defender" hidden>
+        <div class="sc-play-hand-label">Defender's card</div>
+        <div class="sc-play-cards" id="sc-play-defender-options"></div>
+      </div>
+      <div class="sc-play-hand" id="sc-play-hand-south">
+        <div class="sc-play-hand-label">South</div>
+        <div class="sc-play-cards" id="sc-play-cards-south"></div>
+      </div>
+
+      <p class="sc-play-summary" id="sc-play-summary" hidden></p>
     </div>
     </div>
   </section>

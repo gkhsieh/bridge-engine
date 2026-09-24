@@ -258,6 +258,11 @@ function scRenderResults(sc, lc, lines) {
     `${sc.splits.length} possible split${sc.splits.length === 1 ? "" : "s"}, ${lines.length} line${lines.length === 1 ? "" : "s"} to compare.`;
   document.getElementById("sc-results").hidden = false;
   scRenderSplitsDetail();
+  // A fresh analysis invalidates any in-progress interactive session (it
+  // was for the previous holding) -- hide it rather than leave stale state
+  // visible; the user can start a new one from the button that's now shown.
+  document.getElementById("sc-play").hidden = true;
+  scPlaySession = null;
 }
 
 function scRenderSplitsDetail() {
@@ -385,3 +390,262 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
     analyzingLabel.hidden = true;
   }, 10);
 });
+
+// ===== Interactive "play it out" mode =====
+//
+// Lets the user click through a hand trick by trick -- including entering
+// what the defense plays, since there's no hidden "real" opponent here,
+// the user is exploring -- with a live recommendation at every declarer
+// decision, computed via LineSeeder.evaluate_candidates (see its own
+// comment) so the numbers are the exact same computation the static table
+// above is built from, just re-rooted at the current position instead of
+// the start of the hand. Reuses renderCardElement/Suggestions.applyBadges
+// (api.js/suggestions.js) for the card rendering and recommendation
+// badges by giving each candidate a synthetic "S<rank>" card id -- the
+// suit itself is meaningless here (a suit combination is suit-agnostic),
+// it's just what those helpers need to key off of.
+
+let scPlaySession = null;
+
+// The objective LineSeeder maximizes for every declarer recommendation
+// shown here: expected tricks, weighted by the CURRENT (not renormalized)
+// split probabilities -- renormalizing doesn't change which choice is
+// best, only the displayed percentages, which scCandidateStats computes
+// separately against the live subset.
+function scPlayValueFn(sc) {
+  return (idx, tricks) => sc.prob[idx] * tricks;
+}
+
+function scCurrentStart(session) {
+  return {
+    turn: session.turn,
+    playedNs: session.playedNs,
+    playedEw: session.playedEw,
+    plays: session.plays,
+    liveSplits: session.liveSplits,
+  };
+}
+
+// avgTricks: expected additional tricks from here, conditioned on the
+// splits still consistent with what's been revealed. makePct: chance of
+// this specific candidate's own best-case outcome (there's no fixed
+// external contract target here to define "making" against, unlike
+// Declaring mode's suggestions -- this is the closest natural analogue,
+// "how much luck does the best case need").
+function scCandidateStats(sc, liveSplits, perSplit) {
+  const totalProb = liveSplits.reduce((acc, s) => acc + sc.prob[s.idx], 0);
+  let avgTricks = 0;
+  let maxTricks = -Infinity;
+  liveSplits.forEach((s) => {
+    const tricks = perSplit.get(s.idx);
+    avgTricks += (sc.prob[s.idx] / totalProb) * tricks;
+    if (tricks > maxTricks) maxTricks = tricks;
+  });
+  let maxProb = 0;
+  liveSplits.forEach((s) => {
+    if (perSplit.get(s.idx) === maxTricks) maxProb += sc.prob[s.idx] / totalProb;
+  });
+  return { avgTricks, makePct: maxProb * 100 };
+}
+
+// sc.group_to_cards(group) slices using the group's OUTSTANDING count
+// (SuitCombination.groups[group][2]) -- correct for a defender's group
+// (see scRenderDefenderOptions), but a North/South group's own size lives
+// at groups[group][player] instead ([2] is 0 there, since a group is
+// homogeneous to exactly one owner), so this recomputes the same
+// cumulative offset but slices by the right length for the OWNING side.
+function scOwnGroupCards(sc, group, player) {
+  let c = 0;
+  for (let g = 0; g < group; ++g) c += sc.groups[g][0] + sc.groups[g][1] + sc.groups[g][2];
+  return "23456789TJQKA".slice(c, c + sc.groups[group][player]);
+}
+
+function scStartPlaySession() {
+  if (!scLastAnalysis) return;
+  const sc = scLastAnalysis.sc;
+  const seeder = new LineSeeder(sc);
+  scPlaySession = {
+    sc,
+    seeder,
+    turn: 0,
+    playedNs: [new Array(seeder.num_groups).fill(0), new Array(seeder.num_groups).fill(0)],
+    playedEw: [new Array(seeder.num_groups).fill(0), new Array(seeder.num_groups).fill(0)],
+    plays: new Array(4 * seeder.tricks_total).fill(-1),
+    liveSplits: sc.splits.map((tc, idx) => ({ idx, ew: [tc[0], tc[1]] })),
+    nsTricksWon: 0,
+    leaderThisTrick: null,
+    trickCards: [],
+  };
+  document.getElementById("sc-play").hidden = false;
+  scRenderPlaySession();
+}
+
+// Called after every play (declarer or defender) -- if that just completed
+// a trick's 4th card, scores it (same is_ns_trick comparison LineSeeder's
+// own p5_ uses -- higher group index is a higher card; -1, a void
+// discard, always loses) and resets the trick display for the next one.
+function scMaybeCompleteTrick(session) {
+  if (session.turn % 4 !== 0) return;
+  const i = session.turn - 4;
+  const p = session.plays;
+  const isNsTrick = (p[i + 0] > p[i + 1] && p[i + 0] > p[i + 3]) || (p[i + 2] > p[i + 1] && p[i + 2] > p[i + 3]);
+  if (isNsTrick) session.nsTricksWon++;
+  session.trickCards = [];
+  session.leaderThisTrick = null;
+}
+
+function scPlayDeclarerCard(group, player) {
+  const session = scPlaySession;
+  const rank = scOwnGroupCards(session.sc, group, player)[session.playedNs[player][group]];
+  session.playedNs[player][group]++;
+  session.plays[session.turn] = group;
+  session.trickCards.push({ label: player === 0 ? "North" : "South", card: rank });
+  if (session.turn % 4 === 0) session.leaderThisTrick = player;
+  session.turn++;
+  scMaybeCompleteTrick(session);
+  scRenderPlaySession();
+}
+
+function scPlayDefenderCard(group, player, legalForSplits) {
+  const session = scPlaySession;
+  let rank;
+  if (group === -1) {
+    rank = "(void)";
+  } else {
+    rank = session.sc.group_to_cards(group)[session.playedEw[player][group]];
+    session.playedEw[player][group]++;
+  }
+  session.plays[session.turn] = group;
+  session.trickCards.push({ label: player === 0 ? "East" : "West", card: rank });
+  session.liveSplits = legalForSplits;
+  session.turn++;
+  scMaybeCompleteTrick(session);
+  scRenderPlaySession();
+}
+
+// Renders one seat's remaining cards. `candidates` (from
+// LineSeeder.evaluate_candidates), when given, makes them clickable and
+// attaches recommendation badges; null renders the hand read-only (not
+// this seat's turn, or the hand is complete).
+function scRenderDeclarerHand(seatKey, session, candidates) {
+  const sc = session.sc;
+  const player = seatKey === "north" ? 0 : 1;
+  const container = document.getElementById(`sc-play-cards-${seatKey}`);
+  container.innerHTML = "";
+  const byGroup = new Map();
+  if (candidates) candidates.forEach((c) => byGroup.set(c.group, c));
+
+  const suggestions = [];
+  for (let g = 0; g < sc.groups.length; ++g) {
+    if (sc.groups[g][player] === 0) continue; // not this player's group at all
+    const remaining = scOwnGroupCards(sc, g, player).slice(session.playedNs[player][g]);
+    for (const rank of remaining) {
+      const cardId = "S" + rank;
+      const el = renderCardElement(cardId, true);
+      el.classList.add("card-square");
+      if (byGroup.has(g)) {
+        el.classList.add("clickable");
+        el.addEventListener("click", () => scPlayDeclarerCard(g, player));
+        const stats = scCandidateStats(sc, session.liveSplits, byGroup.get(g).perSplit);
+        suggestions.push({ card: cardId, avg_tricks: stats.avgTricks, make_pct: stats.makePct });
+      } else {
+        el.classList.add("disabled");
+      }
+      container.appendChild(el);
+    }
+  }
+  if (candidates) Suggestions.applyBadges(container, suggestions, "tricks");
+}
+
+// Defender candidates carry no recommendation (there's nothing to
+// recommend -- the interactive user is recording what the defense
+// actually shows, not choosing on its behalf), just which groups are
+// legal given what's still live, plus a void option when applicable.
+function scRenderDefenderOptions(session, candidates, player) {
+  const sc = session.sc;
+  const container = document.getElementById("sc-play-defender-options");
+  container.innerHTML = "";
+  candidates.forEach((c) => {
+    if (c.group === -1) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sc-play-defender-btn";
+      btn.textContent = "No card (void)";
+      btn.addEventListener("click", () => scPlayDefenderCard(-1, player, c.legalFor));
+      container.appendChild(btn);
+      return;
+    }
+    const remaining = sc.group_to_cards(c.group).slice(session.playedEw[player][c.group]);
+    for (const rank of remaining) {
+      const el = renderCardElement("S" + rank, true);
+      el.classList.add("card-square", "clickable");
+      el.addEventListener("click", () => scPlayDefenderCard(c.group, player, c.legalFor));
+      container.appendChild(el);
+    }
+  });
+}
+
+function scRenderPlaySession() {
+  const session = scPlaySession;
+  const { sc, seeder } = session;
+
+  document.getElementById("sc-play-tricks").textContent = `North/South tricks so far: ${session.nsTricksWon}`;
+  document.getElementById("sc-play-trick").textContent = session.trickCards
+    .map((tc) => `${tc.label}: ${tc.card}`)
+    .join("   ");
+
+  const defenderPanel = document.getElementById("sc-play-defender");
+  const summaryPanel = document.getElementById("sc-play-summary");
+  const turnLabel = document.getElementById("sc-play-turn-label");
+
+  if (session.turn >= 4 * seeder.tricks_total) {
+    defenderPanel.hidden = true;
+    turnLabel.textContent = "";
+    summaryPanel.hidden = false;
+    summaryPanel.textContent = `Hand complete -- North/South won ${session.nsTricksWon} of ${seeder.tricks_total} relevant tricks.`;
+    scRenderDeclarerHand("north", session, null);
+    scRenderDeclarerHand("south", session, null);
+    return;
+  }
+  summaryPanel.hidden = true;
+
+  const position = session.turn % 4;
+  const valueFn = scPlayValueFn(sc);
+  const start = scCurrentStart(session);
+
+  if (position === 0) {
+    defenderPanel.hidden = true;
+    turnLabel.textContent = "Lead a card from either hand:";
+    const candidates = seeder.evaluate_candidates(0, session.liveSplits, session.turn, null, valueFn, start);
+    scRenderDeclarerHand("north", session, candidates.filter((c) => c.player === 0));
+    scRenderDeclarerHand("south", session, candidates.filter((c) => c.player === 1));
+  } else if (position === 2) {
+    defenderPanel.hidden = true;
+    const player = 1 - session.leaderThisTrick;
+    const candidates = seeder.evaluate_candidates(2, session.liveSplits, session.turn, player, valueFn, start);
+    if (candidates === null) {
+      // That hand is void of this suit -- nothing to choose, so don't
+      // make the user click a no-op; record it and move straight on.
+      session.plays[session.turn] = -1;
+      session.trickCards.push({ label: player === 0 ? "North" : "South", card: "(void)" });
+      session.turn++;
+      scMaybeCompleteTrick(session);
+      scRenderPlaySession();
+      return;
+    }
+    turnLabel.textContent = `${player === 0 ? "North" : "South"} plays:`;
+    scRenderDeclarerHand(player === 0 ? "north" : "south", session, candidates);
+    scRenderDeclarerHand(player === 0 ? "south" : "north", session, null);
+  } else {
+    const player = position === 1 ? session.leaderThisTrick : 1 - session.leaderThisTrick;
+    const candidates = seeder.evaluate_candidates(position, session.liveSplits, session.turn, player, null, start);
+    defenderPanel.hidden = false;
+    turnLabel.textContent = "What does the defense show?";
+    scRenderDefenderOptions(session, candidates, player);
+    scRenderDeclarerHand("north", session, null);
+    scRenderDeclarerHand("south", session, null);
+  }
+}
+
+document.getElementById("sc-play-button").addEventListener("click", scStartPlaySession);
+document.getElementById("sc-play-reset-button").addEventListener("click", scStartPlaySession);

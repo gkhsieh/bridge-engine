@@ -1557,6 +1557,32 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-splits-detail { margin-top: 16px; }
 .sc-splits-detail summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 
+/* Interactive "play it out" view. No `display` rule on .sc-play,
+   .sc-play-defender, or .sc-play-summary themselves -- all three are
+   toggled via the `hidden` property/attribute in JS, and per the
+   UI_REQUIREMENTS.md [hidden] gotcha, a class that sets `display` always
+   overrides `[hidden]`'s UA default; leaving them without one (like
+   .tab-panel/.ol-results) sidesteps needing an explicit override rule. */
+.sc-play { max-width: 1120px; margin: 20px auto 0; }
+.sc-play-header { display: flex; align-items: center; gap: 12px; }
+.sc-play-tricks { font-weight: 600; }
+.sc-play-trick { min-height: 1.2em; color: var(--muted); }
+.sc-play-turn-label { font-weight: 600; }
+.sc-play-hand { margin: 10px 0; }
+.sc-play-hand-label { font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.sc-play-cards { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc-play-defender { margin: 10px 0; padding: 10px; background: #fff8e6; border: 1px solid #d4a72c; border-radius: 6px; }
+.sc-play-defender-btn {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: white;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.sc-play-defender-btn:hover { background: #eef6ef; border-color: var(--accent); }
+.sc-play-summary { font-weight: 600; color: var(--make-high); }
+
 /* Expected suit-length/HCP summary shown at the top of each opening-lead
    constraint box once analysis results are in (see olRenderSeatStats). */
 .ol-seat-stats {

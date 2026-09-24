@@ -1576,8 +1576,27 @@ input[type="text"], input[type="number"], select, textarea {
    doesn't need the explicit [hidden] override the old two-column version
    needed for its `display:flex`. */
 .sc-analysis { max-width: 1120px; margin: 0 auto; }
+.sc-line-tree-panel { max-width: 1120px; margin: 20px auto 0; }
+.sc-line-tree-panel h3 { margin-top: 0; }
 .sc-splits-panel { max-width: 1120px; margin: 20px auto 0; }
 .sc-splits-panel h3 { margin-top: 0; }
+
+/* Nested <ul> per scBuildLineTreeElement -- one guide line + indent per
+   branch level, no bullets, so the recursive if/then structure reads as a
+   tree rather than a plain list. */
+.sc-line-tree, .sc-line-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sc-line-tree ul {
+  margin-top: 6px;
+  padding-left: 18px;
+  border-left: 2px solid var(--border);
+}
+.sc-line-tree li {
+  margin: 6px 0;
+}
 
 .sc-results { margin: 20px auto 0; max-width: 1120px; }
 .sc-results-table td.ol-set-cell { font-weight: 600; }
@@ -1604,14 +1623,20 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-play-hand-label { font-weight: 600; color: var(--muted); margin-bottom: 4px; text-align: center; }
 .sc-play-cards { display: flex; gap: 6px; justify-content: center; min-height: 44px; }
 .sc-play-defender-btn {
-  padding: 6px 10px;
-  border: 1px solid var(--border);
+  width: 60px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--accent);
   border-radius: 5px;
   background: white;
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 1.15rem;
+  font-weight: 700;
 }
-.sc-play-defender-btn:hover { background: #eef6ef; border-color: var(--accent); }
+.sc-play-defender-btn:hover { background: #eef6ef; }
 .sc-play-summary { font-weight: 600; color: var(--make-high); }
 
 /* Cardinal "play it out" compass -- North/South centered above/below,

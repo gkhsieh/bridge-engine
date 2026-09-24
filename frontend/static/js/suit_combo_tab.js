@@ -54,100 +54,194 @@ function scTrick1ResponseLines(sc, tree) {
     });
 }
 
-// A genuine exhaustive tree explodes combinatorially (every still-live
-// split branches separately, not just the spot-card groups already
-// collapsed into one label) -- tens of thousands of nodes even for a
-// simple 3-card combination by trick 3, and a truly pathological
-// combination (see LineSolver's own comment on scattered low spot cards)
-// could make walking it just as slow as solving it. So rather than render
-// the whole tree, this walks every path down to `targetTrick`'s own lead
-// only, tagging each with the sequence of defender cards shown at the
-// tricks before it, then the caller collapses identical outcomes into one
-// line ("regardless of trick 1") and only spells out the distinction when
-// the recommended lead actually differs by context. Bails out past
-// SC_COLLECT_LEAF_BUDGET leaves so a pathological combination degrades to
-// "too complex to summarize" instead of hanging the tab.
-const SC_COLLECT_LEAF_BUDGET = 4000;
+// The RAW tree is combinatorially huge -- every one of a fragmented
+// combination's still-live splits branches separately over all
+// tricks_total tricks, tens of thousands of nodes by trick 3 even for a
+// "simple" combination (confirmed directly: KQT opposite 234, a 3-trick,
+// non-fragmented combination, still walks to 300+ distinct paths). Almost
+// all of that is noise, though: very often two different defensive
+// holdings at the same point lead to the EXACT same continuation (same
+// declarer response, and everything downstream of it), so a signature of
+// each node's whole subtree lets scEmitLineTreeResponse merge sibling
+// branches with an identical signature into one combined condition (e.g.
+// "56789" and "J" both leading to the same follow-up collapse into "56789
+// or J") -- this is always safe (merged branches are provably
+// interchangeable, not just similar) and is what actually keeps the
+// rendered tree down near the size of the line's own genuinely distinct
+// decision points, matching what the old per-trick prose summarizer used
+// to collapse away with "regardless of ..."/"except ...".
+function scSubtreeSignature(sc, node, cache) {
+  if (node === null) return "-";
+  if (cache.has(node)) return cache.get(node);
+  const sig =
+    node.type === "lead"
+      ? `L${node.player}:${node.group}:${scSubtreeSignature(sc, node.next, cache)}`
+      : `R[${node.branches
+          .map((b) => `${b.void ? "v" : b.group}=${scSubtreeSignature(sc, b.next, cache)}`)
+          .join(",")}]`;
+  cache.set(node, sig);
+  return sig;
+}
 
-function scCollectTrickLeads(sc, node, position, trickNum, targetTrick, labelsSoFar, out, budget) {
-  if (out.truncated || node === null) return;
-  if (node.type === "lead") {
-    if (trickNum === targetTrick && position === 1) {
-      if (out.length >= budget.remaining) {
-        out.truncated = true;
-        return;
-      }
-      out.push({ labels: labelsSoFar, player: node.player, card: sc.group_to_card(node.group) });
-      return;
-    }
-    scCollectTrickLeads(sc, node.next, position === 1 ? 2 : 4, trickNum, targetTrick, labelsSoFar, out, budget);
+// Merging alone doesn't bound the tree's SIZE, only its redundancy: the
+// raw tree keeps branching through every remaining trick in full detail
+// (confirmed directly: KQT opposite 234, a "simple" 3-trick, 3-card
+// combination, still produces 300+ distinguishable lines even after
+// merging), which is the same combinatorial explosion the engine's own
+// comments already flag elsewhere. So rather than the whole remaining
+// strategy, the panel only ever shows ONE more decision point past
+// wherever "Play it out" currently is -- roughly "what might happen for
+// the rest of the current trick" -- and grows back to show the next
+// trick's own branching naturally once that trick's actually been played
+// and the panel's own starting point has advanced past it.
+// SC_LINE_TREE_LINE_BUDGET is just a backstop against a pathologically
+// wide (not deep) case.
+const SC_MAX_TREE_DEPTH = 1;
+const SC_LINE_TREE_LINE_BUDGET = 200;
+
+// A response node's defender seat is never stored on the node itself, but
+// it doesn't need to be: check_p1 hands the NS leader's own 0/1 index
+// straight to check_p2 as ITS "defender" index, and check_p2 hands `1 -
+// player` to check_p3, which passes it through unchanged to check_p4 --
+// so a response node's defender always equals the `.player` field of the
+// lead node immediately before it (0 = North or North's LHO East, 1 =
+// South or South's LHO West; see scRenderPlaySession's own comment on the
+// same convention). Callers thread that index down as `defenderIdx`.
+// Even after signature-merging, a response node can still have more
+// genuinely-distinct branches than are worth spelling out (the old
+// per-trick prose summarizer hit this too -- see its own retired comment
+// on "the rarer, genuinely different case singled out as the exception"),
+// so only the most-supported SC_MAX_TREE_BRANCHES groups (by how many raw
+// branches merged into them, a proxy for how common/central that case is)
+// get their own line; the rest fold into one "(+K more cases)" note.
+const SC_MAX_TREE_BRANCHES = 4;
+
+function scEmitLineTreeResponse(sc, node, parentIndent, nextIsOpening, defenderIdx, lines, sigCache) {
+  if (node === null || lines.truncated) return;
+  const defenderSeat = defenderIdx === 0 ? "East" : "West";
+  const indent = parentIndent + 1;
+  if (indent > SC_MAX_TREE_DEPTH) {
+    lines.push({ indent, text: "(depends on how this trick continues -- play on to see it)" });
     return;
   }
+
+  // Group branches by their consequence's signature BEFORE emitting, so
+  // e.g. "56789" and "J" merge into one "56789 or J" condition whenever
+  // they lead to the exact same continuation. Map preserves insertion
+  // order, and node.branches is already low-to-high (void last), so a
+  // merged group's own labels still read low-to-high.
+  const groups = new Map(); // signature -> { labels, next }
   for (const branch of node.branches) {
-    if (out.truncated) return;
-    const label = branch.void ? "shows out" : sc.group_to_cards(branch.group);
-    const labels = trickNum < targetTrick ? [...labelsSoFar, label] : labelsSoFar;
-    if (position === 2) {
-      if (branch.next && branch.next.type === "lead") {
-        scCollectTrickLeads(sc, branch.next, 3, trickNum, targetTrick, labels, out, budget);
-      } else {
-        scCollectTrickLeads(sc, branch.next, 4, trickNum, targetTrick, labels, out, budget);
-      }
-    } else {
-      scCollectTrickLeads(sc, branch.next, 1, trickNum + 1, targetTrick, labels, out, budget);
+    const sig = scSubtreeSignature(sc, branch.next, sigCache);
+    if (!groups.has(sig)) groups.set(sig, { labels: [], next: branch.next });
+    groups.get(sig).labels.push(branch.void ? "shows out" : sc.group_to_cards(branch.group));
+  }
+
+  const sorted = [...groups.values()].sort((a, b) => b.labels.length - a.labels.length);
+  const shown = sorted.slice(0, SC_MAX_TREE_BRANCHES);
+  const omitted = sorted.length - shown.length;
+
+  for (const { labels, next } of shown) {
+    if (lines.length >= SC_LINE_TREE_LINE_BUDGET) {
+      lines.truncated = true;
+      return;
     }
+    const cond = `If ${defenderSeat} plays ${labels.join(" or ")}, `;
+    if (next && next.type === "lead") {
+      const verb = nextIsOpening ? "leads" : "plays";
+      lines.push({ indent, text: `${cond}${SC_LEAD_PLAYER_NAME[next.player]} ${verb} ${sc.group_to_card(next.group)}.` });
+      scEmitLineTreeResponse(sc, next.next, indent, !nextIsOpening, next.player, lines, sigCache);
+    } else {
+      // No further lead ever follows a response directly in this engine's
+      // tree shape, but handled defensively rather than assumed.
+      lines.push({ indent, text: cond.trim() });
+      if (next) scEmitLineTreeResponse(sc, next, indent, nextIsOpening, defenderIdx, lines, sigCache);
+    }
+  }
+  if (omitted > 0) {
+    lines.push({ indent, text: `(+${omitted} other case${omitted === 1 ? "" : "s"} for ${defenderSeat}, not shown)` });
   }
 }
 
-// Produces one human-readable line for `targetTrick`'s recommended lead,
-// collapsing away context that doesn't actually change the recommendation
-// -- this is what lets "trick 2, regardless of trick 1" collapse to a
-// single sentence instead of listing every split that reaches it. Groups
-// by the OUTCOME (which card gets led) first, not by context: several
-// different trick-1 outcomes can easily agree on the same trick-2 lead
-// (e.g. any honor showing up leads to the same continuation), and without
-// grouping by outcome first, those would print as separate, redundant
-// lines instead of collapsing into one "regardless of ..." statement with
-// the rarer, genuinely different case singled out as the exception.
-const SC_MAX_EXCEPTION_GROUPS = 3;
+// `node` is wherever the interactive session currently is (see
+// scRenderLineTreePanel) -- a "lead" node (declarer about to play, `isOpening`
+// says whether this opens a fresh trick or is NS's own mid-trick partner
+// follow) or a "response" node (a defender about to play; `defenderIdx`
+// says which one, same 0=East/1=West convention as scEmitLineTreeResponse).
+function scLineTreeLines(sc, node, isOpening, defenderIdx) {
+  const lines = [];
+  lines.truncated = false;
+  if (!node) return lines;
+  const sigCache = new Map();
+  if (node.type === "lead") {
+    const verb = isOpening ? "leads" : "plays";
+    lines.push({ indent: 0, text: `${SC_LEAD_PLAYER_NAME[node.player]} ${verb} ${sc.group_to_card(node.group)}.` });
+    scEmitLineTreeResponse(sc, node.next, 0, !isOpening, node.player, lines, sigCache);
+  } else {
+    scEmitLineTreeResponse(sc, node, -1, isOpening, defenderIdx, lines, sigCache);
+  }
+  if (lines.truncated) lines.push({ indent: 0, text: "(too many branches to show in full -- further cases not shown)" });
+  return lines;
+}
 
-function scSummarizeTrick(sc, tree, targetTrick) {
-  const out = [];
-  out.truncated = false;
-  scCollectTrickLeads(sc, tree, 1, 1, targetTrick, [], out, { remaining: SC_COLLECT_LEAF_BUDGET });
-  if (out.truncated) return "(too many variations to summarize this trick)";
-  if (!out.length) return null;
-
-  const byOutcome = new Map(); // "player:card" -> { player, card, contexts: Set }
-  out.forEach((l) => {
-    const key = `${l.player}:${l.card}`;
-    if (!byOutcome.has(key)) byOutcome.set(key, { player: l.player, card: l.card, contexts: new Set() });
-    byOutcome.get(key).contexts.add(l.labels.join(" then ") || "(any)");
+// Turns scLineTreeLines' flat {indent, text} list into a nested <ul>, one
+// nested level per indent step -- a standard flat-outline-to-tree
+// conversion via a stack of the currently open <ul> at each indent level.
+function scBuildLineTreeElement(lines) {
+  const root = document.createElement("ul");
+  root.className = "sc-line-tree";
+  const stack = [{ indent: -1, ul: root }];
+  for (const line of lines) {
+    while (stack.length > 1 && stack[stack.length - 1].indent >= line.indent) stack.pop();
+    const li = document.createElement("li");
+    li.textContent = line.text;
+    stack[stack.length - 1].ul.appendChild(li);
+    const childUl = document.createElement("ul");
+    li.appendChild(childUl);
+    stack.push({ indent: line.indent, ul: childUl });
+  }
+  root.querySelectorAll("ul").forEach((ul) => {
+    if (!ul.children.length) ul.remove();
   });
-  const groups = [...byOutcome.values()].sort((a, b) => b.contexts.size - a.contexts.size);
+  return root;
+}
 
-  if (groups.length === 1) {
-    const context = targetTrick === 2 ? "trick 1" : "earlier tricks";
-    return `Trick ${targetTrick}: ${SC_LEAD_PLAYER_NAME[groups[0].player]} leads ${groups[0].card}, regardless of ${context}.`;
+// Always-visible tree for whichever Line is currently selected (same
+// selection the "Play it out" dropdown and recommendation follow) --
+// scoped to wherever the interactive session currently is (via
+// lineTreeAt, same walk scRecommendedPlay uses) rather than the whole
+// hand from the start, since the full remaining tree is combinatorially
+// huge (see SC_MAX_TREE_DEPTH's own comment) -- it shrinks back down to
+// nothing left to show as tricks actually get played.
+function scRenderLineTreePanel(session) {
+  const row = scLastAnalysis && scLastAnalysis.rows[session.selectedLineIdx];
+  document.getElementById("sc-line-tree-heading-line").textContent = scLineLabel(session.selectedLineIdx);
+  const container = document.getElementById("sc-line-tree-container");
+  container.innerHTML = "";
+  if (!row || !row.narrative.tree) return;
+  const sc = scLastAnalysis.sc;
+
+  if (session.turn >= 4 * session.seeder.tricks_total) {
+    container.textContent = "Hand complete.";
+    return;
   }
 
-  const [main, ...rest] = groups;
-  const shown = rest.slice(0, SC_MAX_EXCEPTION_GROUPS);
-  const omittedGroups = rest.length - shown.length;
-  const exceptions = shown
-    .map((g) => {
-      const contexts = [...g.contexts];
-      const shownContexts = contexts.slice(0, SC_MAX_EXCEPTION_GROUPS);
-      const omittedContexts = contexts.length - shownContexts.length;
-      const suffix = omittedContexts > 0 ? ` (or ${omittedContexts} other case${omittedContexts === 1 ? "" : "s"})` : "";
-      return `${SC_LEAD_PLAYER_NAME[g.player]} leads ${g.card} if the defense went ${shownContexts.join(" or ")}${suffix}`;
-    })
-    .join("; ");
-  const omittedGroupsText = omittedGroups > 0 ? ` (and ${omittedGroups} other case${omittedGroups === 1 ? "" : "s"})` : "";
-  return (
-    `Trick ${targetTrick}: ${SC_LEAD_PLAYER_NAME[main.player]} leads ${main.card}, ` +
-    `except ${exceptions}${omittedGroupsText}.`
-  );
+  const node = lineTreeAt(row.narrative.tree, session.plays, session.turn);
+  if (node === null) {
+    container.textContent = `Play has departed from ${scLineLabel(session.selectedLineIdx)} here, so it has no recommendation left to show.`;
+    return;
+  }
+  if (node === "moot") {
+    container.textContent = `${scLineLabel(session.selectedLineIdx)} doesn't need anything more here -- every split it still tracks has already gotten what this Line asks of it.`;
+    return;
+  }
+
+  const position = session.turn % 4;
+  const lines =
+    position === 0 || position === 2
+      ? scLineTreeLines(sc, node, position === 0)
+      : scLineTreeLines(sc, node, position === 3, position === 1 ? session.leaderThisTrick : 1 - session.leaderThisTrick);
+  container.appendChild(scBuildLineTreeElement(lines));
 }
 
 function scLineLabel(index) {
@@ -210,17 +304,14 @@ function scRenderResults(sc, lc, lines) {
     leadCell.className = "ol-set-cell";
     leadCell.textContent = `${row.narrative.leadCard} (${SC_LEAD_PLAYER_NAME[row.narrative.leadPlayer]})`;
     if (row.narrative.tree) {
-      const parts = [];
+      // Just a trick-1 glance here -- the full tree (every trick, for
+      // whichever Line is selected) is always visible in its own panel
+      // below "Play it out", so the tooltip no longer needs to repeat it.
       const trick1 = scTrick1ResponseLines(sc, row.narrative.tree);
-      if (trick1.length) parts.push(`Trick 1, if the defender plays:<br>${trick1.join("<br>")}`);
-      for (let t = 2; t <= lc.tricks_total; ++t) {
-        const summary = scSummarizeTrick(sc, row.narrative.tree, t);
-        if (summary) parts.push(summary);
-      }
-      if (parts.length) {
+      if (trick1.length) {
         const tooltip = document.createElement("div");
         tooltip.className = "ol-tooltip ol-tooltip-js sc-tree-tooltip";
-        tooltip.innerHTML = parts.join("<br><br>");
+        tooltip.innerHTML = `Trick 1, if the defender plays:<br>${trick1.join("<br>")}`;
         leadCell.appendChild(tooltip);
         olAttachTooltip(leadCell, tooltip);
       }
@@ -580,16 +671,6 @@ function scRecommendedPlay(session) {
   return { player: node.player, group: node.group };
 }
 
-// A short note appended to the turn label once the SELECTED Line no
-// longer tracks anything for this path (see lineTreeAt's own comment) --
-// without this, the recommendation simply disappearing partway through a
-// hand that still has tricks left to play reads as a bug, not as "this
-// Line doesn't care which of these you play."
-function scLineMootSuffix(session) {
-  const recommended = scRecommendedPlay(session);
-  return recommended && recommended.moot ? ` (${scLineLabel(session.selectedLineIdx)} doesn't need anything more here -- play any card)` : "";
-}
-
 // Called after every play (declarer or defender) -- if that just completed
 // a trick's 4th card, scores it (same is_ns_trick comparison LineSeeder's
 // own p5_ uses -- higher group index is a higher card; -1, a void
@@ -760,6 +841,7 @@ function scRenderPlaySession() {
   document.getElementById("sc-play-tricks").textContent = `North/South tricks: ${session.nsTricksWon}`;
   scRenderCenterTrick(session);
   scRenderSplitsDetail();
+  scRenderLineTreePanel(session);
   document.getElementById("sc-play-undo-button").disabled = session.historyIndex <= 0;
   document.getElementById("sc-play-redo-button").disabled = session.historyIndex >= session.history.length - 1;
 
@@ -788,7 +870,7 @@ function scRenderPlaySession() {
   if (position === 0) {
     westPanel.innerHTML = "";
     eastPanel.innerHTML = "";
-    turnLabel.textContent = "Lead a card from either hand:" + scLineMootSuffix(session);
+    turnLabel.textContent = "Lead a card from either hand:";
     const candidates = seeder.evaluate_candidates(0, session.liveSplits, session.turn, null, valueFn, start);
     scRenderDeclarerHand("north", session, candidates.filter((c) => c.player === 0));
     scRenderDeclarerHand("south", session, candidates.filter((c) => c.player === 1));
@@ -808,7 +890,7 @@ function scRenderPlaySession() {
       scRenderPlaySession();
       return;
     }
-    turnLabel.textContent = `${player === 0 ? "North" : "South"} plays:` + scLineMootSuffix(session);
+    turnLabel.textContent = `${player === 0 ? "North" : "South"} plays:`;
     scRenderDeclarerHand(player === 0 ? "north" : "south", session, candidates);
     scRenderDeclarerHand(player === 0 ? "south" : "north", session, null);
   } else {

@@ -485,7 +485,7 @@
     <div class="tab-panel" id="suit-combos-tab-panel" data-tab-panel="suit-combos" hidden>
     <form id="suit-combo-form">
       <fieldset class="hands-fieldset sc-holding-fieldset">
-        <legend>Suit holding</legend>
+        <legend>Holding</legend>
         <label>North
           <input type="text" id="sc-north" placeholder="e.g. AQT9" autocomplete="off">
         </label>
@@ -500,7 +500,7 @@
       </fieldset>
 
       <div class="setup-error" id="sc-setup-error"></div>
-      <button type="submit" id="sc-analyze-button" class="sc-start-button">Analyze suit combination</button>
+      <button type="submit" id="sc-analyze-button" class="sc-start-button">Analyze suit</button>
       <span class="sc-analyzing-label" id="sc-analyzing-label" hidden>Analyzing...</span>
     </form>
 
@@ -559,6 +559,11 @@
           </div>
 
           <p class="sc-play-summary" id="sc-play-summary" hidden></p>
+        </div>
+
+        <div class="sc-line-tree-panel" id="sc-line-tree-panel">
+          <h3>How <span id="sc-line-tree-heading-line">Line A</span> works</h3>
+          <div id="sc-line-tree-container"></div>
         </div>
 
         <div class="sc-splits-panel">

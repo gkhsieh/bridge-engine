@@ -1565,17 +1565,21 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .sc-start-button:hover { filter: brightness(1.08); }
 
-/* Two-column layout: results + play on the left, every-split table on the
-   right (matches real SuitPlay's own "West-East" side panel). .sc-analysis
-   sets `display` and is toggled via `hidden` in JS, so per the
-   UI_REQUIREMENTS.md [hidden] gotcha it needs its own explicit override. */
-.sc-analysis { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; max-width: 1400px; margin: 20px auto 0; }
-.sc-analysis[hidden] { display: none; }
-.sc-analysis-main { flex: 1 1 640px; min-width: 0; }
-.sc-splits-panel { flex: 1 1 320px; min-width: 280px; }
+/* Suit combination analysis / Play it out / Every possible split are
+   stacked vertically, each independently centered -- a two-column layout
+   (results+play on the left, splits on the right) was tried first, but a
+   wide West/East defender-options row could grow the left column past
+   its allotted flex width and visually overlap the split table (a flex
+   item's content isn't clipped to its flex-basis by default); stacking
+   avoids that entirely. .sc-analysis itself sets no `display` (a `<div>`
+   already defaults to block, matching `[hidden]`'s own UA default), so it
+   doesn't need the explicit [hidden] override the old two-column version
+   needed for its `display:flex`. */
+.sc-analysis { max-width: 1120px; margin: 0 auto; }
+.sc-splits-panel { max-width: 1120px; margin: 20px auto 0; }
 .sc-splits-panel h3 { margin-top: 0; }
 
-.sc-results { margin: 0; }
+.sc-results { margin: 20px auto 0; max-width: 1120px; }
 .sc-results-summary { font-size: 0.85rem; color: var(--muted); margin: 4px 0 12px; }
 .sc-results-table td.ol-set-cell { font-weight: 600; }
 
@@ -1590,11 +1594,12 @@ input[type="text"], input[type="number"], select, textarea {
    default; a <p> with no display rule sidesteps needing an explicit
    override (same pattern as .tab-panel/.ol-results). .sc-play itself is
    no longer separately hidden -- it shows whenever .sc-analysis does. */
-.sc-play { margin-top: 20px; }
+.sc-play { max-width: 1120px; margin: 20px auto 0; }
 .sc-play-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sc-line-field { display: flex; align-items: center; gap: 6px; margin: 0; }
 .sc-line-field .field-label { margin: 0; }
 .sc-line-field select { width: auto; min-width: 90px; }
+#sc-play-undo-button:disabled, #sc-play-redo-button:disabled { opacity: 0.4; cursor: default; }
 .sc-play-tricks { font-weight: 600; }
 .sc-play-turn-label { font-weight: 600; min-height: 1.2em; }
 .sc-play-hand-label { font-weight: 600; color: var(--muted); margin-bottom: 4px; text-align: center; }

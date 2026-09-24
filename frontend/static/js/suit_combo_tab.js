@@ -307,7 +307,7 @@ function scRenderSplitsDetail() {
     const tr = document.createElement("tr");
     if (liveIdxSet && !liveIdxSet.has(splitIndex)) tr.classList.add("sc-split-row-dead");
     const splitCell = document.createElement("td");
-    splitCell.textContent = sc.split_to_string(split);
+    splitCell.textContent = sc.split_to_display_string(split);
     tr.appendChild(splitCell);
 
     const probCell = document.createElement("td");
@@ -364,12 +364,12 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
   }
   if (hasError) return;
 
-  // A pathological combination (see SuitCombination's/LineSolver's own
-  // comments -- scattered low spot cards on either side blow up the
-  // search) can take seconds even with the time budget below, which would
-  // otherwise freeze the tab with no feedback at all (this is a plain
-  // synchronous computation, no backend call). Deferred one tick so the
-  // "Analyzing..." label actually paints before the blocking work starts.
+  // A pathological combination (see LineSolver's own comment -- scattered
+  // low spot cards on either side blow up the search) can take seconds
+  // even with the time budget below, which would otherwise freeze the tab
+  // with no feedback at all (this is a plain synchronous computation, no
+  // backend call). Deferred one tick so the "Analyzing..." label actually
+  // paints before the blocking work starts.
   const analyzeButton = document.getElementById("sc-analyze-button");
   const analyzingLabel = document.getElementById("sc-analyzing-label");
   document.getElementById("sc-analysis").hidden = true;
@@ -382,25 +382,21 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
     const lc = new LineChecker(sc);
     const ls = new LineSolver(lc, sc, SC_TIME_BUDGET_MS);
     const lines = ls.solve();
-    // The lines shown are always genuine (every one is individually
-    // verified against LineChecker.feasible() before it's ever surfaced --
-    // see LineSolver.check_line) regardless of which of these fires.
-    // `truncated` is the expected, bounded outcome for a heavily
-    // fragmented combination (see LineSolver.expand_all_lines): the
-    // meaningful lines (best expected tricks, best chance of each trick
-    // count) are found directly, not guessed, and only a long tail of
-    // marginal extra variants might be cut off. `aborted` (the time
-    // budget) is a backstop for anything unexpectedly slower than that.
+    // The lines shown are always genuine -- every one is individually
+    // verified against LineChecker.feasible() before it's ever surfaced
+    // (see LineSolver.check_line). `truncated`/`aborted` only mean the
+    // full Pareto frontier LineSolver's own goal-scan searches over might
+    // not be completely exhaustive for a heavily fragmented combination --
+    // the displayed lines themselves are unaffected either way.
     if (ls.truncated) {
       scShowWarning(
-        "This combination is unusually fragmented -- the line(s) below are genuine and cover the best " +
-          "expected-tricks and best-chance-of-each-trick-count lines, but a few additional marginal " +
-          "variants may not be shown."
+        "This combination is unusually fragmented -- the line(s) below are genuine, but a full search of " +
+          "every possible line wasn't completed, so a marginally better one for some goal might exist."
       );
     } else if (ls.aborted) {
       scShowWarning(
         `This combination was too complex to fully analyze within ${SC_TIME_BUDGET_MS / 1000}s -- ` +
-          `the line(s) below are genuine, but there may be other equally-good or better lines not shown.`
+          `the line(s) below are genuine, but there may be a better one for some goal not found.`
       );
     }
     scRenderResults(sc, lc, lines);
@@ -413,23 +409,23 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
 //
 // Lets the user click through a hand trick by trick -- including entering
 // what the defense plays, since there's no hidden "real" opponent here,
-// the user is exploring -- with a live recommendation at every declarer
-// decision, computed via LineSeeder.evaluate_candidates (see its own
-// comment) so the numbers are the exact same computation the static table
-// above is built from, just re-rooted at the current position instead of
-// the start of the hand. Reuses renderCardElement/Suggestions.applyBadges
-// (api.js/suggestions.js) for the card rendering and recommendation
-// badges by giving each candidate a synthetic "S<rank>" card id -- the
-// suit itself is meaningless here (a suit combination is suit-agnostic),
-// it's just what those helpers need to key off of.
+// the user is exploring -- with undo/redo (a full state snapshot per
+// move, see scPushHistory) and a recommendation at every declarer
+// decision that follows whichever Line is currently selected (see
+// scRecommendedPlay/lineTreeAt), not a live-recomputed "best" candidate.
+// Reuses renderCardElement (api.js) for the card rendering, giving each
+// candidate a synthetic "S<rank>" card id -- the suit itself is
+// meaningless here (a suit combination is suit-agnostic), it's just what
+// that helper needs to key off of.
 
 let scPlaySession = null;
 
-// The objective LineSeeder maximizes for every declarer recommendation
-// shown here: expected tricks, weighted by the CURRENT (not renormalized)
-// split probabilities -- renormalizing doesn't change which choice is
-// best, only the displayed percentages, which scCandidateStats computes
-// separately against the live subset.
+// LineSeeder.evaluate_candidates still needs a real valueFn for a
+// declarer decision point (position 0/2) even though the interactive view
+// no longer surfaces per-candidate stats from it -- its own internal
+// recursion (p2_/p4_'s combine_) uses it to decide the adversarial
+// defense's continuation within each candidate, which is required for
+// evaluate_candidates to run at all, not just for scoring afterward.
 function scPlayValueFn(sc) {
   return (idx, tricks) => sc.prob[idx] * tricks;
 }
@@ -442,28 +438,6 @@ function scCurrentStart(session) {
     plays: session.plays,
     liveSplits: session.liveSplits,
   };
-}
-
-// avgTricks: expected additional tricks from here, conditioned on the
-// splits still consistent with what's been revealed. makePct: chance of
-// this specific candidate's own best-case outcome (there's no fixed
-// external contract target here to define "making" against, unlike
-// Declaring mode's suggestions -- this is the closest natural analogue,
-// "how much luck does the best case need").
-function scCandidateStats(sc, liveSplits, perSplit) {
-  const totalProb = liveSplits.reduce((acc, s) => acc + sc.prob[s.idx], 0);
-  let avgTricks = 0;
-  let maxTricks = -Infinity;
-  liveSplits.forEach((s) => {
-    const tricks = perSplit.get(s.idx);
-    avgTricks += (sc.prob[s.idx] / totalProb) * tricks;
-    if (tricks > maxTricks) maxTricks = tricks;
-  });
-  let maxProb = 0;
-  liveSplits.forEach((s) => {
-    if (perSplit.get(s.idx) === maxTricks) maxProb += sc.prob[s.idx] / totalProb;
-  });
-  return { avgTricks, makePct: maxProb * 100 };
 }
 
 // sc.group_to_cards(group) slices using the group's OUTSTANDING count
@@ -512,10 +486,73 @@ function scStartPlaySession() {
     // line ("Line A") on a fresh analysis.
     selectedLineIdx: previousLineIdx < scLastAnalysis.rows.length ? previousLineIdx : 0,
   };
+  // Undo/redo: a full snapshot per move (see scSnapshotSession) rather
+  // than trying to reverse each move's own effects -- this state is small
+  // (a handful of short arrays plus a Set) and a fragmented combination
+  // never has more than a few dozen tricks worth of moves, so the extra
+  // memory is negligible next to the simplicity of "restore a snapshot"
+  // over "write an inverse for every mutation site."
+  scPlaySession.history = [scSnapshotSession(scPlaySession)];
+  scPlaySession.historyIndex = 0;
   const select = document.getElementById("sc-line-select");
   if (select.options.length) select.value = String(scPlaySession.selectedLineIdx);
   scRenderPlaySession();
 }
+
+function scSnapshotSession(session) {
+  return {
+    turn: session.turn,
+    playedNs: [session.playedNs[0].slice(), session.playedNs[1].slice()],
+    playedEw: [session.playedEw[0].slice(), session.playedEw[1].slice()],
+    plays: session.plays.slice(),
+    liveSplits: session.liveSplits.slice(),
+    nsTricksWon: session.nsTricksWon,
+    leaderThisTrick: session.leaderThisTrick,
+    trickCards: session.trickCards.map((tc) => ({ ...tc })),
+    consumedRanks: new Set(session.consumedRanks),
+  };
+}
+
+function scRestoreSnapshot(session, snap) {
+  session.turn = snap.turn;
+  session.playedNs = [snap.playedNs[0].slice(), snap.playedNs[1].slice()];
+  session.playedEw = [snap.playedEw[0].slice(), snap.playedEw[1].slice()];
+  session.plays = snap.plays.slice();
+  session.liveSplits = snap.liveSplits.slice();
+  session.nsTricksWon = snap.nsTricksWon;
+  session.leaderThisTrick = snap.leaderThisTrick;
+  session.trickCards = snap.trickCards.map((tc) => ({ ...tc }));
+  session.consumedRanks = new Set(snap.consumedRanks);
+}
+
+// Called once per actual move (declarer card, defender card, or an
+// automatic void skip) -- NOT for merely changing the selected Line,
+// which doesn't affect game state. Truncates any redo-able future first,
+// same as a normal undo history.
+function scPushHistory(session) {
+  session.history = session.history.slice(0, session.historyIndex + 1);
+  session.history.push(scSnapshotSession(session));
+  session.historyIndex = session.history.length - 1;
+}
+
+function scUndo() {
+  const session = scPlaySession;
+  if (!session || session.historyIndex <= 0) return;
+  session.historyIndex--;
+  scRestoreSnapshot(session, session.history[session.historyIndex]);
+  scRenderPlaySession();
+}
+
+function scRedo() {
+  const session = scPlaySession;
+  if (!session || session.historyIndex >= session.history.length - 1) return;
+  session.historyIndex++;
+  scRestoreSnapshot(session, session.history[session.historyIndex]);
+  scRenderPlaySession();
+}
+
+document.getElementById("sc-play-undo-button").addEventListener("click", scUndo);
+document.getElementById("sc-play-redo-button").addEventListener("click", scRedo);
 
 document.getElementById("sc-line-select").addEventListener("change", (e) => {
   if (!scPlaySession) return;
@@ -567,6 +604,7 @@ function scPlayDeclarerCard(group, player, rank) {
   if (session.turn % 4 === 0) session.leaderThisTrick = player;
   session.turn++;
   scMaybeCompleteTrick(session);
+  scPushHistory(session);
   scRenderPlaySession();
 }
 
@@ -588,17 +626,17 @@ function scPlayDefenderCard(group, player, legalForSplits, rank) {
   session.liveSplits = legalForSplits;
   session.turn++;
   scMaybeCompleteTrick(session);
+  scPushHistory(session);
   scRenderPlaySession();
 }
 
 // Renders one seat's remaining cards, highest rank first (left-to-right).
 // `candidates` (from LineSeeder.evaluate_candidates), when given, makes
-// them clickable and shows avg-tricks/make-% badges; null renders the
-// hand read-only (not this seat's turn, or the hand is complete). The
-// "recommended" highlight itself follows whichever card the currently
-// SELECTED LINE names (scRecommendedPlay), not the candidate with the
-// highest avg tricks/make chance -- Suggestions.applyBadges' own
-// highest-value highlighting is overridden below for exactly that reason.
+// them clickable; null renders the hand read-only (not this seat's turn,
+// or the hand is complete). The "recommended" highlight follows whichever
+// GROUP the currently SELECTED LINE names (scRecommendedPlay) -- every
+// still-remaining card in that group is equally recommended (they're
+// DD-equivalent), not just one of them.
 function scRenderDeclarerHand(seatKey, session, candidates) {
   const sc = session.sc;
   const player = seatKey === "north" ? 0 : 1;
@@ -608,37 +646,22 @@ function scRenderDeclarerHand(seatKey, session, candidates) {
   if (candidates) candidates.forEach((c) => byGroup.set(c.group, c));
   const recommended = candidates ? scRecommendedPlay(session) : null;
 
-  const suggestions = [];
   for (let g = sc.groups.length - 1; g >= 0; --g) {
     if (sc.groups[g][player] === 0) continue; // not this player's group at all
     const remaining = scRemainingRanks(scOwnGroupCards(sc, g, player), session.consumedRanks);
     for (const rank of remaining) {
-      const cardId = "S" + rank;
-      const el = renderCardElement(cardId, true);
+      const el = renderCardElement("S" + rank, true);
       el.classList.add("card-square");
       if (byGroup.has(g)) {
         el.classList.add("clickable");
         el.addEventListener("click", () => scPlayDeclarerCard(g, player, rank));
-        const stats = scCandidateStats(sc, session.liveSplits, byGroup.get(g).perSplit);
-        suggestions.push({ card: cardId, avg_tricks: stats.avgTricks, make_pct: stats.makePct });
+        if (recommended && recommended.player === player && recommended.group === g) {
+          el.classList.add("recommended");
+        }
       } else {
         el.classList.add("disabled");
       }
       container.appendChild(el);
-    }
-  }
-  if (candidates) {
-    Suggestions.applyBadges(container, suggestions, "tricks");
-    container.querySelectorAll(".card.recommended").forEach((el) => el.classList.remove("recommended"));
-    if (recommended && recommended.player === player) {
-      // Any still-remaining card in the recommended group is an equally
-      // valid, DD-equivalent choice -- highlight whichever one is
-      // actually displayed (highest-first, so the leftmost/first one).
-      const remaining = scRemainingRanks(scOwnGroupCards(sc, recommended.group, player), session.consumedRanks);
-      if (remaining.length) {
-        const target = container.querySelector(`.card[data-card="S${remaining[0]}"]`);
-        if (target) target.classList.add("recommended");
-      }
     }
   }
 }
@@ -716,6 +739,8 @@ function scRenderPlaySession() {
   document.getElementById("sc-play-tricks").textContent = `North/South tricks so far: ${session.nsTricksWon}`;
   scRenderCenterTrick(session);
   scRenderSplitsDetail();
+  document.getElementById("sc-play-undo-button").disabled = session.historyIndex <= 0;
+  document.getElementById("sc-play-redo-button").disabled = session.historyIndex >= session.history.length - 1;
 
   const westPanel = document.getElementById("sc-play-defender-options-west");
   const eastPanel = document.getElementById("sc-play-defender-options-east");
@@ -757,6 +782,7 @@ function scRenderPlaySession() {
       session.trickCards.push({ label: player === 0 ? "North" : "South", seat: player === 0 ? "N" : "S", card: "(void)" });
       session.turn++;
       scMaybeCompleteTrick(session);
+      scPushHistory(session);
       scRenderPlaySession();
       return;
     }
@@ -770,7 +796,7 @@ function scRenderPlaySession() {
     const seatKey = player === 0 ? "east" : "west";
     const candidates = seeder.evaluate_candidates(position, session.liveSplits, session.turn, player, null, start);
     (seatKey === "west" ? eastPanel : westPanel).innerHTML = "";
-    turnLabel.textContent = `What does ${seatKey === "west" ? "West" : "East"} show?`;
+    turnLabel.textContent = `${seatKey === "west" ? "West" : "East"} plays:`;
     scRenderDefenderOptions(session, candidates, player, seatKey);
     scRenderDeclarerHand("north", session, null);
     scRenderDeclarerHand("south", session, null);

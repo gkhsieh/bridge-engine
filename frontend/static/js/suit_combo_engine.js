@@ -41,12 +41,15 @@
 // suit_combo_tab.js's scSummarizeTrick). Also added: a time budget on
 // LineSolver (see its own comment) so a combination whose search space
 // blows up combinatorially aborts with partial results instead of
-// hanging, and a new SplitSolver class (see its own comment) that speeds
-// up expand_single_combination_lines. Dropped entirely: the original's
-// own DOM-rendering code (AnalysisResult.make_row) and its single-page
-// app state/URL/init wiring (state, do_analysis, display, analyze,
-// refilter, init) -- this app builds its own UI around the engine
-// classes/functions below instead (see suit_combo_tab.js).
+// hanging; a new SplitSolver class (see its own comment) that speeds up
+// expand_single_combination_lines; and a final narrowing step in
+// LineSolver.solve() that keeps only the best line for each of a small,
+// fixed set of goals (mirroring real SuitPlay's own results table)
+// instead of showing the full Pareto frontier. Dropped entirely: the
+// original's own DOM-rendering code (AnalysisResult.make_row) and its
+// single-page app state/URL/init wiring (state, do_analysis, display,
+// analyze, refilter, init) -- this app builds its own UI around the
+// engine classes/functions below instead (see suit_combo_tab.js).
 
 function cards_from_string(str) {
   if (str == "none" || !str) return new Set();
@@ -56,6 +59,20 @@ function cards_from_string(str) {
 function cards_to_string(cards) {
   if (!cards.length) return "";
   return [...cards].sort((x, y) => y - x).map((c) => "23456789TJQKA"[c]).join("");
+}
+
+// Same as cards_to_string, but ranks 9-and-below display as "x" (matching
+// real SuitPlay's own "every possible split" table, e.g. "KQxxxx") --
+// purely a readability simplification for a table whose ROWS are already
+// collapsed by DD-equivalence groups (see `groups`' own comment); it does
+// not change which splits exist or how many, only how a rank prints.
+function cards_to_display_string(cards) {
+  if (!cards.length) return "";
+  const RANKS = "23456789TJQKA";
+  return [...cards]
+    .sort((x, y) => y - x)
+    .map((c) => (c <= 7 ? "x" : RANKS[c]))
+    .join("");
 }
 
 function nCr(n, r) {
@@ -143,6 +160,13 @@ class SuitCombination {
   split_to_string(split) {
     const cards = this.split_to_cards(split);
     return cards_to_string(cards[1]) + " - " + cards_to_string(cards[0]);
+  }
+
+  // Same as split_to_string, but see cards_to_display_string's own
+  // comment -- used by the "every possible split" table specifically.
+  split_to_display_string(split) {
+    const cards = this.split_to_cards(split);
+    return cards_to_display_string(cards[1]) + " - " + cards_to_display_string(cards[0]);
   }
 }
 
@@ -851,9 +875,26 @@ class SuitComboSolveAbortedError extends Error {}
 
 // Finds every "line" (a vector of per-split trick targets, one line = one
 // strategy) on the Pareto frontier -- not dominated by any other feasible
-// line (i.e. no other line achieves >= tricks against every split). This
-// is what surfaces the real "safety play vs. greedy line" tradeoff a
-// single best-average-tricks number would hide.
+// line (i.e. no other line achieves >= tricks against every split) --
+// then narrows the DISPLAYED set to the best line for each of a small,
+// fixed set of GOALS (maximize expected tricks, and maximize P(making >=
+// k) for every k), mirroring real SuitPlay's own results table (one row
+// per goal, not an exhaustive listing of the whole Pareto frontier).
+//
+// The two steps can't be collapsed into one: seed_from_weighted_
+// objectives' own search (LineSeeder.find_best_line) is only SOUND for a
+// linear objective (maximize expected tricks); its "maximize P(>=k)"
+// seeds can come back outright infeasible for a fragmented combination
+// (confirmed directly on JT543 opposite A2: seeding for P(>=3) alone
+// produced a vector LineChecker.feasible() rejects) -- see LineSeeder.
+// combine_'s own comment and IDEAS.md for the root cause. So "best line
+// per goal" is instead computed POST HOC, by scanning the full,
+// genuinely-achievable set expand_all_lines discovers (this can't inherit
+// combine_'s flaw, since it only ever sums a FINAL, complete trick-target
+// vector, never a partial one) -- the seeding step is still worth running
+// first purely as a performance aid (it lands expand_all_lines' own
+// hill-climbing near the true frontier immediately, rather than starting
+// from the origin -- see expand_all_lines' own comment).
 //
 // Complexity is driven by num_groups (the search branches on "which group
 // plays next" at every decision point), which in turn depends on how many
@@ -862,9 +903,8 @@ class SuitComboSolveAbortedError extends Error {}
 // holdings: KQT opposite 234 (South's cards touching) is 6 groups, 24
 // splits, ~1000 search nodes, done in ~30ms; KQT opposite 357 (South's
 // cards scattered, so the outstanding cards between them can't merge
-// either) is 11 groups, 96 splits, still hadn't finished after 168,795
-// search nodes and 5 full seconds. `timeBudgetMs` bounds the worst case --
-// see the `aborted` flag on the returned solver instance.
+// either) is 11 groups, 96 splits, much slower. `timeBudgetMs` bounds the
+// worst case -- see the `aborted` flag on the returned solver instance.
 class LineSolver {
   constructor(checker, sc, timeBudgetMs = Infinity) {
     this.checker = checker;
@@ -873,20 +913,9 @@ class LineSolver {
     this.aborted = false;
   }
 
-  // Runs LineSeeder with a handful of separable objectives -- maximize
-  // expected tricks, and maximize P(making >= k) for every k that isn't
-  // trivially 0% or 100% -- and registers each resulting vector via the
-  // normal (trusted) check_line/feasible path. These are exactly the
-  // tradeoffs the results table already reports as separate columns, so
-  // this seeds the search with real candidates instead of starting from
-  // the origin and discovering everything by blind trial. A weighted-sum
-  // scalarization can't discover every non-dominated line by itself (see
-  // this class's own top comment), so expand_all_lines still runs
-  // afterward to fill in whatever these seeds miss -- but starting from
-  // near the true frontier instead of the origin is what actually fixes
-  // the performance problem (profiling found ~320,000 distinct candidate
-  // vectors attempted from the origin on a fragmented combination, almost
-  // none of them cache-hit duplicates of each other).
+  // Runs LineSeeder with a handful of separable objectives -- see this
+  // class's own top comment for why these are only a performance aid
+  // here, not the actual source of the final displayed lines.
   seed_from_weighted_objectives() {
     const seeder = new LineSeeder(this.sc);
     const prob = this.sc.prob;
@@ -936,6 +965,25 @@ class LineSolver {
     } while (expanded && this.check_line(line));
   }
 
+  // Scans the full, verified-feasible `this.lines` for whichever ONE
+  // achieves the highest sum(valueFn(idx, tricks)) -- a plain, one-time
+  // arithmetic reduction over FINAL trick counts, so (unlike combine_)
+  // there's no partial-value evaluation to be unsound about regardless of
+  // whether valueFn is linear or a threshold.
+  best_line_for_goal(valueFn) {
+    let best = null;
+    let bestValue = -Infinity;
+    for (const line of this.lines) {
+      let value = 0;
+      for (let i = 0; i < line.length; ++i) value += valueFn(i, line[i]);
+      if (value > bestValue) {
+        bestValue = value;
+        best = line;
+      }
+    }
+    return best;
+  }
+
   solve() {
     this.queue = [];
     this.fails = [];
@@ -953,20 +1001,14 @@ class LineSolver {
     } catch (e) {
       if (!(e instanceof SuitComboSolveAbortedError)) throw e;
       // this.lines already holds every line confirmed feasible before the
-      // budget ran out -- each one is still a genuine, correct result, the
-      // search just may not have found EVERY Pareto-optimal line yet (the
-      // caller shows `aborted` as a warning rather than silently presenting
-      // this as the complete frontier).
+      // budget ran out -- each one is still a genuine, correct result,
+      // the goal-scan below just runs over whatever was found so far.
     }
     // expand_all_lines' own budget cutoff (see `truncated`) dumps whatever
     // was still queued straight into this.lines, each only checked against
     // lines discovered BEFORE it -- so two of those dumped entries can
-    // still mutually survive without either dominating the other cleanly,
-    // even though one turns out to dominate (or exactly duplicate) the
-    // other once both are known. A genuinely huge final list (hundreds of
-    // near-duplicate lines instead of a small, meaningful frontier) is
-    // exactly this, so always do one final mutual pass to collapse it back
-    // down to a true Pareto frontier.
+    // still mutually survive without either dominating the other cleanly.
+    // Collapse back to a true Pareto frontier before the goal-scan below.
     const seen = new Set();
     this.lines = this.lines.filter((line) => {
       const key = line.join(",");
@@ -980,6 +1022,26 @@ class LineSolver {
           (other, j) => j !== i && other.every((tricks, k) => tricks >= line[k]) && other.some((tricks, k) => tricks > line[k])
         )
     );
+
+    // Narrow the full Pareto frontier down to one line per goal (see this
+    // class's own top comment) -- every practically meaningful declarer
+    // goal is expressible as either "maximize the average" or "maximize
+    // the chance of making a specific number", so this is a complete-
+    // enough picture without also showing every marginal variant the full
+    // frontier above might still contain (confirmed directly: KQT
+    // opposite 357's full frontier has 13 lines, of which only the first
+    // couple actually differ from each other in a way a user would care
+    // about -- exactly the "lines C through M are clearly inferior"
+    // complaint this narrowing addresses).
+    const prob = this.sc.prob;
+    const keep = new Set();
+    const expectedBest = this.best_line_for_goal((idx, tricks) => prob[idx] * tricks);
+    if (expectedBest) keep.add(expectedBest);
+    for (let k = 1; k <= this.checker.tricks_total; ++k) {
+      const line = this.best_line_for_goal((idx, tricks) => (tricks >= k ? prob[idx] : 0));
+      if (line) keep.add(line);
+    }
+    this.lines = [...keep];
     return this.lines;
   }
 
@@ -1008,19 +1070,16 @@ class LineSolver {
 
   // Bounded rather than run-to-completion: for a highly fragmented
   // combination (many splits), this can keep discovering genuinely new,
-  // non-dominated-but-marginal lines almost indefinitely (profiling found
-  // 300,000+ check_line calls and still climbing on a deliberately
-  // adversarial case). The practically meaningful lines are already found
-  // directly and correctly by seed_from_weighted_objectives before this
-  // ever runs; this pass exists only to discover any EXTRA non-dominated
-  // lines beyond those, so capping it trades a long tail of marginal
-  // variants for reliably fast completion -- see this class's own top
-  // comment. Measured in check_line calls (this.expansion_count), not
-  // outer-loop iterations -- one popped line's expand_line() can itself
-  // trigger up to num_groups check_line calls, so counting iterations
-  // instead of the actual underlying work let this run far longer than
-  // intended (confirmed directly: 10,000 iterations still took ~8.5s on
-  // the same adversarial case this is meant to bound).
+  // non-dominated-but-marginal lines almost indefinitely. The practically
+  // meaningful lines are already found directly and correctly by
+  // seed_from_weighted_objectives before this ever runs; this pass exists
+  // only to discover any EXTRA non-dominated lines beyond those (needed
+  // so the post-hoc goal-scan in solve() has the full picture to search
+  // over), so capping it trades a long tail of marginal variants for
+  // reliably fast completion. Measured in check_line calls
+  // (this.expansion_count), not outer-loop iterations -- one popped
+  // line's expand_line() can itself trigger up to num_groups check_line
+  // calls.
   static EXPAND_ALL_LINES_MAX_CHECK_LINE_CALLS = 5000;
 
   expand_all_lines() {
@@ -1062,11 +1121,9 @@ class LineSolver {
     }
     this.expansion_count++;
     // expand_all_lines' worklist can propose the exact same vector more
-    // than once via different expansion paths (see this class's own
-    // comment) -- a pure cache of an already-checked vector's result
-    // can't change the answer, only skip re-running feasible() on
-    // something already known, so this is safe regardless of whether the
-    // vector previously succeeded or failed.
+    // than once via different expansion paths -- a pure cache of an
+    // already-checked vector's result can't change the answer, only skip
+    // re-running feasible() on something already known.
     const key = line.join(",");
     const cached = this.tried.get(key);
     if (cached !== undefined) return cached;

@@ -509,7 +509,6 @@
     <div class="warning-banner" id="sc-warning" hidden></div>
 
     <div class="sc-analysis" id="sc-analysis" hidden>
-      <div class="sc-analysis-main">
         <div class="sc-results" id="sc-results">
           <h3>Suit combination analysis</h3>
           <p class="sc-results-summary" id="sc-results-summary"></p>
@@ -528,6 +527,8 @@
               <span class="field-label">Line</span>
               <select id="sc-line-select"></select>
             </div>
+            <button type="button" id="sc-play-undo-button">Undo</button>
+            <button type="button" id="sc-play-redo-button">Redo</button>
             <button type="button" id="sc-play-reset-button">Reset</button>
           </div>
           <p class="sc-play-tricks" id="sc-play-tricks"></p>
@@ -560,17 +561,16 @@
 
           <p class="sc-play-summary" id="sc-play-summary" hidden></p>
         </div>
-      </div>
 
-      <div class="sc-splits-panel">
-        <h3>Every possible split</h3>
-        <div class="ol-table-scroll">
-          <table class="ol-results-table sc-splits-table">
-            <thead id="sc-splits-head"></thead>
-            <tbody id="sc-splits-body"></tbody>
-          </table>
+        <div class="sc-splits-panel">
+          <h3>Every possible split</h3>
+          <div class="ol-table-scroll">
+            <table class="ol-results-table sc-splits-table">
+              <thead id="sc-splits-head"></thead>
+              <tbody id="sc-splits-body"></tbody>
+            </table>
+          </div>
         </div>
-      </div>
     </div>
     </div>
   </section>

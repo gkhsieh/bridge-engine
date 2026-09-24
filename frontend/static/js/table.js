@@ -21,25 +21,53 @@ let suggestionRequestId = 0; // guards against a stale stream applying badges af
 // same hand alive at once. Each tab is a fully independent backend Game
 // (its own game_id, forked via Api.forkGame) -- undo/redo/play on one tab
 // never affects another. Switching tabs re-fetches and re-renders that
-// tab's own state exactly like a fresh game start. Reset to a single
-// "Tab 1" whenever a genuinely new hand starts (TableView.startFresh);
-// left untouched across a Back-then-resume (TableView.resume) and by
-// ordinary gameplay within the active tab.
+// tab's own state exactly like a fresh game start.
+//
+// Declaring and Defense each get their OWN independent tab set -- starting
+// a fresh hand in one mode (TableView.startFresh) only ever resets THAT
+// mode's own tabs, never the other's, and switching modes/resuming after
+// Back (TableView.resume) just shows whichever set belongs to the mode
+// being entered. `currentMode` tracks which set is "live" (rendered in
+// #hand-tabs-bar / operated on by the tab functions below) at any moment.
 const MAX_TABS = 10;
-let tabs = []; // [{gameId, number}], number is fixed at creation order and never reused
-let activeTabIndex = 0;
-let nextTabNumber = 1;
+function newTabModeState() {
+  // tabs: [{gameId, number, name}] -- number is fixed at creation order
+  // and never reused; name is null until the user renames it (double-
+  // click), in which case the tab shows `name` instead of "Tab N".
+  // closedStack: same shape, most-recently-closed last -- reopenable via
+  // reopenClosedTab, capped at MAX_TABS (beyond that the oldest entry's
+  // backend game is actually freed, not just hidden).
+  return { tabs: [], activeIndex: 0, nextNumber: 1, closedStack: [] };
+}
+const tabState = { declaring: newTabModeState(), defense: newTabModeState() };
+let currentMode = null; // "declaring" | "defense" -- whichever mode #table-view is currently showing
+
+function currentTabs() {
+  return tabState[currentMode];
+}
+
+function tabLabel(tab) {
+  return tab.name || `Tab ${tab.number}`;
+}
 
 function renderTabBar() {
+  const state = currentTabs();
   const bar = document.getElementById("hand-tabs-bar");
   bar.innerHTML = "";
-  tabs.forEach((tab, index) => {
+  state.tabs.forEach((tab, index) => {
     const tabEl = document.createElement("button");
     tabEl.type = "button";
-    tabEl.className = "hand-tab" + (index === activeTabIndex ? " active" : "");
-    tabEl.append(`Tab ${tab.number}`);
+    tabEl.className = "hand-tab" + (index === state.activeIndex ? " active" : "");
+    const labelSpan = document.createElement("span");
+    labelSpan.className = "hand-tab-label";
+    labelSpan.textContent = tabLabel(tab);
+    tabEl.appendChild(labelSpan);
     tabEl.addEventListener("click", () => switchToTab(index));
-    if (tabs.length > 1) {
+    tabEl.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      startRenamingTab(index);
+    });
+    if (state.tabs.length > 1) {
       const closeBtn = document.createElement("span");
       closeBtn.className = "hand-tab-close";
       closeBtn.textContent = "×";
@@ -57,28 +85,73 @@ function renderTabBar() {
   duplicateButton.type = "button";
   duplicateButton.className = "hand-tab-duplicate";
   duplicateButton.textContent = "+ Duplicate";
-  duplicateButton.disabled = tabs.length >= MAX_TABS;
+  duplicateButton.disabled = state.tabs.length >= MAX_TABS;
   duplicateButton.title = duplicateButton.disabled ? `Limit of ${MAX_TABS} tabs reached` : "Duplicate this tab's exact position into a new one";
   duplicateButton.addEventListener("click", duplicateTab);
   bar.appendChild(duplicateButton);
 }
 
-function resetTabs(id) {
-  tabs = [{ gameId: id, number: 1 }];
-  activeTabIndex = 0;
-  nextTabNumber = 2;
+// Swaps a tab's label span for a text input, pre-filled with its current
+// name (or blank, to type a fresh one over the default "Tab N"). Commits
+// on blur or Enter, cancels on Escape; silently ignored if the trimmed
+// result is empty (keeps whatever name/default it already had).
+function startRenamingTab(index) {
+  const state = currentTabs();
+  const tab = state.tabs[index];
+  const bar = document.getElementById("hand-tabs-bar");
+  const tabEl = bar.querySelectorAll(".hand-tab")[index];
+  const labelSpan = tabEl.querySelector(".hand-tab-label");
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "hand-tab-rename-input";
+  input.maxLength = 20;
+  input.value = tab.name || "";
+  input.placeholder = `Tab ${tab.number}`;
+  labelSpan.replaceWith(input);
+  input.focus();
+  input.select();
+
+  let done = false;
+  function commit() {
+    if (done) return;
+    done = true;
+    const trimmed = input.value.trim().slice(0, 20);
+    if (trimmed) tab.name = trimmed;
+    renderTabBar();
+  }
+  function cancel() {
+    if (done) return;
+    done = true;
+    renderTabBar();
+  }
+  input.addEventListener("blur", commit);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancel();
+    }
+  });
+}
+
+function resetTabs(mode, id) {
+  currentMode = mode;
+  tabState[mode] = { tabs: [{ gameId: id, number: 1, name: null }], activeIndex: 0, nextNumber: 2, closedStack: [] };
   renderTabBar();
 }
 
 function switchToTab(index) {
-  if (index === activeTabIndex) return;
+  const state = currentTabs();
+  if (index === state.activeIndex) return;
   suggestionRequestId++;
-  Api.getState(tabs[index].gameId)
-    .then((state) => {
-      activeTabIndex = index;
-      gameId = tabs[index].gameId;
+  Api.getState(state.tabs[index].gameId)
+    .then((s) => {
+      state.activeIndex = index;
+      gameId = state.tabs[index].gameId;
       renderTabBar();
-      renderAndMaybeSuggest(state, false);
+      renderAndMaybeSuggest(s, false);
     })
     .catch((err) => {
       const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
@@ -87,15 +160,16 @@ function switchToTab(index) {
 }
 
 function duplicateTab() {
-  if (tabs.length >= MAX_TABS) return;
+  const state = currentTabs();
+  if (state.tabs.length >= MAX_TABS) return;
   suggestionRequestId++;
   Api.forkGame(gameId)
-    .then((state) => {
-      tabs.push({ gameId: state.game_id, number: nextTabNumber++ });
-      activeTabIndex = tabs.length - 1;
-      gameId = state.game_id;
+    .then((s) => {
+      state.tabs.push({ gameId: s.game_id, number: state.nextNumber++, name: null });
+      state.activeIndex = state.tabs.length - 1;
+      gameId = s.game_id;
       renderTabBar();
-      renderAndMaybeSuggest(state, false);
+      renderAndMaybeSuggest(s, false);
     })
     .catch((err) => {
       const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
@@ -104,32 +178,120 @@ function duplicateTab() {
 }
 
 // A no-op if this is the last remaining tab -- there's always at least
-// one. Best-effort backend cleanup (a failed close call just leaves that
-// game to be freed later by the next full startFresh reset instead of
-// blocking the UI over it).
+// one. Moved to closedStack (capped at MAX_TABS -- see reopenClosedTab)
+// rather than immediately freed on the backend, so Ctrl+Shift+T-style
+// "reopen closed tab" can restore it exactly, undo/redo history and all;
+// only actually evicted once the stack itself overflows.
 function closeTab(index) {
-  if (tabs.length <= 1) return;
-  const closedGameId = tabs[index].gameId;
-  tabs.splice(index, 1);
-  Api.closeGame(closedGameId).catch(() => {});
-  if (index !== activeTabIndex) {
-    if (index < activeTabIndex) activeTabIndex--;
+  const state = currentTabs();
+  if (state.tabs.length <= 1) return;
+  const [closed] = state.tabs.splice(index, 1);
+  state.closedStack.push(closed);
+  if (state.closedStack.length > MAX_TABS) {
+    const evicted = state.closedStack.shift();
+    Api.closeGame(evicted.gameId).catch(() => {});
+  }
+  if (index !== state.activeIndex) {
+    if (index < state.activeIndex) state.activeIndex--;
     renderTabBar();
     return;
   }
-  activeTabIndex = Math.min(index, tabs.length - 1);
-  gameId = tabs[activeTabIndex].gameId;
+  state.activeIndex = Math.min(index, state.tabs.length - 1);
+  gameId = state.tabs[state.activeIndex].gameId;
   suggestionRequestId++;
-  Api.getState(gameId).then((state) => {
+  Api.getState(gameId).then((s) => {
     renderTabBar();
-    renderAndMaybeSuggest(state, false);
+    renderAndMaybeSuggest(s, false);
   });
 }
 
-function closeAllTabsSilently() {
-  tabs.forEach((tab) => Api.closeGame(tab.gameId).catch(() => {}));
-  tabs = [];
+// Restores the most recently closed tab (this mode's own -- closedStack
+// is per-mode), appended at the end and made active, same as reopening a
+// browser tab. A no-op if nothing's been closed, or if already at the cap.
+function reopenClosedTab() {
+  const state = currentTabs();
+  if (!state.closedStack.length || state.tabs.length >= MAX_TABS) return;
+  const restored = state.closedStack.pop();
+  state.tabs.push(restored);
+  state.activeIndex = state.tabs.length - 1;
+  gameId = restored.gameId;
+  suggestionRequestId++;
+  Api.getState(gameId)
+    .then((s) => {
+      renderTabBar();
+      renderAndMaybeSuggest(s, false);
+    })
+    .catch((err) => {
+      const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
+      alert(`Couldn't reopen that tab: ${detail}`);
+    });
 }
+
+function switchToAdjacentTab(delta) {
+  const state = currentTabs();
+  if (state.tabs.length <= 1) return;
+  const next = (state.activeIndex + delta + state.tabs.length) % state.tabs.length;
+  switchToTab(next);
+}
+
+// Permanently frees every one of THIS mode's tabs (open and closed) --
+// called when starting a genuinely new hand in this same mode. Never
+// touches the other mode's own tab set.
+function closeAllTabsSilently(mode) {
+  const state = tabState[mode];
+  [...state.tabs, ...state.closedStack].forEach((tab) => Api.closeGame(tab.gameId).catch(() => {}));
+  tabState[mode] = newTabModeState();
+}
+
+// Keyboard shortcuts for tab management: Ctrl+T (new/duplicate tab),
+// Ctrl+W (close current tab), Ctrl+Shift+T (reopen last closed),
+// Ctrl+Tab/Ctrl+Shift+Tab (next/previous tab), Ctrl+1-9/0 (jump straight
+// to that tab, 0 = the 10th). A REAL browser tab reserves every one of
+// these for its own tab strip -- intercepted before any page JS ever
+// sees the keydown -- so they can only ever fire in the packaged desktop
+// app's own pywebview/WebView2 window (desktop_app.py), which has no
+// browser tab strip of its own to reserve them for; in an ordinary
+// browser tab this listener is simply never reached for these keys.
+// Skipped entirely while a text field/textarea/select/contenteditable
+// has focus (so it never hijacks ordinary typing, e.g. into a
+// constraints field) and while #table-view itself isn't showing (no
+// tabs to act on outside a hand).
+function isTypingTarget(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return;
+  if (isTypingTarget(document.activeElement)) return;
+  if (document.getElementById("table-view").hidden) return;
+
+  const key = e.key.toLowerCase();
+  if (key === "t") {
+    e.preventDefault();
+    if (e.shiftKey) reopenClosedTab();
+    else duplicateTab();
+    return;
+  }
+  if (key === "w") {
+    e.preventDefault();
+    closeTab(currentTabs().activeIndex);
+    return;
+  }
+  if (e.key === "Tab") {
+    e.preventDefault();
+    switchToAdjacentTab(e.shiftKey ? -1 : 1);
+    return;
+  }
+  if (/^[0-9]$/.test(e.key)) {
+    const index = e.key === "0" ? 9 : Number(e.key) - 1;
+    if (index < currentTabs().tabs.length) {
+      e.preventDefault();
+      switchToTab(index);
+    }
+  }
+});
 
 // Determines who won a completed trick (a purely local computation --
 // nothing on the backend exposes this directly). `trick` is 4 {seat, card}
@@ -1077,26 +1239,34 @@ function buildEditInfoPanel(seat, panel) {
 const TableView = {
   // Resuming a paused hand after Back, with nothing changed on the setup
   // form -- tabs are left exactly as they were (Back never touched them).
-  resume(id, state) {
+  // `mode` ("declaring"/"defense") selects which mode's own tab set to
+  // show; it's always the same mode the paused hand itself belongs to.
+  resume(mode, id, state) {
+    currentMode = mode;
     gameId = id;
     document.getElementById("setup-view").hidden = true;
     document.getElementById("table-view").hidden = false;
     renderTabBar();
     renderAndMaybeSuggest(state);
   },
-  // A genuinely new hand (either the very first one, or one started after
-  // changing a setup parameter) -- discards every existing tab first, down
-  // to a fresh "Tab 1" for the new game_id.
-  startFresh(id, state) {
-    closeAllTabsSilently();
-    resetTabs(id);
+  // A genuinely new hand (either mode's very first one, or one started
+  // after changing a setup parameter) -- discards every existing tab of
+  // THIS SAME mode (never the other mode's), down to a fresh "Tab 1" for
+  // the new game_id.
+  startFresh(mode, id, state) {
+    closeAllTabsSilently(mode);
+    resetTabs(mode, id);
     gameId = id;
     document.getElementById("setup-view").hidden = true;
     document.getElementById("table-view").hidden = false;
     renderAndMaybeSuggest(state);
   },
-  getTabGameIds() {
-    return tabs.map((t) => t.gameId);
+  // The tab game_ids belonging to ONE mode specifically (not whichever is
+  // currently active) -- setup.js/defense.js each only ever need to know
+  // about their own mode's tabs, to decide whether starting a changed hand
+  // there would discard anything.
+  getTabGameIds(mode) {
+    return tabState[mode].tabs.map((t) => t.gameId);
   },
 };
 

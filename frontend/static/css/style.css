@@ -714,7 +714,7 @@ input[type="text"], input[type="number"], select, textarea {
 
 /* --- Hand tabs (declaring/defense's "duplicate to new tab" -- replaces
    the old branch-tree undo/redo entirely, see table.js's own comment
-   above the `tabs` array) --- */
+   above the `tabState` object) --- */
 
 .hand-tabs-bar {
   display: flex;
@@ -738,6 +738,23 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .hand-tab:hover { color: var(--ink); }
 .hand-tab.active { color: var(--accent); border-color: var(--accent); }
+/* nowrap, not truncated -- a renamed tab (capped at 20 characters) is
+   meant to always show in full, so the tab itself grows to fit rather
+   than ellipsizing. */
+.hand-tab-label { white-space: nowrap; }
+/* Sized for ~20 characters at this font -- matches the rename input's own
+   maxlength, so typing a full-length name doesn't outgrow the box. Same
+   font/weight/color as the tab label it replaces so the swap is seamless. */
+.hand-tab-rename-input {
+  width: 13ch;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
 .hand-tab-close {
   display: inline-flex;
   align-items: center;

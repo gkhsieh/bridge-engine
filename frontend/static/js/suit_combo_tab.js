@@ -239,7 +239,7 @@ function scRenderLineTreePanel(session) {
 
   const node = lineTreeAt(row.narrative.tree, session.plays, session.turn);
   if (node === null) {
-    container.textContent = `Play has departed from ${scLineLabel(session.selectedLineIdx)} here, so it has no recommendation left to show.`;
+    container.textContent = `Play has departed from ${scLineLabel(session.selectedLineIdx)}.`;
     return;
   }
   if (node === "moot") {

@@ -165,7 +165,7 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
     const startButton = document.getElementById("start-button");
     startButton.disabled = true;
     Api.getState(resumeGameId)
-      .then((state) => TableView.resume(resumeGameId, state))
+      .then((state) => TableView.resume("declaring", resumeGameId, state))
       .catch((err) => {
         const detail = err.body && err.body.detail;
         setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail) || err.message;
@@ -235,12 +235,9 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
 
   // Getting here means the form differs from whatever was paused (the
   // unchanged case already returned above) -- starting this new hand
-  // discards every open tab, so confirm before throwing them away. Checks
-  // the actual tab set (not just this mode's own pausedGameId), since
-  // tabs are shared across declaring/defense -- switching mode without
-  // ever pausing THIS mode's own hand could otherwise silently wipe out
-  // tabs left open from the other one.
-  if (TableView.getTabGameIds().length > 0 && !confirm("This will delete all tabs. Continue?")) return;
+  // discards every one of DECLARING's own open tabs (never defense's), so
+  // confirm before throwing them away.
+  if (TableView.getTabGameIds("declaring").length > 0 && !confirm("This will delete all tabs. Continue?")) return;
 
   const payload = {
     declarer: "S",
@@ -256,7 +253,7 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
   const startButton = document.getElementById("start-button");
   startButton.disabled = true;
   Api.setupGame(payload)
-    .then((state) => TableView.startFresh(state.game_id, state))
+    .then((state) => TableView.startFresh("declaring", state.game_id, state))
     .catch((err) => {
       const detail = err.body && err.body.detail;
       setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail);

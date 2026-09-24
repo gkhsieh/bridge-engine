@@ -116,7 +116,7 @@ const SC_LINE_TREE_LINE_BUDGET = 200;
 // get their own line; the rest fold into one "(+K more cases)" note.
 const SC_MAX_TREE_BRANCHES = 4;
 
-function scEmitLineTreeResponse(sc, node, parentIndent, nextIsOpening, defenderIdx, lines, sigCache) {
+function scEmitLineTreeResponse(sc, node, parentIndent, nextIsOpening, defenderIdx, lines, sigCache, lineLabel) {
   if (node === null || lines.truncated) return;
   const defenderSeat = defenderIdx === 0 ? "East" : "West";
   const indent = parentIndent + 1;
@@ -150,7 +150,7 @@ function scEmitLineTreeResponse(sc, node, parentIndent, nextIsOpening, defenderI
     if (next && next.type === "lead") {
       const verb = nextIsOpening ? "leads" : "plays";
       lines.push({ indent, text: `${cond}${SC_LEAD_PLAYER_NAME[next.player]} ${verb} ${sc.group_to_card(next.group)}.` });
-      scEmitLineTreeResponse(sc, next.next, indent, !nextIsOpening, next.player, lines, sigCache);
+      scEmitLineTreeResponse(sc, next.next, indent, !nextIsOpening, next.player, lines, sigCache, lineLabel);
     } else if (next === null) {
       // The Line's own tree ends here for this specific historical path --
       // same "concluded" state scRenderLineTreePanel reports for the whole
@@ -158,13 +158,15 @@ function scEmitLineTreeResponse(sc, node, parentIndent, nextIsOpening, defenderI
       // consistent with this path has already gotten what this Line's
       // vector asks of it), just localized to one branch instead of the
       // whole tree. Confirmed directly this is real, not a truncation bug
-      // -- KQT opposite 234's own Line A reaches it by trick 2.
-      lines.push({ indent, text: `${cond}concluded.` });
+      // -- KQT opposite 234's own Line A reaches it by trick 2. Dropping
+      // the "If X plays Y" condition here (unlike the other cases) since
+      // once concluded, which specific card triggered it isn't the point.
+      lines.push({ indent, text: `${lineLabel} has concluded.` });
     } else {
       // No further lead ever follows a response directly in this engine's
       // tree shape, but handled defensively rather than assumed.
       lines.push({ indent, text: cond.trim() });
-      scEmitLineTreeResponse(sc, next, indent, nextIsOpening, defenderIdx, lines, sigCache);
+      scEmitLineTreeResponse(sc, next, indent, nextIsOpening, defenderIdx, lines, sigCache, lineLabel);
     }
   }
   if (omitted > 0) {
@@ -177,7 +179,7 @@ function scEmitLineTreeResponse(sc, node, parentIndent, nextIsOpening, defenderI
 // says whether this opens a fresh trick or is NS's own mid-trick partner
 // follow) or a "response" node (a defender about to play; `defenderIdx`
 // says which one, same 0=East/1=West convention as scEmitLineTreeResponse).
-function scLineTreeLines(sc, node, isOpening, defenderIdx) {
+function scLineTreeLines(sc, node, isOpening, defenderIdx, lineLabel) {
   const lines = [];
   lines.truncated = false;
   if (!node) return lines;
@@ -185,9 +187,9 @@ function scLineTreeLines(sc, node, isOpening, defenderIdx) {
   if (node.type === "lead") {
     const verb = isOpening ? "leads" : "plays";
     lines.push({ indent: 0, text: `${SC_LEAD_PLAYER_NAME[node.player]} ${verb} ${sc.group_to_card(node.group)}.` });
-    scEmitLineTreeResponse(sc, node.next, 0, !isOpening, node.player, lines, sigCache);
+    scEmitLineTreeResponse(sc, node.next, 0, !isOpening, node.player, lines, sigCache, lineLabel);
   } else {
-    scEmitLineTreeResponse(sc, node, -1, isOpening, defenderIdx, lines, sigCache);
+    scEmitLineTreeResponse(sc, node, -1, isOpening, defenderIdx, lines, sigCache, lineLabel);
   }
   if (lines.truncated) lines.push({ indent: 0, text: "(too many branches to show in full -- further cases not shown)" });
   return lines;
@@ -245,11 +247,18 @@ function scRenderLineTreePanel(session) {
     return;
   }
 
+  const lineLabel = scLineLabel(session.selectedLineIdx);
   const position = session.turn % 4;
   const lines =
     position === 0 || position === 2
-      ? scLineTreeLines(sc, node, position === 0)
-      : scLineTreeLines(sc, node, position === 3, position === 1 ? session.leaderThisTrick : 1 - session.leaderThisTrick);
+      ? scLineTreeLines(sc, node, position === 0, undefined, lineLabel)
+      : scLineTreeLines(
+          sc,
+          node,
+          position === 3,
+          position === 1 ? session.leaderThisTrick : 1 - session.leaderThisTrick,
+          lineLabel
+        );
   container.appendChild(scBuildLineTreeElement(lines));
 }
 
@@ -353,7 +362,6 @@ function scRenderResults(sc, lc, lines) {
   });
 
   scLastAnalysis = { sc, lines, rows };
-  document.getElementById("sc-splits-heading").textContent = `Possible splits (${sc.splits.length})`;
   document.getElementById("sc-analysis").hidden = false;
   scPopulateLineSelect();
   // "Play it out" is always shown once analysis completes (see
@@ -383,6 +391,8 @@ function scRenderSplitsDetail() {
   if (!scLastAnalysis) return;
   const { sc, rows } = scLastAnalysis;
   const liveIdxSet = scPlaySession ? new Set(scPlaySession.liveSplits.map((s) => s.idx)) : null;
+  const liveCount = scPlaySession ? scPlaySession.liveSplits.length : sc.splits.length;
+  document.getElementById("sc-splits-heading").textContent = `Possible splits (${liveCount}/${sc.splits.length})`;
 
   const thead = document.getElementById("sc-splits-head");
   thead.innerHTML = "";

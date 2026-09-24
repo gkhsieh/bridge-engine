@@ -150,11 +150,7 @@ class UndoRedoRequest(BaseModel):
 
 
 class JumpRequest(BaseModel):
-    node_id: Optional[str] = None  # None jumps back to the very start of the hand
-
-
-class DeleteBranchRequest(BaseModel):
-    node_id: str  # a branch_points entry's own branch_node_id
+    trick_index: int = Field(0, ge=0)  # 0 jumps back to the very start of the hand
 
 
 class SeatInfoUpdateRequest(BaseModel):
@@ -234,19 +230,12 @@ class GameStateResponse(BaseModel):
     current_trick: list[dict]
     ns_tricks_won: int
     ew_tricks_won: int
-    play_history: list[dict]  # each {"node_id", "seat", "card"} -- node_id targets POST .../jump
-    # Preview of the continuation that's still available on a plain redo
-    # (the most-recently-active branch from here forward), shown grayed out
-    # ahead of the current position; same shape as play_history. Empty once
+    play_history: list[dict]  # each {"seat", "card"}, in play order
+    # Preview of the continuation still available on a plain redo (this
+    # tab's own recorded future from here forward), shown grayed out ahead
+    # of the current position; same shape as play_history. Empty once
     # you've diverged past wherever you last explored.
     future_path: list[dict] = Field(default_factory=list)
-    # Old lines abandoned by undoing and playing something else instead,
-    # for every trick shown in play_history/future_path -- each entry is
-    # {"trick_index", "alt_cards": [{"seat","card"}, ...], "branch_node_id",
-    # "jump_node_id"}. See Game.branch_points for what each of the two ids
-    # is for. Multiple entries can share the same trick_index (more than
-    # one abandoned line from the same trick).
-    branch_points: list[dict] = Field(default_factory=list)
     is_complete: bool
     current_turn_options: list[str]
     can_undo: bool

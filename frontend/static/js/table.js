@@ -16,6 +16,121 @@ function seatSuffix(seat) {
 let gameId = null;
 let suggestionRequestId = 0; // guards against a stale stream applying badges after a newer play
 
+// --- Tabs: replaces the old branch-tree undo/redo (jump-to-any-node,
+// abandoned-branch chips) as the way to keep two different lines of the
+// same hand alive at once. Each tab is a fully independent backend Game
+// (its own game_id, forked via Api.forkGame) -- undo/redo/play on one tab
+// never affects another. Switching tabs re-fetches and re-renders that
+// tab's own state exactly like a fresh game start. Reset to a single
+// "Tab 1" whenever a genuinely new hand starts (TableView.startFresh);
+// left untouched across a Back-then-resume (TableView.resume) and by
+// ordinary gameplay within the active tab.
+const MAX_TABS = 10;
+let tabs = []; // [{gameId, number}], number is fixed at creation order and never reused
+let activeTabIndex = 0;
+let nextTabNumber = 1;
+
+function renderTabBar() {
+  const bar = document.getElementById("hand-tabs-bar");
+  bar.innerHTML = "";
+  tabs.forEach((tab, index) => {
+    const tabEl = document.createElement("button");
+    tabEl.type = "button";
+    tabEl.className = "hand-tab" + (index === activeTabIndex ? " active" : "");
+    tabEl.append(`Tab ${tab.number}`);
+    tabEl.addEventListener("click", () => switchToTab(index));
+    if (tabs.length > 1) {
+      const closeBtn = document.createElement("span");
+      closeBtn.className = "hand-tab-close";
+      closeBtn.textContent = "×";
+      closeBtn.title = "Close this tab";
+      closeBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeTab(index);
+      });
+      tabEl.appendChild(closeBtn);
+    }
+    bar.appendChild(tabEl);
+  });
+
+  const duplicateButton = document.createElement("button");
+  duplicateButton.type = "button";
+  duplicateButton.className = "hand-tab-duplicate";
+  duplicateButton.textContent = "+ Duplicate";
+  duplicateButton.disabled = tabs.length >= MAX_TABS;
+  duplicateButton.title = duplicateButton.disabled ? `Limit of ${MAX_TABS} tabs reached` : "Duplicate this tab's exact position into a new one";
+  duplicateButton.addEventListener("click", duplicateTab);
+  bar.appendChild(duplicateButton);
+}
+
+function resetTabs(id) {
+  tabs = [{ gameId: id, number: 1 }];
+  activeTabIndex = 0;
+  nextTabNumber = 2;
+  renderTabBar();
+}
+
+function switchToTab(index) {
+  if (index === activeTabIndex) return;
+  suggestionRequestId++;
+  Api.getState(tabs[index].gameId)
+    .then((state) => {
+      activeTabIndex = index;
+      gameId = tabs[index].gameId;
+      renderTabBar();
+      renderAndMaybeSuggest(state, false);
+    })
+    .catch((err) => {
+      const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
+      alert(`Couldn't switch to that tab: ${detail}`);
+    });
+}
+
+function duplicateTab() {
+  if (tabs.length >= MAX_TABS) return;
+  suggestionRequestId++;
+  Api.forkGame(gameId)
+    .then((state) => {
+      tabs.push({ gameId: state.game_id, number: nextTabNumber++ });
+      activeTabIndex = tabs.length - 1;
+      gameId = state.game_id;
+      renderTabBar();
+      renderAndMaybeSuggest(state, false);
+    })
+    .catch((err) => {
+      const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
+      alert(`Couldn't duplicate this tab: ${detail}`);
+    });
+}
+
+// A no-op if this is the last remaining tab -- there's always at least
+// one. Best-effort backend cleanup (a failed close call just leaves that
+// game to be freed later by the next full startFresh reset instead of
+// blocking the UI over it).
+function closeTab(index) {
+  if (tabs.length <= 1) return;
+  const closedGameId = tabs[index].gameId;
+  tabs.splice(index, 1);
+  Api.closeGame(closedGameId).catch(() => {});
+  if (index !== activeTabIndex) {
+    if (index < activeTabIndex) activeTabIndex--;
+    renderTabBar();
+    return;
+  }
+  activeTabIndex = Math.min(index, tabs.length - 1);
+  gameId = tabs[activeTabIndex].gameId;
+  suggestionRequestId++;
+  Api.getState(gameId).then((state) => {
+    renderTabBar();
+    renderAndMaybeSuggest(state, false);
+  });
+}
+
+function closeAllTabsSilently() {
+  tabs.forEach((tab) => Api.closeGame(tab.gameId).catch(() => {}));
+  tabs = [];
+}
+
 // Determines who won a completed trick (a purely local computation --
 // nothing on the backend exposes this directly). `trick` is 4 {seat, card}
 // entries in play order; `trump` is state.strain ("NT"/"S"/"H"/"D"/"C").
@@ -257,17 +372,13 @@ function renderCenterTrick(state) {
   });
 }
 
-// Builds a single round chip: `cards` is up to 4 {seat, card} entries (a
-// completed trick always has exactly 4; a branch's alt_cards can have
-// fewer if the abandoned line was cut short right after diverging -- see
-// Game.branch_points). Shared by the real trick chips and the branch-
-// alternate chips below, since both need the identical number label,
-// hover-reveal card popover, and click-to-jump behavior. `winnerSeatOverride`
-// (optional) skips trickWinnerSeat's own card-string parsing entirely --
-// needed by a caller (e.g. Suit Combos' single-suit trick history) whose
-// cards all share one cosmetic placeholder suit letter and can include a
-// void, neither of which trickWinnerSeat's real led-suit/trump logic
-// was written to handle.
+// Builds a single trick chip: `cards` is always exactly 4 {seat, card}
+// entries here (renderTricksRow already filters out any trailing partial
+// chunk). `winnerSeatOverride` (optional) skips trickWinnerSeat's own
+// card-string parsing entirely -- needed by a caller (e.g. Suit Combos'
+// single-suit trick history) whose cards all share one cosmetic
+// placeholder suit letter and can include a void, neither of which
+// trickWinnerSeat's real led-suit/trump logic was written to handle.
 function buildOneChip(cards, label, isFuture, trump, onClick, extraClass, winnerSeatOverride) {
   const chip = document.createElement("div");
   chip.className = "trick-chip" + (isFuture ? " trick-chip-future" : "") + (extraClass ? ` ${extraClass}` : "");
@@ -293,119 +404,13 @@ function buildOneChip(cards, label, isFuture, trump, onClick, extraClass, winner
   return chip;
 }
 
-// Closes the currently-open branch context menu (right-click "Delete this
-// branch"), if any -- called both when opening a new one (only one open
-// at a time) and on any outside click, mirroring the project's other
-// click-to-dismiss popups (e.g. custom-select's own listbox).
-let openBranchContextMenu = null;
-function closeBranchContextMenu() {
-  if (openBranchContextMenu) {
-    openBranchContextMenu.remove();
-    openBranchContextMenu = null;
-  }
-}
-document.addEventListener("click", closeBranchContextMenu);
-document.addEventListener("scroll", closeBranchContextMenu, true);
-
-function showBranchContextMenu(x, y, onDelete) {
-  closeBranchContextMenu();
-  const menu = document.createElement("div");
-  menu.className = "branch-context-menu";
-  menu.style.left = `${x}px`;
-  menu.style.top = `${y}px`;
-  const deleteItem = document.createElement("button");
-  deleteItem.type = "button";
-  deleteItem.className = "branch-context-menu-item";
-  deleteItem.textContent = "Delete this branch";
-  deleteItem.addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeBranchContextMenu();
-    onDelete();
-  });
-  menu.appendChild(deleteItem);
-  document.body.appendChild(menu);
-  openBranchContextMenu = menu;
-}
-
-// Builds one trick's whole column: the real chip on top, plus one row per
-// abandoned branch from that trick (an old line left behind by undoing
-// and playing something else instead -- see Game.branch_points) stacked
-// directly under it. An earlier version marked a branch with a small
-// corner dot/badge on the real chip instead, and later a plain second
-// chip with the same "7" label as the original; per feedback neither was
-// quite it -- this labels each branch distinctly ("7a", "7b", ...) so
-// they're tellable apart at a glance, not just by stacking order, adds a
-// small "L" companion chip that jumps straight to the LATEST card played
-// down that branch (jump_node_id) instead of just resuming it from the
-// fork, and makes each branch chip right-clickable to permanently
-// discard it (see deleteBranch/showBranchContextMenu) instead of leaving
-// every explored line reachable forever with no way to prune it.
-//
-// `trick` is the real trick's 4 {node_id, seat, card} entries. isFuture
-// styles the real chip grayed-out and clicking still jumps there (a
-// multi-step redo into that branch) -- jumping never discards anything, so
-// this is always safe to click regardless of past/future. beforeNodeId is
-// the node to jump to on click: the position right BEFORE this trick's
-// first card (null for the very first trick), not after its last card --
-// per feedback, clicking a trick should let you replay it, not just look
-// back at the position right after it finished. branches: this trick's
-// entries from state.branch_points (possibly several -- more than one old
-// line can fork from the same trick), each {alt_cards, branch_node_id,
-// jump_node_id}. A branch chip's own click jumps to branch_node_id, not
-// the equivalent-of-beforeNodeId position -- that position is typically
-// shared with the current line too (they fork FROM there), and jumping
-// there can't make the abandoned branch (rather than whatever's currently
-// active) the one previewed going forward; branch_node_id lands one card
-// into the branch instead, which pins it unambiguously (see
-// Game.branch_points for the full reasoning).
-function buildTrickChip(trick, trickNumber, isFuture, beforeNodeId, trump, branches) {
-  const column = document.createElement("div");
-  column.className = "trick-chip-column";
-
-  column.appendChild(
-    buildOneChip(trick, String(trickNumber), isFuture, trump, () => jumpToNode(beforeNodeId))
-  );
-
-  (branches || []).forEach((branch, index) => {
-    const label = branches.length > 1 ? `${trickNumber}${String.fromCharCode(97 + index)}` : String(trickNumber);
-    const branchChip = buildOneChip(
-      branch.alt_cards,
-      label,
-      true,
-      trump,
-      (e) => {
-        e.stopPropagation();
-        jumpToNode(branch.branch_node_id);
-      },
-      "trick-chip-branch"
-    );
-    branchChip.title = "Click to resume this abandoned line; right-click to delete it";
-    branchChip.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      showBranchContextMenu(e.clientX, e.clientY, () => deleteBranch(branch.branch_node_id));
-    });
-
-    const latestChip = document.createElement("button");
-    latestChip.type = "button";
-    latestChip.className = "trick-chip trick-chip-latest";
-    latestChip.textContent = "L";
-    latestChip.title = "Jump to the latest card played down this branch";
-    latestChip.addEventListener("click", (e) => {
-      e.stopPropagation();
-      jumpToNode(branch.jump_node_id);
-    });
-
-    const row = document.createElement("div");
-    row.className = "trick-chip-branch-row";
-    row.appendChild(branchChip);
-    row.appendChild(latestChip);
-    column.appendChild(row);
-  });
-
-  return column;
-}
-
+// One chip per trick (past, solid; future -- redo-reachable in this tab's
+// own recorded history -- dashed) -- click to jump back/forward and
+// replay from right before that trick's first card. No abandoned-branch
+// chips underneath any more (see the module-level tab-bar comment above
+// TableView): diverging with a different card now just discards the old
+// line outright, and keeping two different lines alive at once is what
+// "duplicate to new tab" is for instead.
 function renderTricksRow(state) {
   const container = document.getElementById("tricks-row");
   container.innerHTML = "";
@@ -413,49 +418,23 @@ function renderTricksRow(state) {
   const futureTricks = chunk(state.future_path || [], 4).filter((t) => t.length === 4);
   const allTricks = [...pastTricks, ...futureTricks];
 
-  const branchesByTrick = new Map();
-  (state.branch_points || []).forEach((b) => {
-    if (!branchesByTrick.has(b.trick_index)) branchesByTrick.set(b.trick_index, []);
-    branchesByTrick.get(b.trick_index).push(b);
-  });
-
   allTricks.forEach((trick, idx) => {
     const isFuture = idx >= pastTricks.length;
-    const beforeNodeId = idx === 0 ? null : allTricks[idx - 1][3].node_id;
-    container.appendChild(
-      buildTrickChip(trick, idx + 1, isFuture, beforeNodeId, state.strain, branchesByTrick.get(idx))
-    );
+    container.appendChild(buildOneChip(trick, String(idx + 1), isFuture, state.strain, () => jumpToTrick(idx)));
   });
 }
 
-// Jumps straight to any position in the action tree -- clicking a trick
-// chip (past or future). Doesn't allow autoplay to immediately fire
-// afterward: a manual jump is "let me look at this position," not "make a
-// new move."
-function jumpToNode(nodeId) {
+// Jumps to the position right before trick `trickIndex`'s own first card --
+// clicking a trick chip (past or future). Doesn't allow autoplay to
+// immediately fire afterward: a manual jump is "let me look at this
+// position," not "make a new move."
+function jumpToTrick(trickIndex) {
   suggestionRequestId++;
-  Api.jumpToNode(gameId, nodeId)
+  Api.jumpToTrick(gameId, trickIndex)
     .then((state) => renderAndMaybeSuggest(state, false))
     .catch((err) => {
       const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
       alert(`Couldn't jump there: ${detail}`);
-    });
-}
-
-// Permanently discards one abandoned branch (see the branch-context-menu
-// comment on buildTrickChip) -- unlike jumpToNode, this can genuinely
-// fail in a way the user should hear about beyond "couldn't jump there"
-// (e.g. it raced with some other action and the branch is now the current
-// line), so it gets its own confirmation-then-request flow rather than
-// reusing jumpToNode's.
-function deleteBranch(nodeId) {
-  if (!confirm("Delete this abandoned line? This can't be undone.")) return;
-  suggestionRequestId++;
-  Api.deleteBranch(gameId, nodeId)
-    .then((state) => renderAndMaybeSuggest(state, false))
-    .catch((err) => {
-      const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
-      alert(`Couldn't delete that branch: ${detail}`);
     });
 }
 
@@ -1096,11 +1075,28 @@ function buildEditInfoPanel(seat, panel) {
 });
 
 const TableView = {
-  start(id, state) {
+  // Resuming a paused hand after Back, with nothing changed on the setup
+  // form -- tabs are left exactly as they were (Back never touched them).
+  resume(id, state) {
+    gameId = id;
+    document.getElementById("setup-view").hidden = true;
+    document.getElementById("table-view").hidden = false;
+    renderTabBar();
+    renderAndMaybeSuggest(state);
+  },
+  // A genuinely new hand (either the very first one, or one started after
+  // changing a setup parameter) -- discards every existing tab first, down
+  // to a fresh "Tab 1" for the new game_id.
+  startFresh(id, state) {
+    closeAllTabsSilently();
+    resetTabs(id);
     gameId = id;
     document.getElementById("setup-view").hidden = true;
     document.getElementById("table-view").hidden = false;
     renderAndMaybeSuggest(state);
+  },
+  getTabGameIds() {
+    return tabs.map((t) => t.gameId);
   },
 };
 

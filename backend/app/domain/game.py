@@ -1,14 +1,21 @@
 """Orchestrates a single hand (declaring or defending) end to end: setup,
 recording plays (both suggestible-seat choices and observed unknown-seat
-cards), undo/redo/jump-to-any-point navigation through a tree of what's
-actually been tried, and computing per-card suggestions via Monte Carlo
+cards), linear undo/redo/jump-to-trick-boundary navigation through what's
+actually been played, and computing per-card suggestions via Monte Carlo
 double-dummy simulation. See trick_state.py's module docstring for how
 "known"/"unknown" seats generalize across declaring and defense mode.
-"""
+
+Each Game holds exactly ONE linear history -- diverging mid-hand (undo,
+then play something genuinely different) permanently discards whatever
+was ahead of that point. Keeping two different lines alive at once is a
+job for two separate Games instead (see Game.clone() and the frontend's
+"duplicate to new tab" feature) -- this is deliberately simpler than an
+earlier version of this file, which kept a full tree of every abandoned
+branch reachable forever; that turned out to be more complexity than it
+was worth in practice."""
 import threading
-import uuid
 from dataclasses import dataclass, field
-from typing import Callable, Iterator, Optional
+from typing import Callable, Optional
 
 from endplay.types import Card, Deal, Denom, Player
 
@@ -125,28 +132,6 @@ def run_suggestions(
 
 
 @dataclass
-class PlayNode:
-    """One action (a play or a pin) in the game's tree of what's actually
-    been tried. `state` is the full TrickState snapshot immediately after
-    this action. Siblings under the same parent are alternate continuations
-    from that point (e.g. you played the ace, undid, then played the king
-    instead) -- neither destroys the other; both remain reachable, which is
-    what lets a later "jump" revisit either one."""
-
-    kind: str  # "play" or "pin"
-    seat: Player
-    card: Card
-    state: TrickState
-    parent: Optional["PlayNode"]
-    children: list["PlayNode"] = field(default_factory=list)
-    # Which child was most recently active from this node -- the default
-    # target for a plain redo, and what a "future preview" (the grayed
-    # tricks shown ahead of the current position) follows.
-    last_child: Optional["PlayNode"] = None
-    id: str = field(default_factory=lambda: uuid.uuid4().hex)
-
-
-@dataclass
 class Game:
     trick_state: TrickState
     # Keyed by the two unknown seats (trick_state.unknown_seats).
@@ -161,19 +146,20 @@ class Game:
     sampler: DealSampler = field(default_factory=DealSampler)
     solver: DDSolver = field(default_factory=DDSolver)
     tricks_needed_override: int | None = None
-    # The tree root is implicit (the initial, pre-any-action state); it has
-    # no PlayNode of its own, so _initial_state is kept separately and
-    # _current_node/_root_children/_root_last_child use None to mean "at
-    # the root." _nodes_by_id makes any node (on the current path or on a
-    # previously-visited branch) directly reachable for jump_to_node.
-    _initial_state: TrickState = field(init=False, repr=False)
-    _current_node: Optional[PlayNode] = field(default=None, init=False, repr=False)
-    _root_children: list[PlayNode] = field(default_factory=list, init=False, repr=False)
-    _root_last_child: Optional[PlayNode] = field(default=None, init=False, repr=False)
-    _nodes_by_id: dict[str, PlayNode] = field(default_factory=dict, init=False, repr=False)
+    # One linear history: _history[i] is the TrickState right after
+    # _actions[i] was applied (_actions[0] is always None, for the initial
+    # pre-any-action state). _index is the current position. Replaying the
+    # exact next action already in _actions (a plain redo) just moves
+    # _index forward without touching either list; a genuinely different
+    # action truncates both past _index first -- see _advance.
+    _history: list[TrickState] = field(default_factory=list, init=False, repr=False)
+    _actions: list[Optional[tuple[str, Player, Card]]] = field(default_factory=list, init=False, repr=False)
+    _index: int = field(default=0, init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._initial_state = self.trick_state.copy()
+        self._history = [self.trick_state.copy()]
+        self._actions = [None]
+        self._index = 0
 
     @classmethod
     def setup(
@@ -220,11 +206,11 @@ class Game:
 
     @property
     def can_undo(self) -> bool:
-        return self._current_node is not None
+        return self._index > 0
 
     @property
     def can_redo(self) -> bool:
-        return self._current_last_child() is not None
+        return self._index < len(self._history) - 1
 
     @property
     def tricks_needed(self) -> int:
@@ -259,42 +245,35 @@ class Game:
             raise DomainError("only the two unknown seats' constraints can be updated")
         self.constraints_by_seat[seat] = constraints
 
-    def _current_children(self) -> list[PlayNode]:
-        return self._current_node.children if self._current_node is not None else self._root_children
-
-    def _current_last_child(self) -> Optional[PlayNode]:
-        return self._current_node.last_child if self._current_node is not None else self._root_last_child
-
     def _advance(self, kind: str, seat: Player, card: Card, apply: Callable[[TrickState], None]) -> None:
-        """Shared machinery for play_card/add_known_card: reuse the existing
-        child if this exact action already has one at the current position
-        (replaying a branch, e.g. redoing by playing the same card again --
-        doesn't touch the tree at all), otherwise apply it to a fresh copy
-        of the state and record it as a new sibling (a genuine new branch --
-        any other existing children, e.g. an old continuation this diverges
-        from, are left untouched and still reachable via jump_to_node).
-        Either way, the node we're leaving remembers this as its
-        most-recently-active child."""
-        children = self._current_children()
-        existing = next((n for n in children if n.kind == kind and n.seat == seat and n.card == card), None)
-        if existing is None:
-            new_state = self.trick_state.copy()
-            apply(new_state)  # raises DomainError on failure; nothing recorded if so
-            existing = PlayNode(kind=kind, seat=seat, card=card, state=new_state, parent=self._current_node)
-            self._nodes_by_id[existing.id] = existing
-            children.append(existing)
-        if self._current_node is not None:
-            self._current_node.last_child = existing
-        else:
-            self._root_last_child = existing
-        self._current_node = existing
-        self.trick_state = existing.state
+        """Shared machinery for play_card/add_known_card: if this exact
+        action is already the next one recorded in this tab's own history
+        (redoing by playing/pinning the same thing again after an undo),
+        just step forward onto it -- doesn't touch the history at all, so
+        whatever's still further ahead stays intact. Otherwise it's a
+        genuine divergence: apply it to a fresh copy of the state,
+        permanently discard everything that was previously ahead of here,
+        and append the new state as the only future from this point on.
+        Diverging like this is the ONE way to lose a line for good -- keep
+        it alive first (see Game.clone) if that matters."""
+        next_index = self._index + 1
+        if next_index < len(self._actions) and self._actions[next_index] == (kind, seat, card):
+            self._index = next_index
+            self.trick_state = self._history[self._index]
+            return
+        new_state = self.trick_state.copy()
+        apply(new_state)  # raises DomainError on failure; nothing recorded if so
+        del self._history[next_index:]
+        del self._actions[next_index:]
+        self._history.append(new_state)
+        self._actions.append((kind, seat, card))
+        self._index = next_index
+        self.trick_state = new_state
 
     def add_known_card(self, seat: Player, card: Card) -> None:
         """Pins an additional known card mid-hand (idempotent if already
-        pinned to this seat). Recorded in the same action tree as
-        play_card, so pinning a card -- like playing one -- can be undone
-        and isn't lost if you later diverge elsewhere."""
+        pinned to this seat). Recorded in the same history as play_card, so
+        pinning a card -- like playing one -- can be undone and redone."""
         self._advance("pin", seat, card, lambda ts: ts.add_known_card(seat, card))
 
     def play_card(self, seat: Player, card: Card) -> None:
@@ -304,20 +283,18 @@ class Game:
         """Reverts the single most recent action -- a played card, or a card
         pinned to a defender's known-card ledger via add_known_card. Unlike
         undo_trick, this doesn't target a play-count at all (a pin doesn't
-        change one); it just steps to the parent of the current node,
-        whatever kind it is."""
-        if self._current_node is None:
+        change one); it just steps back one position in the history."""
+        if self._index == 0:
             raise DomainError("nothing to undo")
-        parent = self._current_node.parent
-        self._current_node = parent
-        self.trick_state = parent.state if parent is not None else self._initial_state
+        self._index -= 1
+        self.trick_state = self._history[self._index]
 
     def undo_trick(self) -> None:
         """Reverts to the start of the current trick, or the whole previous
         trick if no cards have been played to the current one yet -- or, if
         nothing has been played at all (only pins so far), just the single
         most recent pin, same as undo_card."""
-        if self._current_node is None:
+        if self._index == 0:
             raise DomainError("nothing to undo")
         current = len(self.trick_state.play_history)
         if current == 0:
@@ -328,165 +305,66 @@ class Game:
             self.undo_card()
 
     def redo_card(self) -> None:
-        """Re-applies the most recently active child of the current node."""
-        target = self._current_last_child()
-        if target is None:
+        """Re-applies the next action already recorded in this tab's own
+        history."""
+        if self._index >= len(self._history) - 1:
             raise DomainError("nothing to redo")
-        self._current_node = target
-        self.trick_state = target.state
+        self._index += 1
+        self.trick_state = self._history[self._index]
 
     def redo_trick(self) -> None:
         """Re-applies undone plays up to the next trick boundary (or as many
         as are available, if fewer than a full trick were undone)."""
-        if self._current_last_child() is None:
+        if self._index >= len(self._history) - 1:
             raise DomainError("nothing to redo")
         current = len(self.trick_state.play_history)
         target_len = ((current // 4) + 1) * 4
-        while self._current_last_child() is not None and len(self.trick_state.play_history) < target_len:
+        while self._index < len(self._history) - 1 and len(self.trick_state.play_history) < target_len:
             self.redo_card()
 
-    def jump_to_node(self, node_id: Optional[str]) -> None:
-        """Moves directly to any node ever created in this game's action
-        tree (from GameStateResponse's play_history/future_path entries),
-        or back to the very start if node_id is None. Re-threads
-        last_child along the way so a subsequent plain redo/undo-trick and
-        the future-preview both follow this path from now on, not whatever
-        was previously active."""
-        if node_id is None:
-            target = None
-        else:
-            target = self._nodes_by_id.get(node_id)
-            if target is None:
-                raise DomainError(f"no such position: {node_id}")
+    def jump_to_trick_boundary(self, trick_index: int) -> None:
+        """Moves directly to the position right before trick `trick_index`'s
+        own first card (0 = the very start of the hand) -- used by a
+        trick-history chip click. If a card was pinned exactly at this
+        boundary, picks the LATEST matching point in the history so that
+        pin is kept rather than undone along with it."""
+        target_len = trick_index * 4
+        match = None
+        for i, state in enumerate(self._history):
+            if len(state.play_history) == target_len:
+                match = i
+        if match is None:
+            raise DomainError(f"no such trick boundary: {trick_index}")
+        self._index = match
+        self.trick_state = self._history[self._index]
 
-        self._current_node = target
-        self.trick_state = target.state if target is not None else self._initial_state
+    def future_cards(self) -> list[tuple[Player, Card]]:
+        """Every real card played beyond the current position, in this
+        tab's own single recorded future (empty once nothing's redoable) --
+        what the trick-history row's dashed "future" chips show. Pins never
+        appear here (they don't extend play_history at all)."""
+        latest_play_history = self._history[-1].play_history
+        return latest_play_history[len(self.trick_state.play_history) :]
 
-        node = target
-        while node is not None:
-            parent = node.parent
-            if parent is not None:
-                parent.last_child = node
-            else:
-                self._root_last_child = node
-            node = parent
-
-    def current_path(self) -> list[PlayNode]:
-        """The root-to-current_node chain -- what actually happened to
-        reach this exact position."""
-        path: list[PlayNode] = []
-        node = self._current_node
-        while node is not None:
-            path.append(node)
-            node = node.parent
-        path.reverse()
-        return path
-
-    def future_preview(self) -> list[PlayNode]:
-        """From the current position forward, following last_child -- the
-        continuation that was most recently active, shown as a preview of
-        what would happen on a plain redo. Empty once you've diverged past
-        wherever you are now."""
-        path: list[PlayNode] = []
-        node = self._current_last_child()
-        while node is not None:
-            path.append(node)
-            node = node.last_child
-        return path
-
-    def branch_points(self) -> list[dict]:
-        """For every play currently shown in the trick row (the realized
-        path plus the future-preview beyond it), finds sibling "play"
-        nodes that were tried from that same parent but aren't part of
-        this line -- e.g. an old line abandoned by undoing and playing
-        something else instead. Game/PlayNode already keeps every such
-        branch reachable forever (see PlayNode's own docstring) unless
-        explicitly discarded via delete_branch; this is what lets the UI
-        surface "this trick also has these variations" instead of only
-        ever showing the one currently-active line, the same way a chess
-        notation viewer shows abandoned variations alongside the mainline.
-
-        For each sibling found, reconstructs what that trick alternative
-        would look like: the shared prefix (same cards as the current
-        line, before the divergence), the sibling's own card, then as far
-        down the sibling's OWN last_child chain as needed to fill out the
-        rest of that trick (up to 4 cards) -- purely for display. Returns
-        two different node ids per branch, for two different UI actions:
-        `branch_node_id` (the sibling itself -- the branch's own first
-        diverging card) both identifies the branch for delete_branch and,
-        passed to jump_to_node, resumes it right after that first card,
-        with whatever it goes on to do next still there as its own
-        future-preview to redo through one card at a time; `jump_node_id`
-        (the DEEPEST point ever explored down that branch, not capped at 4
-        cards) instead jumps straight to wherever that old line was last
-        left off. jump_to_node(branch_node_id) can't be replaced by
-        jumping to the position right BEFORE the sibling's card (the
-        `beforeNodeId` convention play_history/future_path's own entries
-        use): that position is typically shared with the current line too
-        (they fork FROM there), and jump_to_node only re-threads last_child
-        along the path TO its target, not which of a shared position's
-        children counts as "the" future-preview -- landing one card short
-        of the actual fork left the wrong branch (whichever was already
-        last-active) previewed instead, confirmed directly with a test."""
-        play_path = [n for n in self.current_path() + self.future_preview() if n.kind == "play"]
-
-        branches: list[dict] = []
-        for position, node in enumerate(play_path):
-            trick_index = position // 4
-            siblings = node.parent.children if node.parent is not None else self._root_children
-            for sibling in siblings:
-                if sibling is node or sibling.kind != "play":
-                    continue
-                alt_cards = [(n.seat, n.card) for n in play_path[trick_index * 4 : position]]
-                alt_cards.append((sibling.seat, sibling.card))
-                cur = sibling
-                while len(alt_cards) < 4 and cur.last_child is not None:
-                    cur = cur.last_child
-                    if cur.kind == "play":
-                        alt_cards.append((cur.seat, cur.card))
-                jump_node = sibling
-                while jump_node.last_child is not None:
-                    jump_node = jump_node.last_child
-                branches.append(
-                    {
-                        "trick_index": trick_index,
-                        "alt_cards": alt_cards,
-                        "branch_node_id": sibling.id,
-                        "jump_node_id": jump_node.id,
-                    }
-                )
-        return branches
-
-    def delete_branch(self, branch_node_id: str) -> None:
-        """Permanently discards an abandoned branch (see branch_points) and
-        everything ever explored under it -- the one action against this
-        tree that isn't "undo"-able the way play/pin actions are (there's
-        no sibling left behind to jump back to afterward). Raises if the
-        node doesn't exist, or is the current position or an ancestor of
-        it -- deleting the trunk you're currently standing on would leave
-        current_path() walking through a node no longer in the tree."""
-        node = self._nodes_by_id.get(branch_node_id)
-        if node is None:
-            raise DomainError(f"no such branch: {branch_node_id}")
-        check = self._current_node
-        while check is not None:
-            if check is node:
-                raise DomainError("can't delete a branch that's part of the current line")
-            check = check.parent
-
-        siblings = node.parent.children if node.parent is not None else self._root_children
-        siblings.remove(node)
-        if node.parent is not None:
-            if node.parent.last_child is node:
-                node.parent.last_child = None
-        elif self._root_last_child is node:
-            self._root_last_child = None
-
-        stack = [node]
-        while stack:
-            current = stack.pop()
-            self._nodes_by_id.pop(current.id, None)
-            stack.extend(current.children)
+    def clone(self) -> "Game":
+        """An independent copy of this game at its CURRENT position, for
+        "duplicate to new tab": forks everything played so far (including
+        this tab's own undo/redo history) into a brand-new Game: playing,
+        undoing, or redoing on either copy from here on never affects the
+        other. Much simpler than it would have been under the old
+        branch-tree model, since there's no tree to rebuild here at all,
+        just one array."""
+        cloned = Game(
+            trick_state=self.trick_state.copy(),
+            constraints_by_seat=dict(self.constraints_by_seat),
+            suggestible_seats=self.suggestible_seats,
+            num_samples=self.num_samples,
+            tricks_needed_override=self.tricks_needed_override,
+        )
+        cloned._history = [state.copy() for state in self._history]
+        cloned._actions = list(self._actions)
+        cloned._index = self._index
+        return cloned
 
     def build_suggestions_request(self, max_attempts: int | None = None) -> SuggestionsRequest:
         """Snapshots everything needed to compute suggestions for the

@@ -211,12 +211,6 @@ def test_play_out_of_turn_returns_409():
     assert resp.status_code == 409
 
 
-def _seat_cards(play_history):
-    """play_history entries also carry a node_id (for jumping); tests that
-    only care about what was played strip it for a simpler comparison."""
-    return [{"seat": e["seat"], "card": e["card"]} for e in play_history]
-
-
 def test_undo_and_redo_over_http():
     resp = client.post(
         "/api/game/setup",
@@ -232,7 +226,7 @@ def test_undo_and_redo_over_http():
 
     resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
     assert resp.status_code == 200
-    assert _seat_cards(resp.json()["play_history"]) == [{"seat": "N", "card": "SA"}]
+    assert resp.json()["play_history"] == [{"seat": "N", "card": "SA"}]
 
     resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "card"})
     assert resp.status_code == 200, resp.text
@@ -241,14 +235,14 @@ def test_undo_and_redo_over_http():
 
     resp = client.post(f"/api/game/{game_id}/redo", json={"scope": "card"})
     assert resp.status_code == 200, resp.text
-    assert _seat_cards(resp.json()["play_history"]) == [{"seat": "N", "card": "SA"}]
+    assert resp.json()["play_history"] == [{"seat": "N", "card": "SA"}]
 
     # nothing left to redo
     resp = client.post(f"/api/game/{game_id}/redo", json={"scope": "card"})
     assert resp.status_code == 409
 
 
-def test_jump_to_node_navigates_and_preserves_old_branch():
+def test_jump_to_trick_boundary_navigates_and_diverging_discards_the_old_line():
     resp = client.post(
         "/api/game/setup",
         json={
@@ -262,30 +256,57 @@ def test_jump_to_node_navigates_and_preserves_old_branch():
     game_id = resp.json()["game_id"]
 
     resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
-    ace_node_id = resp.json()["play_history"][0]["node_id"]
+    assert resp.status_code == 200, resp.text
 
     resp = client.post(f"/api/game/{game_id}/undo", json={"scope": "card"})
     assert resp.status_code == 200, resp.text
 
     resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SK"})
     assert resp.status_code == 200, resp.text
-    assert _seat_cards(resp.json()["play_history"]) == [{"seat": "N", "card": "SK"}]
+    assert resp.json()["play_history"] == [{"seat": "N", "card": "SK"}]
 
-    # The ace branch (overwritten by playing the king instead) is still
-    # reachable by jumping straight back to it.
-    resp = client.post(f"/api/game/{game_id}/jump", json={"node_id": ace_node_id})
-    assert resp.status_code == 200, resp.text
-    assert _seat_cards(resp.json()["play_history"]) == [{"seat": "N", "card": "SA"}]
-
-    resp = client.post(f"/api/game/{game_id}/jump", json={"node_id": "not-a-real-id"})
+    # Diverging with a different card discarded the ace line for good --
+    # nothing left to redo back to it.
+    resp = client.post(f"/api/game/{game_id}/redo", json={"scope": "card"})
     assert resp.status_code == 409
 
-    resp = client.post(f"/api/game/{game_id}/jump", json={"node_id": None})
+    # Jumping to trick 5 (never reached) 409s; trick 0 (the very start) works.
+    resp = client.post(f"/api/game/{game_id}/jump", json={"trick_index": 5})
+    assert resp.status_code == 409
+
+    resp = client.post(f"/api/game/{game_id}/jump", json={"trick_index": 0})
     assert resp.status_code == 200, resp.text
     assert resp.json()["play_history"] == []
 
 
-def test_delete_branch_endpoint_discards_it_permanently():
+def test_fork_endpoint_creates_an_independent_game():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"}).status_code == 200
+
+    resp = client.post(f"/api/game/{game_id}/fork")
+    assert resp.status_code == 200, resp.text
+    forked = resp.json()
+    forked_id = forked["game_id"]
+    assert forked_id != game_id
+    assert forked["play_history"] == [{"seat": "N", "card": "SA"}]
+
+    # Independent from here on: playing on the fork doesn't touch the original.
+    assert client.post(f"/api/game/{forked_id}/play", json={"seat": "E", "card": "D2"}).status_code == 200
+    original_state = client.get(f"/api/game/{game_id}/state").json()
+    assert original_state["play_history"] == [{"seat": "N", "card": "SA"}]
+
+
+def test_close_endpoint_frees_the_game_slot():
     resp = client.post(
         "/api/game/setup",
         json={
@@ -298,45 +319,17 @@ def test_delete_branch_endpoint_discards_it_permanently():
     )
     game_id = resp.json()["game_id"]
 
-    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"}).status_code == 200
-    assert client.post(f"/api/game/{game_id}/undo", json={"scope": "card"}).status_code == 200
-    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SK"}).status_code == 200
+    resp = client.post(f"/api/game/{game_id}/close")
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
 
     resp = client.get(f"/api/game/{game_id}/state")
-    branches = resp.json()["branch_points"]
-    assert len(branches) == 1
-    branch_node_id = branches[0]["branch_node_id"]
+    assert resp.status_code == 404
 
-    resp = client.post(f"/api/game/{game_id}/branch/delete", json={"node_id": branch_node_id})
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["branch_points"] == []
-
-    # Gone for good -- not just hidden from branch_points, unreachable too.
-    resp = client.post(f"/api/game/{game_id}/jump", json={"node_id": branch_node_id})
-    assert resp.status_code == 409
-
-    resp = client.post(f"/api/game/{game_id}/branch/delete", json={"node_id": "not-a-real-id"})
-    assert resp.status_code == 409
-
-
-def test_delete_branch_endpoint_rejects_the_current_line():
-    resp = client.post(
-        "/api/game/setup",
-        json={
-            "declarer": "S",
-            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
-            "level": 1,
-            "strain": "S",
-            "on_lead": "N",
-        },
-    )
-    game_id = resp.json()["game_id"]
-
-    resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
-    current_node_id = resp.json()["play_history"][0]["node_id"]
-
-    resp = client.post(f"/api/game/{game_id}/branch/delete", json={"node_id": current_node_id})
-    assert resp.status_code == 409
+    # Closing an already-closed (or never-existent) game is a no-op, not an error.
+    resp = client.post(f"/api/game/{game_id}/close")
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
 
 
 def test_future_path_previews_the_undone_continuation():
@@ -359,12 +352,12 @@ def test_future_path_previews_the_undone_continuation():
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["play_history"] == []
-    assert _seat_cards(body["future_path"]) == [{"seat": "N", "card": "SA"}, {"seat": "E", "card": "D2"}]
+    assert body["future_path"] == [{"seat": "N", "card": "SA"}, {"seat": "E", "card": "D2"}]
 
     # Replaying the same first card doesn't disturb the rest of the preview.
     resp = client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"})
     assert resp.status_code == 200, resp.text
-    assert _seat_cards(resp.json()["future_path"]) == [{"seat": "E", "card": "D2"}]
+    assert resp.json()["future_path"] == [{"seat": "E", "card": "D2"}]
 
 
 def test_undo_rejects_invalid_scope():

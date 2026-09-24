@@ -826,16 +826,18 @@ const Api = (() => {
     redoCard: (gameId) => request("POST", `/api/game/${gameId}/redo`, { scope: "card" }),
     redoTrick: (gameId) => request("POST", `/api/game/${gameId}/redo`, { scope: "trick" }),
 
-    // node_id from a play_history/future_path entry; null goes back to the
-    // very start of the hand. Jumps never discard anything -- any branch
-    // not on the path to the target stays reachable by jumping again.
-    jumpToNode: (gameId, nodeId) => request("POST", `/api/game/${gameId}/jump`, { node_id: nodeId }),
+    // 0 goes back to the very start of the hand. A jump never discards
+    // anything -- unlike diverging with a play, it just moves within this
+    // tab's own already-recorded history.
+    jumpToTrick: (gameId, trickIndex) => request("POST", `/api/game/${gameId}/jump`, { trick_index: trickIndex }),
 
-    // node_id is a branch_points entry's own branch_node_id. Unlike jump,
-    // this genuinely discards that branch (and anything explored under
-    // it) for good -- the backend rejects it (409) if node_id is the
-    // current position or an ancestor of it.
-    deleteBranch: (gameId, nodeId) => request("POST", `/api/game/${gameId}/branch/delete`, { node_id: nodeId }),
+    // "Duplicate to new tab": clones this game (deal, everything played so
+    // far, and its own undo/redo history) into a brand-new, independent
+    // game_id -- returns that new game's own full state.
+    forkGame: (gameId) => request("POST", `/api/game/${gameId}/fork`),
+
+    // Frees a closed tab's game slot. A no-op, not an error, if already gone.
+    closeGame: (gameId) => request("POST", `/api/game/${gameId}/close`),
 
     updateSeatInfo: (gameId, seat, constraints, knownCards) =>
       request("POST", `/api/game/${gameId}/seats/${seat}/info`, { constraints, known_cards: knownCards }),

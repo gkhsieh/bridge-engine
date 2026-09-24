@@ -15,7 +15,6 @@ from .merge_utils import merge_trick_distributions, merge_weighted, merge_weight
 from .schemas import (
     CardHoldingModel,
     CardSuggestionModel,
-    DeleteBranchRequest,
     GameSetupRequest,
     GameStateResponse,
     JumpRequest,
@@ -62,7 +61,7 @@ _game_locks_guard = threading.Lock()
 # local tool, and jobs are individually small) -- but a hand played card by
 # card kicks off a fresh job after nearly every play/undo, so left
 # unchecked this grows for as long as the app stays open. See
-# _sweep_finished_jobs and _evict_other_games, which bound it back down.
+# _sweep_finished_jobs and _forget_game, which bound it back down.
 _suggestion_jobs: dict[str, dict] = {}
 _suggestion_jobs_lock = threading.Lock()
 
@@ -118,22 +117,19 @@ def _sweep_finished_jobs() -> None:
             del _suggestion_jobs[jid]
 
 
-def _evict_other_games(keep_game_id: str) -> None:
-    """Called on every /setup: this is a single-user local tool with
-    exactly one game the frontend can reach at a time (a new setup always
-    starts a fresh hand), so anything from a previous hand is unreachable
-    dead weight the moment a new one starts. Any job still mid-simulation
-    for an abandoned game is asked to cancel but its entry is left for
-    _sweep_finished_jobs to actually remove once it's safe to."""
-    stale_ids = [gid for gid in _games if gid != keep_game_id]
-    for gid in stale_ids:
-        _cancel_active_job(gid)
-        _games.pop(gid, None)
-        _game_locks.pop(gid, None)
-        _accumulated_by_game.pop(gid, None)
+def _forget_game(game_id: str) -> None:
+    """Frees one game's slot and every piece of per-game_id bookkeeping for
+    it -- called both when the frontend explicitly closes a tab (see the
+    /close endpoint) and, in bulk across every id, whenever it discards a
+    whole set of tabs (starting a genuinely new hand from setup). A job
+    still mid-simulation for this game is asked to cancel but its entry is
+    left for _sweep_finished_jobs to actually remove once that's safe."""
+    _cancel_active_job(game_id)
+    _games.pop(game_id, None)
+    _game_locks.pop(game_id, None)
+    _accumulated_by_game.pop(game_id, None)
     with _suggestion_jobs_lock:
-        for gid in stale_ids:
-            _active_job_by_game.pop(gid, None)
+        _active_job_by_game.pop(game_id, None)
 
 
 def _merge_suit_length_stats(
@@ -187,10 +183,6 @@ def _get_game_lock(game_id: str) -> threading.Lock:
         return lock
 
 
-def _node_entry(node) -> dict:
-    return {"node_id": node.id, "seat": seat_to_str(node.seat), "card": card_to_str(node.card)}
-
-
 def _build_state_response(game_id: str, game: Game) -> GameStateResponse:
     ts = game.trick_state
     leader = ts.deal.first
@@ -198,20 +190,11 @@ def _build_state_response(game_id: str, game: Game) -> GameStateResponse:
         {"seat": seat_to_str(leader.next(i)), "card": card_to_str(card)}
         for i, card in enumerate(ts.deal.curtrick)
     ]
-    # Pins share the same action tree as plays (see Game.PlayNode) but,
-    # like before, never show up in the play/trick history -- only "play"
-    # nodes do.
-    play_history = [_node_entry(n) for n in game.current_path() if n.kind == "play"]
-    future_path = [_node_entry(n) for n in game.future_preview() if n.kind == "play"]
-    branch_points = [
-        {
-            "trick_index": b["trick_index"],
-            "alt_cards": [{"seat": seat_to_str(s), "card": card_to_str(c)} for s, c in b["alt_cards"]],
-            "branch_node_id": b["branch_node_id"],
-            "jump_node_id": b["jump_node_id"],
-        }
-        for b in game.branch_points()
-    ]
+    # Pins share the same linear history as plays (see Game._advance) but,
+    # like before, never show up in the play/trick history -- only real
+    # plays do (a pin never appears in TrickState.play_history at all).
+    play_history = [{"seat": seat_to_str(s), "card": card_to_str(c)} for s, c in ts.play_history]
+    future_path = [{"seat": seat_to_str(s), "card": card_to_str(c)} for s, c in game.future_cards()]
     played_by_seat = {
         seat: {c for s, c in ts.play_history if s is seat} for seat in ts.unknown_seats
     }
@@ -238,7 +221,6 @@ def _build_state_response(game_id: str, game: Game) -> GameStateResponse:
         ew_tricks_won=ts.ew_tricks_won,
         play_history=play_history,
         future_path=future_path,
-        branch_points=branch_points,
         is_complete=game.is_complete,
         current_turn_options=[card_to_str(c) for c in game.legal_options()],
         can_undo=game.can_undo,
@@ -299,7 +281,6 @@ def setup_game(request: GameSetupRequest) -> GameStateResponse:
         raise HTTPException(status_code=422, detail={"errors": [{"field": "body", "message": str(e)}]})
 
     game_id = uuid.uuid4().hex
-    _evict_other_games(keep_game_id=game_id)
     _games[game_id] = game
     return _build_state_response(game_id, game)
 
@@ -545,39 +526,44 @@ def redo(game_id: str, request: UndoRedoRequest) -> GameStateResponse:
 
 @router.post("/{game_id}/jump", response_model=GameStateResponse)
 def jump(game_id: str, request: JumpRequest) -> GameStateResponse:
-    """Moves directly to any position in this game's action tree -- e.g.
-    clicking a trick chip (past or, if a future preview is available,
-    grayed-out future) in the UI. node_id=None goes back to the very start
-    of the hand. Unlike play/undo/redo, this never discards anything: any
-    branch not on the path to the target stays right where it is, still
-    reachable by jumping again."""
+    """Moves directly to the position right before trick_index's own first
+    card -- e.g. clicking a trick chip (past or, if a future preview is
+    available, a grayed-out future one) in the UI. trick_index=0 goes back
+    to the very start of the hand. This never discards anything -- unlike
+    diverging with a play, a jump within this tab's own recorded history
+    keeps its future exactly as it was."""
     game = _get_game(game_id)
     _cancel_active_job(game_id)
     _clear_accumulator(game_id)
     with _get_game_lock(game_id):
         try:
-            game.jump_to_node(request.node_id)
+            game.jump_to_trick_boundary(request.trick_index)
         except DomainError as e:
             raise HTTPException(status_code=409, detail=str(e))
         return _build_state_response(game_id, game)
 
 
-@router.post("/{game_id}/branch/delete", response_model=GameStateResponse)
-def delete_branch(game_id: str, request: DeleteBranchRequest) -> GameStateResponse:
-    """Permanently discards one abandoned branch (see Game.branch_points/
-    delete_branch) -- e.g. right-clicking a branch chip in the UI. Unlike
-    jump, this genuinely destroys history: fails with 409 if node_id is
-    the current position or an ancestor of it, since there'd be nothing
-    left to fall back to."""
+@router.post("/{game_id}/fork", response_model=GameStateResponse)
+def fork_game(game_id: str) -> GameStateResponse:
+    """"Duplicate to new tab": clones this game (deal, everything played so
+    far, and its own undo/redo history) into a brand-new, fully independent
+    game_id -- playing/undoing/redoing on either one from here on never
+    affects the other."""
     game = _get_game(game_id)
-    _cancel_active_job(game_id)
-    _clear_accumulator(game_id)
     with _get_game_lock(game_id):
-        try:
-            game.delete_branch(request.node_id)
-        except DomainError as e:
-            raise HTTPException(status_code=409, detail=str(e))
-        return _build_state_response(game_id, game)
+        cloned = game.clone()
+    new_game_id = uuid.uuid4().hex
+    _games[new_game_id] = cloned
+    return _build_state_response(new_game_id, cloned)
+
+
+@router.post("/{game_id}/close")
+def close_game(game_id: str) -> dict:
+    """Frees a tab's game slot when it's closed in the UI. A no-op (not an
+    error) if the game is already gone -- a stale double-click on a tab's
+    close button shouldn't surface an error."""
+    _forget_game(game_id)
+    return {"ok": True}
 
 
 @router.get("/{game_id}/seats/{seat}/info")

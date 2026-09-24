@@ -333,7 +333,7 @@ document.getElementById("defense-form").addEventListener("submit", (e) => {
     const startButton = document.getElementById("df-start-button");
     startButton.disabled = true;
     Api.getState(resumeGameId)
-      .then((state) => TableView.start(resumeGameId, state))
+      .then((state) => TableView.resume(resumeGameId, state))
       .catch((err) => {
         const detail = err.body && err.body.detail;
         setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail) || err.message;
@@ -405,6 +405,13 @@ document.getElementById("defense-form").addEventListener("submit", (e) => {
   }
   if (hasError) return;
 
+  // Getting here means the form differs from whatever was paused (the
+  // unchanged case already returned above) -- starting this new hand
+  // discards every open tab, so confirm before throwing them away. Checks
+  // the actual tab set (not just this mode's own dfPausedGameId), since
+  // tabs are shared across declaring/defense.
+  if (TableView.getTabGameIds().length > 0 && !confirm("This will delete all tabs. Continue?")) return;
+
   const payload = {
     declarer,
     hands: { S: southStr, [dummySeat]: dummyStr },
@@ -433,7 +440,7 @@ document.getElementById("defense-form").addEventListener("submit", (e) => {
       }
       return state;
     })
-    .then((state) => TableView.start(state.game_id, state))
+    .then((state) => TableView.startFresh(state.game_id, state))
     .catch((err) => {
       const detail = err.body && err.body.detail;
       setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail);

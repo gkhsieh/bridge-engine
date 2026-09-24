@@ -712,6 +712,57 @@ input[type="text"], input[type="number"], select, textarea {
   border: 1px solid var(--border);
 }
 
+/* --- Hand tabs (declaring/defense's "duplicate to new tab" -- replaces
+   the old branch-tree undo/redo entirely, see table.js's own comment
+   above the `tabs` array) --- */
+
+.hand-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.hand-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.hand-tab:hover { color: var(--ink); }
+.hand-tab.active { color: var(--accent); border-color: var(--accent); }
+.hand-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font-size: 0.8rem;
+  line-height: 1;
+  color: var(--muted);
+}
+.hand-tab-close:hover { background: var(--bg); color: var(--red-suit); }
+.hand-tab-duplicate {
+  padding: 6px 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: none;
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.hand-tab-duplicate:hover { background: var(--bg); }
+.hand-tab-duplicate:disabled { opacity: 0.4; cursor: default; }
+
 /* .compass-wrapper is now a plain block container (no flex) -- see
    .compass's margin:auto below for how centering actually happens. A
    flex `justify-content: center` was tried first but centers by pushing
@@ -1045,12 +1096,7 @@ input[type="text"], input[type="number"], select, textarea {
   flex-wrap: wrap;
   margin-top: 16px;
   justify-content: center;
-  /* flex-start, not the default stretch -- children are now
-     .trick-chip-column (below), whose height varies with how many
-     abandoned-branch chips it stacks; stretch would inflate every OTHER
-     column in the same wrapped line to match the tallest one instead of
-     just letting each column grow downward on its own. */
-  align-items: flex-start;
+  align-items: center;
   /* position+z-index so this whole row paints above the record-a-card
      panel (z-index:5) when they visually overlap -- a positioned element
      (record-panel) otherwise paints above ordinary in-flow content like
@@ -1061,103 +1107,6 @@ input[type="text"], input[type="number"], select, textarea {
   position: relative;
   z-index: 6;
 }
-/* One per trick position in the row -- the real chip on top, plus one
-   more chip per abandoned branch stacked directly under it (see
-   table.js's buildTrickChip). A plain flex column, not itself absolutely
-   positioned: unlike the corner-marker approach tried first, an extra
-   chip needs to actually take up its own space in the row's flow, not
-   overlay something else. */
-.trick-chip-column {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-/* An abandoned branch's chip: same size/shape/hover-popover/click-to-jump
-   as the real trick chip above it (per feedback, "another 7 under the
-   original 7", not a visually distinct marker) -- dashed and faded only
-   enough to signal "not the current line" at a glance, same treatment
-   .trick-chip-future already uses for the same reason. Its own label
-   ("7a", "7b", ... -- see table.js's buildTrickChip) tells multiple
-   branches at the same trick apart, since stacking order alone isn't a
-   reliable enough label per feedback. */
-.trick-chip-branch {
-  border-style: dashed;
-  opacity: 0.6;
-}
-/* One per abandoned branch: the branch chip itself plus its "L" companion
-   (jump straight to the latest card played down that branch), side by
-   side rather than stacked further -- keeps the column's height to one
-   row per branch regardless of how many branches there are. */
-.trick-chip-branch-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  /* Fixed to match .trick-chip's own 24px width, NOT sized to fit both
-     children -- the column above centers this row as a whole
-     (align-items:center), so without this, the row's wider natural
-     width (branch chip + gap + the smaller "L" chip) shifted the branch
-     chip itself off-center from the real chip above it (confirmed
-     directly: same trick number, visibly misaligned columns). Fixing the
-     row's own width to the branch chip's width means centering the row
-     centers the branch chip exactly under the real chip, and the "L"
-     chip simply overflows to its right (nothing clips it). Also needs
-     flex-shrink:0 on both children -- a flex container narrower than its
-     children's combined natural width shrinks them to fit by default,
-     which squeezed the branch chip itself down below 24px instead of
-     actually letting the "L" chip overflow as intended. */
-  width: 24px;
-}
-.trick-chip-branch-row > * { flex-shrink: 0; }
-/* Smaller than a real trick chip (14px vs 24px) and undashed/unbordered
-   at rest -- it's a plain shortcut button, not itself a position with
-   cards of its own to preview on hover, so it shouldn't visually compete
-   with the branch chip right next to it for attention. */
-.trick-chip-latest {
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  font-family: inherit;
-  font-size: 0.6rem;
-  line-height: 1;
-  opacity: 0.6;
-  border-style: dashed;
-}
-.trick-chip-latest:hover { opacity: 1; }
-
-/* Right-click menu on a branch chip (see deleteBranch/
-   showBranchContextMenu in table.js) -- position:fixed and placed at the
-   click's own viewport coordinates directly, since it's a one-off
-   transient popup with no natural anchor element the way a dropdown has
-   its trigger; closed on any outside click or scroll, same as the
-   project's other click-to-dismiss popups. Deliberately NOT the browser's
-   native context menu: this app has exactly one relevant action here
-   ("delete"), so a full native menu (with irrelevant browser items like
-   "Inspect") would be worse than a single custom button. */
-.branch-context-menu {
-  position: fixed;
-  z-index: 25;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-  padding: 4px;
-}
-.branch-context-menu-item {
-  display: block;
-  width: 100%;
-  padding: 6px 12px;
-  border: none;
-  background: none;
-  color: var(--red-suit);
-  font-family: inherit;
-  font-size: 0.85rem;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  border-radius: 4px;
-}
-.branch-context-menu-item:hover { background: var(--bg); }
 .trick-chip {
   position: relative;
   width: 24px;

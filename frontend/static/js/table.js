@@ -262,13 +262,18 @@ function renderCenterTrick(state) {
 // fewer if the abandoned line was cut short right after diverging -- see
 // Game.branch_points). Shared by the real trick chips and the branch-
 // alternate chips below, since both need the identical number label,
-// hover-reveal card popover, and click-to-jump behavior.
-function buildOneChip(cards, label, isFuture, trump, onClick, extraClass) {
+// hover-reveal card popover, and click-to-jump behavior. `winnerSeatOverride`
+// (optional) skips trickWinnerSeat's own card-string parsing entirely --
+// needed by a caller (e.g. Suit Combos' single-suit trick history) whose
+// cards all share one cosmetic placeholder suit letter and can include a
+// void, neither of which trickWinnerSeat's real led-suit/trump logic
+// was written to handle.
+function buildOneChip(cards, label, isFuture, trump, onClick, extraClass, winnerSeatOverride) {
   const chip = document.createElement("div");
   chip.className = "trick-chip" + (isFuture ? " trick-chip-future" : "") + (extraClass ? ` ${extraClass}` : "");
   chip.textContent = label;
 
-  const winnerSeat = cards.length === 4 ? trickWinnerSeat(cards, trump) : null;
+  const winnerSeat = winnerSeatOverride !== undefined ? winnerSeatOverride : cards.length === 4 ? trickWinnerSeat(cards, trump) : null;
   const popover = document.createElement("div");
   popover.className = "trick-popover";
   const grid = document.createElement("div");

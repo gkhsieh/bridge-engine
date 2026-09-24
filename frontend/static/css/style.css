@@ -1093,7 +1093,22 @@ input[type="text"], input[type="number"], select, textarea {
   display: flex;
   align-items: center;
   gap: 4px;
+  /* Fixed to match .trick-chip's own 24px width, NOT sized to fit both
+     children -- the column above centers this row as a whole
+     (align-items:center), so without this, the row's wider natural
+     width (branch chip + gap + the smaller "L" chip) shifted the branch
+     chip itself off-center from the real chip above it (confirmed
+     directly: same trick number, visibly misaligned columns). Fixing the
+     row's own width to the branch chip's width means centering the row
+     centers the branch chip exactly under the real chip, and the "L"
+     chip simply overflows to its right (nothing clips it). Also needs
+     flex-shrink:0 on both children -- a flex container narrower than its
+     children's combined natural width shrinks them to fit by default,
+     which squeezed the branch chip itself down below 24px instead of
+     actually letting the "L" chip overflow as intended. */
+  width: 24px;
 }
+.trick-chip-branch-row > * { flex-shrink: 0; }
 /* Smaller than a real trick chip (14px vs 24px) and undashed/unbordered
    at rest -- it's a plain shortcut button, not itself a position with
    cards of its own to preview on hover, so it shouldn't visually compete
@@ -1618,6 +1633,7 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-line-field .field-label { margin: 0; }
 .sc-line-field .custom-select { width: auto; min-width: 44px; }
 .sc-line-field .custom-select-trigger { text-align: center; }
+.sc-line-field .custom-select-list li { text-align: center; }
 #sc-play-undo-button:disabled, #sc-play-redo-button:disabled { opacity: 0.4; cursor: default; }
 .sc-play-tricks { font-weight: 600; }
 .sc-play-turn-label { font-weight: 600; min-height: 1.2em; }

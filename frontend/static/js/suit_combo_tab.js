@@ -401,6 +401,41 @@ function scPopulateLineSelect() {
   });
 }
 
+// Persists across re-renders (session play, undo/redo, a fresh analysis)
+// so a sort choice sticks until the user picks another one. "natural" is
+// solving order -- the only one with no numeric key of its own, so its
+// "sort" is really just direction: asc = as originally listed, desc =
+// reversed, letting the user get back to the original order on demand.
+let scSplitsSort = { column: "natural", direction: "asc" };
+
+// "prob" and "updated" share the exact same underlying ordering among
+// LIVE splits -- "updated" is just "prob" rescaled by a single positive
+// constant (see scRenderSplitsDetail's own comment), so sorting by raw
+// probability already sorts by updated probability too. The only real
+// difference is dead splits: "prob" sorts them in with everyone else (a
+// dead split's original probability is still perfectly well-defined),
+// while "updated" has no value for them at all (shown as "-"), so they
+// always sink to the bottom regardless of direction rather than
+// flip-flopping to the top on a "desc" click.
+function scSortedSplitIndices(sc, liveIdxSet) {
+  const indices = sc.splits.map((_, i) => i);
+  const dir = scSplitsSort.direction === "desc" ? -1 : 1;
+  if (scSplitsSort.column === "natural") {
+    return dir === 1 ? indices : indices.reverse();
+  }
+  if (scSplitsSort.column === "updated" && liveIdxSet) {
+    indices.sort((a, b) => {
+      const aLive = liveIdxSet.has(a);
+      const bLive = liveIdxSet.has(b);
+      if (aLive !== bLive) return aLive ? -1 : 1;
+      return aLive ? dir * (sc.prob[a] - sc.prob[b]) : 0;
+    });
+    return indices;
+  }
+  indices.sort((a, b) => dir * (sc.prob[a] - sc.prob[b]));
+  return indices;
+}
+
 // Renders the "every possible split" table -- one column per Line (A, B,
 // ...), and, once an interactive session exists, dims rows for splits no
 // longer consistent with what's actually been played (session.liveSplits).
@@ -421,14 +456,34 @@ function scRenderSplitsDetail() {
     ? sc.splits.reduce((sum, _, idx) => (liveIdxSet.has(idx) ? sum + sc.prob[idx] : sum), 0)
     : null;
 
+  const SORT_DEFAULT_DIRECTION = { natural: "asc", prob: "desc", updated: "desc" };
+  function sortableTh(text, column) {
+    const el = document.createElement("th");
+    el.className = "ol-sortable-th";
+    const label = document.createElement("span");
+    label.textContent = text;
+    el.appendChild(label);
+    if (scSplitsSort.column === column) {
+      const arrow = document.createElement("span");
+      arrow.className = "ol-sort-arrow";
+      arrow.textContent = scSplitsSort.direction === "asc" ? " ▲" : " ▼";
+      el.appendChild(arrow);
+    }
+    el.addEventListener("click", () => {
+      if (scSplitsSort.column === column) {
+        scSplitsSort.direction = scSplitsSort.direction === "asc" ? "desc" : "asc";
+      } else {
+        scSplitsSort = { column, direction: SORT_DEFAULT_DIRECTION[column] };
+      }
+      scRenderSplitsDetail();
+    });
+    return el;
+  }
+
   const thead = document.getElementById("sc-splits-head");
   thead.innerHTML = "";
   const headRow = document.createElement("tr");
-  ["Split (West - East)", "Probability", "Updated probability"].forEach((text) => {
-    const th = document.createElement("th");
-    th.textContent = text;
-    headRow.appendChild(th);
-  });
+  headRow.append(sortableTh("Split (West - East)", "natural"), sortableTh("Probability", "prob"), sortableTh("Updated probability", "updated"));
   rows.forEach((row, displayIndex) => {
     const th = document.createElement("th");
     th.textContent = scLineLabel(displayIndex);
@@ -438,7 +493,8 @@ function scRenderSplitsDetail() {
 
   const tbody = document.getElementById("sc-splits-body");
   tbody.innerHTML = "";
-  sc.splits.forEach((split, splitIndex) => {
+  scSortedSplitIndices(sc, liveIdxSet).forEach((splitIndex) => {
+    const split = sc.splits[splitIndex];
     const tr = document.createElement("tr");
     const isLive = !liveIdxSet || liveIdxSet.has(splitIndex);
     if (!isLive) tr.classList.add("sc-split-row-dead");
@@ -610,6 +666,15 @@ function scStartPlaySession() {
     nsTricksWon: 0,
     leaderThisTrick: null,
     trickCards: [],
+    // One entry per COMPLETED trick, `{cards, winnerSeat}` -- see
+    // scMaybeCompleteTrick/scRenderTrickHistory. Only ever grows via a
+    // fresh trick actually completing, so unlike Declaring mode's
+    // persistent-tree branching (table.js's buildTrickChip), every entry
+    // here is always in the past relative to the CURRENT session.turn --
+    // undo/redo simply swap the whole session snapshot, snapshot-truncating
+    // this right along with everything else, so there's no separate
+    // "abandoned branch"/"future" state left over to render.
+    tricksHistory: [],
     // Specific ranks already shown as played (declarer or defender), used
     // ONLY to decide which cards still display as "remaining" within a
     // group (a physical card, once played, is never offered again --
@@ -651,6 +716,7 @@ function scSnapshotSession(session) {
     leaderThisTrick: session.leaderThisTrick,
     trickCards: session.trickCards.map((tc) => ({ ...tc })),
     consumedRanks: new Set(session.consumedRanks),
+    tricksHistory: session.tricksHistory.map((t) => ({ cards: t.cards.map((tc) => ({ ...tc })), winnerSeat: t.winnerSeat })),
   };
 }
 
@@ -664,6 +730,19 @@ function scRestoreSnapshot(session, snap) {
   session.leaderThisTrick = snap.leaderThisTrick;
   session.trickCards = snap.trickCards.map((tc) => ({ ...tc }));
   session.consumedRanks = new Set(snap.consumedRanks);
+  session.tricksHistory = snap.tricksHistory.map((t) => ({ cards: t.cards.map((tc) => ({ ...tc })), winnerSeat: t.winnerSeat }));
+}
+
+// Jumps to the position right BEFORE historyIndex's own recorded turn --
+// used by a trick-history chip click (see scRenderTrickHistory) to let
+// the user replay from that trick, not just look back at it. A plain
+// index into session.history, unlike scUndo/scRedo's always-adjacent
+// step, since a chip can be many moves away in either direction.
+function scJumpToHistoryIndex(session, idx) {
+  if (idx < 0 || idx >= session.history.length) return;
+  session.historyIndex = idx;
+  scRestoreSnapshot(session, session.history[idx]);
+  scRenderPlaySession();
 }
 
 // Called once per actual move (declarer card, defender card, or an
@@ -727,6 +806,16 @@ function scMaybeCompleteTrick(session) {
   const p = session.plays;
   const isNsTrick = (p[i + 0] > p[i + 1] && p[i + 0] > p[i + 3]) || (p[i + 2] > p[i + 1] && p[i + 2] > p[i + 3]);
   if (isNsTrick) session.nsTricksWon++;
+  // Same higher-group-index-wins comparison as isNsTrick above, just
+  // picking out WHICH of the 4 seats it was (a void's -1 can never be the
+  // max unless everyone somehow played void, which bridge rules preclude)
+  // -- for scRenderTrickHistory's hover-popover winner highlight.
+  let winnerOffset = 0;
+  for (let k = 1; k < 4; ++k) if (p[i + k] > p[i + winnerOffset]) winnerOffset = k;
+  session.tricksHistory.push({
+    cards: session.trickCards.map((tc) => ({ ...tc })),
+    winnerSeat: session.trickCards[winnerOffset].seat,
+  });
   session.trickCards = [];
   session.leaderThisTrick = null;
 }
@@ -880,12 +969,33 @@ function scRenderCenterTrick(session) {
   });
 }
 
+// One chip per COMPLETED trick (see session.tricksHistory's own comment
+// for why there's no "future"/branch-alternate chip here unlike Declaring
+// mode's buildTrickChip) -- click to jump back and replay from right
+// before that trick's first card, hover to see all 4 cards (a void's
+// seat just has no card to show). Reuses table.js's buildOneChip (and
+// its CSS) directly: a winnerSeatOverride is passed since these cards all
+// share one cosmetic placeholder suit letter (see scRenderCenterTrick's
+// own comment) and can include a void, neither of which buildOneChip's
+// default trickWinnerSeat card-string parsing was written to handle.
+function scRenderTrickHistory(session) {
+  const container = document.getElementById("sc-tricks-row");
+  container.innerHTML = "";
+  session.tricksHistory.forEach((trick, idx) => {
+    const popoverCards = trick.cards.filter((tc) => tc.card !== "(void)").map((tc) => ({ seat: tc.seat, card: "S" + tc.card }));
+    container.appendChild(
+      buildOneChip(popoverCards, String(idx + 1), false, null, () => scJumpToHistoryIndex(session, idx * 4), undefined, trick.winnerSeat)
+    );
+  });
+}
+
 function scRenderPlaySession() {
   const session = scPlaySession;
   const { sc, seeder } = session;
 
   document.getElementById("sc-play-tricks").textContent = `North/South tricks: ${session.nsTricksWon}`;
   scRenderCenterTrick(session);
+  scRenderTrickHistory(session);
   scRenderSplitsDetail();
   scRenderLineTreePanel(session);
   document.getElementById("sc-play-undo-button").disabled = session.historyIndex <= 0;

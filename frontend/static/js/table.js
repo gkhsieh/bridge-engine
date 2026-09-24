@@ -242,9 +242,9 @@ function startRenamingTab(index) {
   });
 }
 
-function resetTabs(mode, id) {
+function resetTabs(mode, id, name) {
   currentMode = mode;
-  tabState[mode] = { ...newTabModeState(), tabs: [{ gameId: id, number: 1, name: null }], nextNumber: 2 };
+  tabState[mode] = { ...newTabModeState(), tabs: [{ gameId: id, number: 1, name: name || null }], nextNumber: 2 };
   renderTabBar();
 }
 
@@ -1422,10 +1422,13 @@ const TableView = {
   // A genuinely new hand (either mode's very first one, or one started
   // after changing a setup parameter) -- discards every existing tab of
   // THIS SAME mode (never the other mode's), down to a fresh "Tab 1" for
-  // the new game_id.
-  startFresh(mode, id, state) {
+  // the new game_id. `tabName` (optional) names that first tab immediately
+  // instead of leaving it as the default "Tab 1" -- used by each setup
+  // form's "Try example" button to title the tab after the scenario (e.g.
+  // "Merrimac coup") rather than a generic number.
+  startFresh(mode, id, state, tabName) {
     closeAllTabsSilently(mode);
-    resetTabs(mode, id);
+    resetTabs(mode, id, tabName);
     gameId = id;
     document.getElementById("setup-view").hidden = true;
     document.getElementById("table-view").hidden = false;

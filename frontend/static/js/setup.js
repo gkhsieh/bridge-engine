@@ -31,6 +31,12 @@ addClearHandsButton([
   { input: document.getElementById("south-hand"), errorId: "south-hand-error" },
 ]);
 
+// Set by "Try example" (below), consumed (and cleared) by the next submit:
+// { tabName, leadSeat, leadCard } -- names the resulting tab after the
+// scenario instead of the default "Tab 1", and/or auto-plays a predealt
+// opening lead the same way Defense mode's own example does.
+let pendingExample = null;
+
 document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
   const seat = fieldset.dataset.seat; // "E" or "W"
   const idPrefix = seat.toLowerCase();
@@ -250,10 +256,14 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
     known_cards: { E: [...eastKnownResult.cards], W: [...westKnownResult.cards] },
   };
 
+  const example = pendingExample;
+  pendingExample = null;
+
   const startButton = document.getElementById("start-button");
   startButton.disabled = true;
   Api.setupGame(payload)
-    .then((state) => TableView.startFresh("declaring", state.game_id, state))
+    .then((state) => (example && example.leadCard ? Api.playCard(state.game_id, example.leadSeat, example.leadCard) : state))
+    .then((state) => TableView.startFresh("declaring", state.game_id, state, example && example.tabName))
     .catch((err) => {
       const detail = err.body && err.body.detail;
       setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail);
@@ -279,4 +289,6 @@ document.getElementById("try-example-button").addEventListener("click", () => {
   clearConstraintFields("w");
   document.getElementById("w-freetext").value =
     "not(spades>=5 and hcp>=8 or weak2(spades) or takeout(hearts) or balanced(15,18) and stopper(hearts))";
+  document.getElementById("w-known-cards").value = "..J.";
+  pendingExample = { tabName: "Bridge Master 3-A5", leadSeat: "W", leadCard: "DJ" };
 });

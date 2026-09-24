@@ -279,6 +279,11 @@ document.getElementById("df-south-hand").addEventListener("change", dfSyncOpenin
 let dfPausedGameId = null;
 let dfPausedSnapshot = null;
 
+// Set by "Try example" (below), consumed (and cleared) by the next submit
+// -- names the resulting tab after the scenario instead of the default
+// "Tab 1".
+let dfPendingExampleTabName = null;
+
 // Captures every field's raw current value, same reasoning/shape as
 // setup.js's snapshotSetupFields() -- used purely for equality comparison
 // against a fresh snapshot to detect "did anything actually change since
@@ -422,6 +427,9 @@ document.getElementById("defense-form").addEventListener("submit", (e) => {
     known_cards: { [declarer]: [...declarerKnownResult.cards], N: [...northKnownResult.cards] },
   };
 
+  const exampleTabName = dfPendingExampleTabName;
+  dfPendingExampleTabName = null;
+
   const startButton = document.getElementById("df-start-button");
   startButton.disabled = true;
   Api.setupGame(payload)
@@ -439,7 +447,7 @@ document.getElementById("defense-form").addEventListener("submit", (e) => {
       }
       return state;
     })
-    .then((state) => TableView.startFresh("defense", state.game_id, state))
+    .then((state) => TableView.startFresh("defense", state.game_id, state, exampleTabName))
     .catch((err) => {
       const detail = err.body && err.body.detail;
       setupError.textContent = typeof detail === "string" ? detail : JSON.stringify(detail);
@@ -476,4 +484,5 @@ document.getElementById("df-try-example-button").addEventListener("click", () =>
   document.getElementById("df-opening-lead").dispatchEvent(new Event("change", { bubbles: true }));
 
   document.getElementById("dfd-freetext").value = "bal(15,17)";
+  dfPendingExampleTabName = "Merrimac coup";
 });

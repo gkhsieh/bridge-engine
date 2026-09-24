@@ -262,7 +262,7 @@ function scRenderLineTreePanel(session) {
   container.appendChild(scBuildLineTreeElement(lines));
 }
 
-function scLineLabel(index) {
+function scLineLetter(index) {
   const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   let label = "";
   let i = index + 1;
@@ -271,7 +271,11 @@ function scLineLabel(index) {
     label = letters[i % letters.length] + label;
     i = Math.floor(i / letters.length);
   } while (i);
-  return `Line ${label}`;
+  return label;
+}
+
+function scLineLabel(index) {
+  return `Line ${scLineLetter(index)}`;
 }
 
 // Remembers the last analysis so the splits detail can be built lazily
@@ -370,18 +374,31 @@ function scRenderResults(sc, lc, lines) {
   scStartPlaySession();
 }
 
-// One <option> per row already computed by scRenderResults (same order,
-// same "Line A/B/C..." labels the results table itself uses).
+// One option per row already computed by scRenderResults (same order the
+// results table itself uses) -- just the bare letter, since the field's
+// own "Line" caption already says what it is. Rebuilt as a fresh
+// custom-select (see api.js's buildCustomSelect) each time analysis
+// completes, same widget used for strain/level/opening-lead elsewhere,
+// since a native <select>'s dropdown doesn't reliably close on a fast
+// double-click.
+let scLineSelectApi = null;
+
 function scPopulateLineSelect() {
-  const select = document.getElementById("sc-line-select");
-  select.innerHTML = "";
-  scLastAnalysis.rows.forEach((row, displayIndex) => {
-    const option = document.createElement("option");
-    option.value = String(displayIndex);
-    option.textContent = scLineLabel(displayIndex);
-    select.appendChild(option);
+  const container = document.getElementById("sc-line-select-container");
+  container.innerHTML = "";
+  const options = scLastAnalysis.rows.map((row, displayIndex) => ({
+    value: String(displayIndex),
+    text: scLineLetter(displayIndex),
+  }));
+  const { root, nativeSelect, setValue } = buildCustomSelect(options, "0");
+  container.appendChild(root);
+  container.appendChild(nativeSelect);
+  scLineSelectApi = { nativeSelect, setValue };
+  nativeSelect.addEventListener("change", (e) => {
+    if (!scPlaySession) return;
+    scPlaySession.selectedLineIdx = Number(e.target.value);
+    scRenderPlaySession();
   });
-  select.value = "0";
 }
 
 // Renders the "every possible split" table -- one column per Line (A, B,
@@ -394,10 +411,20 @@ function scRenderSplitsDetail() {
   const liveCount = scPlaySession ? scPlaySession.liveSplits.length : sc.splits.length;
   document.getElementById("sc-splits-heading").textContent = `Possible splits (${liveCount}/${sc.splits.length})`;
 
+  // Once play has ruled some splits out, each survivor's own ORIGINAL
+  // probability no longer sums to 100% across just the live rows -- e.g.
+  // 3 splits at 33.3% each, one eliminated, leaves 2 at 50% apiece, not
+  // 33.3%. "Updated probability" renormalizes each live split's share of
+  // just the live splits' own total probability mass, so the column
+  // always reads as "how likely is this NOW, given what's happened."
+  const liveProbTotal = liveIdxSet
+    ? sc.splits.reduce((sum, _, idx) => (liveIdxSet.has(idx) ? sum + sc.prob[idx] : sum), 0)
+    : null;
+
   const thead = document.getElementById("sc-splits-head");
   thead.innerHTML = "";
   const headRow = document.createElement("tr");
-  ["Split (West - East)", "Probability"].forEach((text) => {
+  ["Split (West - East)", "Probability", "Updated probability"].forEach((text) => {
     const th = document.createElement("th");
     th.textContent = text;
     headRow.appendChild(th);
@@ -413,7 +440,8 @@ function scRenderSplitsDetail() {
   tbody.innerHTML = "";
   sc.splits.forEach((split, splitIndex) => {
     const tr = document.createElement("tr");
-    if (liveIdxSet && !liveIdxSet.has(splitIndex)) tr.classList.add("sc-split-row-dead");
+    const isLive = !liveIdxSet || liveIdxSet.has(splitIndex);
+    if (!isLive) tr.classList.add("sc-split-row-dead");
     const splitCell = document.createElement("td");
     splitCell.textContent = sc.split_to_display_string(split);
     tr.appendChild(splitCell);
@@ -422,6 +450,12 @@ function scRenderSplitsDetail() {
     probCell.className = "ol-freq-cell";
     probCell.textContent = `${(sc.prob[splitIndex] * 100).toFixed(2)}%`;
     tr.appendChild(probCell);
+
+    const updatedCell = document.createElement("td");
+    updatedCell.className = "ol-freq-cell";
+    updatedCell.textContent =
+      liveProbTotal === null ? `${(sc.prob[splitIndex] * 100).toFixed(2)}%` : isLive ? `${((sc.prob[splitIndex] / liveProbTotal) * 100).toFixed(2)}%` : "-";
+    tr.appendChild(updatedCell);
 
     rows.forEach((row) => {
       const cell = document.createElement("td");
@@ -602,8 +636,7 @@ function scStartPlaySession() {
   // over "write an inverse for every mutation site."
   scPlaySession.history = [scSnapshotSession(scPlaySession)];
   scPlaySession.historyIndex = 0;
-  const select = document.getElementById("sc-line-select");
-  if (select.options.length) select.value = String(scPlaySession.selectedLineIdx);
+  if (scLineSelectApi) scLineSelectApi.setValue(String(scPlaySession.selectedLineIdx), false);
   scRenderPlaySession();
 }
 
@@ -661,12 +694,6 @@ function scRedo() {
 
 document.getElementById("sc-play-undo-button").addEventListener("click", scUndo);
 document.getElementById("sc-play-redo-button").addEventListener("click", scRedo);
-
-document.getElementById("sc-line-select").addEventListener("change", (e) => {
-  if (!scPlaySession) return;
-  scPlaySession.selectedLineIdx = Number(e.target.value);
-  scRenderPlaySession();
-});
 
 // Walks the currently-selected Line's own tree (line_narratives' output,
 // same shape LineTree builds) down exactly what's been played so far --

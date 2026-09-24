@@ -1616,7 +1616,8 @@ input[type="text"], input[type="number"], select, textarea {
 .sc-play-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sc-line-field { display: flex; align-items: center; gap: 6px; margin: 0; }
 .sc-line-field .field-label { margin: 0; }
-.sc-line-field select { width: auto; min-width: 90px; }
+.sc-line-field .custom-select { width: auto; min-width: 44px; }
+.sc-line-field .custom-select-trigger { text-align: center; }
 #sc-play-undo-button:disabled, #sc-play-redo-button:disabled { opacity: 0.4; cursor: default; }
 .sc-play-tricks { font-weight: 600; }
 .sc-play-turn-label { font-weight: 600; min-height: 1.2em; }

@@ -133,9 +133,9 @@ function buildCustomSelect(options, initialValue) {
 
   root.append(trigger, list);
   if (initialValue !== undefined) nativeSelect.value = initialValue;
-  initCustomSelect(root, trigger, list, nativeSelect);
+  const { setValue } = initCustomSelect(root, trigger, list, nativeSelect);
 
-  return { root, nativeSelect };
+  return { root, nativeSelect, setValue };
 }
 
 // Parses a wire-format card like "SA" into { suit: "S", rank: "A" }.

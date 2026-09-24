@@ -431,24 +431,41 @@ input[type="text"], input[type="number"], select, textarea {
   cursor: pointer;
 }
 
-/* "Try example" sits to the LEFT of the hands/contract row (or, for Suit
-   Combos, the single holding box) without disturbing that row's own
+/* "Try example" and the mode's own submit button (stacked, example on
+   top) sit as a column to the LEFT of the hands/contract row (or, for
+   Suit Combos, the single holding box) without disturbing that row's own
    centering -- same technique already used for North's odds panel beside
    .history-controls (see UI_REQUIREMENTS.md #2/history-controls comment):
    the row is already a fixed-width box centered via `margin: 0 auto`
    (.setup-grid) or `margin: 0 auto` on a fixed-width fieldset
    (.sc-holding-fieldset inherits width from .hands-fieldset), so a
-   `position: relative` on that box lets the button anchor to its own
-   left edge (`right: 100%`) as an absolutely-positioned, out-of-flow
+   `position: relative` on that box lets .setup-side-actions anchor to its
+   own left edge (`right: 100%`) as an absolutely-positioned, out-of-flow
    sibling -- it can't push or resize the row it's positioned against. */
 .setup-grid, .sc-holding-fieldset { position: relative; }
 
-.try-example-button {
+.setup-side-actions {
   position: absolute;
   top: 50%;
   right: 100%;
   transform: translateY(-50%);
   margin-right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: max-content;
+  max-width: 220px;
+}
+/* The submit buttons keep their own standalone margin-top (for on-page
+   contexts, though none remain now that all four moved here) -- zeroed
+   inside the column since .setup-side-actions' own `gap` already spaces
+   them. #start-button's ID needs an ID-qualified override to win over its
+   own `#start-button { margin-top: 16px }` rule below (ID beats class
+   regardless of combinators). */
+.setup-side-actions > button, .setup-side-actions > #start-button { margin-top: 0; }
+
+.try-example-button {
   white-space: nowrap;
   padding: 9px 16px;
   font-size: 0.9rem;
@@ -1585,6 +1602,10 @@ input[type="text"], input[type="number"], select, textarea {
 /* --- Suit Combos tab --- */
 
 .sc-holding-fieldset { margin: 0 auto 16px; }
+/* Used to sit inline right after the Analyze button (hence margin-left);
+   now stacked below it in .setup-side-actions, where the column's own
+   `gap` already provides that spacing. */
+.setup-side-actions .sc-analyzing-label { margin-left: 0; }
 .sc-analyzing-label { margin-left: 10px; color: var(--muted); font-style: italic; }
 /* Overrides .ol-tooltip's nowrap/no-max-width -- unlike its other single-
    line uses, this tooltip covers trick 1 plus a summary line per later

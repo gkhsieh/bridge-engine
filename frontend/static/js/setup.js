@@ -289,6 +289,7 @@ document.getElementById("try-example-button").addEventListener("click", () => {
   clearConstraintFields("w");
   document.getElementById("w-freetext").value =
     "not(spades>=5 and hcp>=8 or weak2(spades) or takeout(hearts) or balanced(15,18) and stopper(hearts))";
-  document.getElementById("w-known-cards").value = "..J.";
+  document.getElementById("w-known-cards").value = "..JT.";
+  document.getElementById("e-known-cards").value = "..AK.";
   pendingExample = { tabName: "Bridge Master 3-A5", leadSeat: "W", leadCard: "DJ" };
 });

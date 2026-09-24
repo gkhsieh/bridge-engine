@@ -31,9 +31,13 @@ let suggestionRequestId = 0; // guards against a stale stream applying badges af
 // #hand-tabs-bar / operated on by the tab functions below) at any moment.
 const MAX_TABS = 10;
 function newTabModeState() {
-  // tabs: [{gameId, number, name}] -- number is fixed at creation order
-  // and never reused; name is null until the user renames it (double-
-  // click), in which case the tab shows `name` instead of "Tab N".
+  // tabs: [{gameId, number, name, maxColumnWidth}] -- number is fixed at
+  // creation order and never reused; name is null until the user renames
+  // it (double-click), in which case the tab shows `name` instead of
+  // "Tab N". maxColumnWidth is this tab's own latched --seat-column-width
+  // floor (see updateCompassColumnWidth) -- kept per-tab, not global, so
+  // switching to a tab with genuinely narrower content doesn't inherit a
+  // wider one's leftover floor.
   // closedStack: same shape, most-recently-closed last -- reopenable via
   // reopenClosedTab, capped at MAX_TABS (beyond that the oldest entry's
   // backend game is actually freed, not just hidden). selected/
@@ -244,7 +248,11 @@ function startRenamingTab(index) {
 
 function resetTabs(mode, id, name) {
   currentMode = mode;
-  tabState[mode] = { ...newTabModeState(), tabs: [{ gameId: id, number: 1, name: name || null }], nextNumber: 2 };
+  tabState[mode] = {
+    ...newTabModeState(),
+    tabs: [{ gameId: id, number: 1, name: name || null, maxColumnWidth: 0 }],
+    nextNumber: 2,
+  };
   renderTabBar();
 }
 
@@ -268,10 +276,14 @@ function switchToTab(index) {
 function duplicateTab() {
   const state = currentTabs();
   if (state.tabs.length >= MAX_TABS) return;
+  // Inherits the source tab's own latched column-width floor (an exact
+  // position fork should look visually identical right away, not narrower
+  // until its own suggestions happen to repopulate it).
+  const sourceMaxColumnWidth = state.tabs[state.activeIndex].maxColumnWidth || 0;
   suggestionRequestId++;
   Api.forkGame(gameId)
     .then((s) => {
-      state.tabs.push({ gameId: s.game_id, number: state.nextNumber++, name: null });
+      state.tabs.push({ gameId: s.game_id, number: state.nextNumber++, name: null, maxColumnWidth: sourceMaxColumnWidth });
       state.activeIndex = state.tabs.length - 1;
       gameId = s.game_id;
       renderTabBar();
@@ -967,7 +979,23 @@ function updateCompassColumnWidth() {
       maxWidth = Math.max(maxWidth, row.scrollWidth);
     });
   });
-  const columnWidth = Math.max(130, maxWidth + 24);
+  const contentWidth = Math.max(130, maxWidth + 24);
+  // Latched to the widest this SAME tab has ever needed, not just whatever
+  // happens to be on screen this instant -- otherwise the column visibly
+  // snapped narrower the moment the odds-of-holding panel disappeared
+  // (e.g. right after undoing back to a non-suggestible seat's turn) and
+  // could later snap wide again, a jarring flash confirmed directly via
+  // instrumentation (479px -> 278px in one frame on undo). Growing is still
+  // instant (a wider panel appearing should size up immediately); only
+  // shrinking back down is suppressed, and only for the rest of this
+  // specific tab's own life -- a genuinely different tab (or a fresh hand)
+  // starts its own floor from scratch via resetTabs/duplicateTab.
+  const activeTab = currentMode && tabState[currentMode].tabs[tabState[currentMode].activeIndex];
+  let columnWidth = contentWidth;
+  if (activeTab) {
+    activeTab.maxColumnWidth = Math.max(activeTab.maxColumnWidth || 0, contentWidth);
+    columnWidth = activeTab.maxColumnWidth;
+  }
   const compass = document.querySelector(".compass");
   // Set on :root (document.documentElement), not .compass itself -- North's
   // odds panel (--seat-column-width, --north-odds-max-height) now lives

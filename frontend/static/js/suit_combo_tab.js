@@ -256,18 +256,35 @@ function scRenderResults(sc, lc, lines) {
   document.getElementById("sc-results-summary").textContent =
     `${sc.groups.reduce((n, g) => n + g[2], 0)} outstanding card${sc.groups.reduce((n, g) => n + g[2], 0) === 1 ? "" : "s"}, ` +
     `${sc.splits.length} possible split${sc.splits.length === 1 ? "" : "s"}, ${lines.length} line${lines.length === 1 ? "" : "s"} to compare.`;
-  document.getElementById("sc-results").hidden = false;
-  scRenderSplitsDetail();
-  // A fresh analysis invalidates any in-progress interactive session (it
-  // was for the previous holding) -- hide it rather than leave stale state
-  // visible; the user can start a new one from the button that's now shown.
-  document.getElementById("sc-play").hidden = true;
-  scPlaySession = null;
+  document.getElementById("sc-analysis").hidden = false;
+  scPopulateLineSelect();
+  // "Play it out" is always shown once analysis completes (see
+  // UI item 2a) -- a fresh analysis always starts a fresh session, since
+  // any in-progress one was for the previous holding.
+  scStartPlaySession();
 }
 
+// One <option> per row already computed by scRenderResults (same order,
+// same "Line A/B/C..." labels the results table itself uses).
+function scPopulateLineSelect() {
+  const select = document.getElementById("sc-line-select");
+  select.innerHTML = "";
+  scLastAnalysis.rows.forEach((row, displayIndex) => {
+    const option = document.createElement("option");
+    option.value = String(displayIndex);
+    option.textContent = scLineLabel(displayIndex);
+    select.appendChild(option);
+  });
+  select.value = "0";
+}
+
+// Renders the "every possible split" table -- one column per Line (A, B,
+// ...), and, once an interactive session exists, dims rows for splits no
+// longer consistent with what's actually been played (session.liveSplits).
 function scRenderSplitsDetail() {
   if (!scLastAnalysis) return;
   const { sc, rows } = scLastAnalysis;
+  const liveIdxSet = scPlaySession ? new Set(scPlaySession.liveSplits.map((s) => s.idx)) : null;
 
   const thead = document.getElementById("sc-splits-head");
   thead.innerHTML = "";
@@ -288,6 +305,7 @@ function scRenderSplitsDetail() {
   tbody.innerHTML = "";
   sc.splits.forEach((split, splitIndex) => {
     const tr = document.createElement("tr");
+    if (liveIdxSet && !liveIdxSet.has(splitIndex)) tr.classList.add("sc-split-row-dead");
     const splitCell = document.createElement("td");
     splitCell.textContent = sc.split_to_string(split);
     tr.appendChild(splitCell);
@@ -315,7 +333,7 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
   setupError.textContent = "";
   northError.textContent = "";
   southError.textContent = "";
-  document.getElementById("sc-results").hidden = true;
+  document.getElementById("sc-analysis").hidden = true;
 
   const northResult = scParseHolding(document.getElementById("sc-north").value);
   const southResult = scParseHolding(document.getElementById("sc-south").value);
@@ -354,7 +372,7 @@ document.getElementById("suit-combo-form").addEventListener("submit", (e) => {
   // "Analyzing..." label actually paints before the blocking work starts.
   const analyzeButton = document.getElementById("sc-analyze-button");
   const analyzingLabel = document.getElementById("sc-analyzing-label");
-  document.getElementById("sc-results").hidden = true;
+  document.getElementById("sc-analysis").hidden = true;
   scShowWarning(null);
   analyzeButton.disabled = true;
   analyzingLabel.hidden = false;
@@ -464,6 +482,7 @@ function scStartPlaySession() {
   if (!scLastAnalysis) return;
   const sc = scLastAnalysis.sc;
   const seeder = new LineSeeder(sc);
+  const previousLineIdx = scPlaySession ? scPlaySession.selectedLineIdx : 0;
   scPlaySession = {
     sc,
     seeder,
@@ -475,9 +494,49 @@ function scStartPlaySession() {
     nsTricksWon: 0,
     leaderThisTrick: null,
     trickCards: [],
+    // Specific ranks already shown as played (declarer or defender), used
+    // ONLY to decide which cards still display as "remaining" within a
+    // group (a physical card, once played, is never offered again --
+    // playedNs/playedEw's own COUNTS are what the engine itself reasons
+    // about, since cards within a group are DD-equivalent for solving
+    // purposes, but the display must still track the actual rank, not
+    // just how many have been played, or an already-played rank can
+    // reappear as a live option -- confirmed directly: after West played
+    // the K from a {Q,K} group, count-based slicing offered East the K
+    // again immediately, since it assumed the LOWEST remaining rank was
+    // consumed regardless of which one was actually clicked).
+    consumedRanks: new Set(),
+    // Which row of scLastAnalysis.rows (same order/labels as the results
+    // table and the Line dropdown) the "recommended" highlight follows --
+    // see scRecommendedPlay. Kept across a Reset click, reset to the top
+    // line ("Line A") on a fresh analysis.
+    selectedLineIdx: previousLineIdx < scLastAnalysis.rows.length ? previousLineIdx : 0,
   };
-  document.getElementById("sc-play").hidden = false;
+  const select = document.getElementById("sc-line-select");
+  if (select.options.length) select.value = String(scPlaySession.selectedLineIdx);
   scRenderPlaySession();
+}
+
+document.getElementById("sc-line-select").addEventListener("change", (e) => {
+  if (!scPlaySession) return;
+  scPlaySession.selectedLineIdx = Number(e.target.value);
+  scRenderPlaySession();
+});
+
+// Walks the currently-selected Line's own tree (line_narratives' output,
+// same shape LineTree builds) down exactly what's been played so far --
+// see lineTreeAt's own comment. Returns `{player, group}` for the ONE
+// card that Line recommends next, or null if it's declarer's turn but
+// the Line has no opinion here (the user's play has departed from every
+// branch that Line's own tree anticipated), or if it isn't a declarer
+// decision point at all.
+function scRecommendedPlay(session) {
+  if (session.turn % 4 !== 0 && session.turn % 4 !== 2) return null;
+  const row = scLastAnalysis.rows[session.selectedLineIdx];
+  if (!row || !row.narrative.tree) return null;
+  const node = lineTreeAt(row.narrative.tree, session.plays, session.turn);
+  if (!node || node.type !== "lead") return null;
+  return { player: node.player, group: node.group };
 }
 
 // Called after every play (declarer or defender) -- if that just completed
@@ -494,39 +553,52 @@ function scMaybeCompleteTrick(session) {
   session.leaderThisTrick = null;
 }
 
-function scPlayDeclarerCard(group, player) {
+// `rank` is whichever specific card the user actually clicked (cards
+// within a group are DD-equivalent, so any of them has the identical
+// effect on the group's own play count, but the trick display should
+// still show the physical card that was clicked, not an arbitrary
+// always-lowest-in-group stand-in).
+function scPlayDeclarerCard(group, player, rank) {
   const session = scPlaySession;
-  const rank = scOwnGroupCards(session.sc, group, player)[session.playedNs[player][group]];
   session.playedNs[player][group]++;
+  session.consumedRanks.add(rank);
   session.plays[session.turn] = group;
-  session.trickCards.push({ label: player === 0 ? "North" : "South", card: rank });
+  session.trickCards.push({ label: player === 0 ? "North" : "South", seat: player === 0 ? "N" : "S", card: rank });
   if (session.turn % 4 === 0) session.leaderThisTrick = player;
   session.turn++;
   scMaybeCompleteTrick(session);
   scRenderPlaySession();
 }
 
-function scPlayDefenderCard(group, player, legalForSplits) {
+function scPlayDefenderCard(group, player, legalForSplits, rank) {
   const session = scPlaySession;
-  let rank;
-  if (group === -1) {
-    rank = "(void)";
-  } else {
-    rank = session.sc.group_to_cards(group)[session.playedEw[player][group]];
+  if (group !== -1) {
+    // A shared outstanding group is ONE pool of cards either defender can
+    // draw from -- indexing by this player's own play count alone let
+    // West and East both be offered/shown the same physical card (bug:
+    // "led the A and played the 6 from both defenders" on JT543 opposite
+    // A2) -- only the GROUP's combined play count (below) matters for
+    // legality; `rank` (whichever card was actually clicked) is purely
+    // for the trick display.
     session.playedEw[player][group]++;
+    session.consumedRanks.add(rank);
   }
   session.plays[session.turn] = group;
-  session.trickCards.push({ label: player === 0 ? "East" : "West", card: rank });
+  session.trickCards.push({ label: player === 0 ? "East" : "West", seat: player === 0 ? "E" : "W", card: group === -1 ? "(void)" : rank });
   session.liveSplits = legalForSplits;
   session.turn++;
   scMaybeCompleteTrick(session);
   scRenderPlaySession();
 }
 
-// Renders one seat's remaining cards. `candidates` (from
-// LineSeeder.evaluate_candidates), when given, makes them clickable and
-// attaches recommendation badges; null renders the hand read-only (not
-// this seat's turn, or the hand is complete).
+// Renders one seat's remaining cards, highest rank first (left-to-right).
+// `candidates` (from LineSeeder.evaluate_candidates), when given, makes
+// them clickable and shows avg-tricks/make-% badges; null renders the
+// hand read-only (not this seat's turn, or the hand is complete). The
+// "recommended" highlight itself follows whichever card the currently
+// SELECTED LINE names (scRecommendedPlay), not the candidate with the
+// highest avg tricks/make chance -- Suggestions.applyBadges' own
+// highest-value highlighting is overridden below for exactly that reason.
 function scRenderDeclarerHand(seatKey, session, candidates) {
   const sc = session.sc;
   const player = seatKey === "north" ? 0 : 1;
@@ -534,18 +606,19 @@ function scRenderDeclarerHand(seatKey, session, candidates) {
   container.innerHTML = "";
   const byGroup = new Map();
   if (candidates) candidates.forEach((c) => byGroup.set(c.group, c));
+  const recommended = candidates ? scRecommendedPlay(session) : null;
 
   const suggestions = [];
-  for (let g = 0; g < sc.groups.length; ++g) {
+  for (let g = sc.groups.length - 1; g >= 0; --g) {
     if (sc.groups[g][player] === 0) continue; // not this player's group at all
-    const remaining = scOwnGroupCards(sc, g, player).slice(session.playedNs[player][g]);
+    const remaining = scRemainingRanks(scOwnGroupCards(sc, g, player), session.consumedRanks);
     for (const rank of remaining) {
       const cardId = "S" + rank;
       const el = renderCardElement(cardId, true);
       el.classList.add("card-square");
       if (byGroup.has(g)) {
         el.classList.add("clickable");
-        el.addEventListener("click", () => scPlayDeclarerCard(g, player));
+        el.addEventListener("click", () => scPlayDeclarerCard(g, player, rank));
         const stats = scCandidateStats(sc, session.liveSplits, byGroup.get(g).perSplit);
         suggestions.push({ card: cardId, avg_tricks: stats.avgTricks, make_pct: stats.makePct });
       } else {
@@ -554,18 +627,49 @@ function scRenderDeclarerHand(seatKey, session, candidates) {
       container.appendChild(el);
     }
   }
-  if (candidates) Suggestions.applyBadges(container, suggestions, "tricks");
+  if (candidates) {
+    Suggestions.applyBadges(container, suggestions, "tricks");
+    container.querySelectorAll(".card.recommended").forEach((el) => el.classList.remove("recommended"));
+    if (recommended && recommended.player === player) {
+      // Any still-remaining card in the recommended group is an equally
+      // valid, DD-equivalent choice -- highlight whichever one is
+      // actually displayed (highest-first, so the leftmost/first one).
+      const remaining = scRemainingRanks(scOwnGroupCards(sc, recommended.group, player), session.consumedRanks);
+      if (remaining.length) {
+        const target = container.querySelector(`.card[data-card="S${remaining[0]}"]`);
+        if (target) target.classList.add("recommended");
+      }
+    }
+  }
+}
+
+// Ranks still available in a group (highest-first, for display), given
+// the set of specific ranks already recorded as played this hand -- see
+// consumedRanks' own comment for why this can't just be a numeric slice.
+function scRemainingRanks(allRanksAscending, consumedRanks) {
+  return allRanksAscending
+    .split("")
+    .filter((rank) => !consumedRanks.has(rank))
+    .reverse();
 }
 
 // Defender candidates carry no recommendation (there's nothing to
 // recommend -- the interactive user is recording what the defense
 // actually shows, not choosing on its behalf), just which groups are
 // legal given what's still live, plus a void option when applicable.
-function scRenderDefenderOptions(session, candidates, player) {
+// Highest rank first (left-to-right), and rendered into WHICHEVER seat
+// (west/east) is actually on turn -- the other seat's own container is
+// left empty by the caller. A shared outstanding group's remaining ranks
+// exclude whatever's already been recorded as played by EITHER defender
+// (see scPlayDefenderCard's/consumedRanks' own comments on the same bug).
+function scRenderDefenderOptions(session, candidates, player, seatKey) {
   const sc = session.sc;
-  const container = document.getElementById("sc-play-defender-options");
+  const container = document.getElementById(`sc-play-defender-options-${seatKey}`);
   container.innerHTML = "";
-  candidates.forEach((c) => {
+  candidates
+    .slice()
+    .reverse()
+    .forEach((c) => {
     if (c.group === -1) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -575,12 +679,32 @@ function scRenderDefenderOptions(session, candidates, player) {
       container.appendChild(btn);
       return;
     }
-    const remaining = sc.group_to_cards(c.group).slice(session.playedEw[player][c.group]);
+    const remaining = scRemainingRanks(sc.group_to_cards(c.group), session.consumedRanks);
     for (const rank of remaining) {
       const el = renderCardElement("S" + rank, true);
       el.classList.add("card-square", "clickable");
-      el.addEventListener("click", () => scPlayDefenderCard(c.group, player, c.legalFor));
+      el.addEventListener("click", () => scPlayDefenderCard(c.group, player, c.legalFor, rank));
       container.appendChild(el);
+    }
+  });
+}
+
+// Played-this-trick cards shown in the center of the compass, one square
+// per seat (N/E/S/W) -- mirrors Declaring mode's own center-trick pattern
+// (table.js/.center-trick): a seat's slot is empty until that seat has
+// played this trick, cleared for everyone at the start of the next one.
+function scRenderCenterTrick(session) {
+  const bySeat = new Map(session.trickCards.map((tc) => [tc.seat, tc]));
+  ["N", "E", "S", "W"].forEach((seat) => {
+    const slot = document.getElementById(`sc-trick-slot-${seat}`);
+    slot.innerHTML = "";
+    const tc = bySeat.get(seat);
+    if (tc && tc.card !== "(void)") {
+      // Sized to match .trick-slot (27x36, same as Declaring mode's own
+      // center trick) -- NOT .card-square (60x60, used for the clickable
+      // hand/defender cards), which would overflow the slot and break the
+      // compass's own grid sizing.
+      slot.appendChild(renderCardElement("S" + tc.card));
     }
   });
 }
@@ -590,16 +714,17 @@ function scRenderPlaySession() {
   const { sc, seeder } = session;
 
   document.getElementById("sc-play-tricks").textContent = `North/South tricks so far: ${session.nsTricksWon}`;
-  document.getElementById("sc-play-trick").textContent = session.trickCards
-    .map((tc) => `${tc.label}: ${tc.card}`)
-    .join("   ");
+  scRenderCenterTrick(session);
+  scRenderSplitsDetail();
 
-  const defenderPanel = document.getElementById("sc-play-defender");
+  const westPanel = document.getElementById("sc-play-defender-options-west");
+  const eastPanel = document.getElementById("sc-play-defender-options-east");
   const summaryPanel = document.getElementById("sc-play-summary");
   const turnLabel = document.getElementById("sc-play-turn-label");
 
   if (session.turn >= 4 * seeder.tricks_total) {
-    defenderPanel.hidden = true;
+    westPanel.innerHTML = "";
+    eastPanel.innerHTML = "";
     turnLabel.textContent = "";
     summaryPanel.hidden = false;
     summaryPanel.textContent = `Hand complete -- North/South won ${session.nsTricksWon} of ${seeder.tricks_total} relevant tricks.`;
@@ -614,20 +739,22 @@ function scRenderPlaySession() {
   const start = scCurrentStart(session);
 
   if (position === 0) {
-    defenderPanel.hidden = true;
+    westPanel.innerHTML = "";
+    eastPanel.innerHTML = "";
     turnLabel.textContent = "Lead a card from either hand:";
     const candidates = seeder.evaluate_candidates(0, session.liveSplits, session.turn, null, valueFn, start);
     scRenderDeclarerHand("north", session, candidates.filter((c) => c.player === 0));
     scRenderDeclarerHand("south", session, candidates.filter((c) => c.player === 1));
   } else if (position === 2) {
-    defenderPanel.hidden = true;
+    westPanel.innerHTML = "";
+    eastPanel.innerHTML = "";
     const player = 1 - session.leaderThisTrick;
     const candidates = seeder.evaluate_candidates(2, session.liveSplits, session.turn, player, valueFn, start);
     if (candidates === null) {
       // That hand is void of this suit -- nothing to choose, so don't
       // make the user click a no-op; record it and move straight on.
       session.plays[session.turn] = -1;
-      session.trickCards.push({ label: player === 0 ? "North" : "South", card: "(void)" });
+      session.trickCards.push({ label: player === 0 ? "North" : "South", seat: player === 0 ? "N" : "S", card: "(void)" });
       session.turn++;
       scMaybeCompleteTrick(session);
       scRenderPlaySession();
@@ -637,15 +764,17 @@ function scRenderPlaySession() {
     scRenderDeclarerHand(player === 0 ? "north" : "south", session, candidates);
     scRenderDeclarerHand(player === 0 ? "south" : "north", session, null);
   } else {
+    // player 0 = East (right of North/South), player 1 = West (left) --
+    // see SuitCombination.splits' own [eastCounts, westCounts] convention.
     const player = position === 1 ? session.leaderThisTrick : 1 - session.leaderThisTrick;
+    const seatKey = player === 0 ? "east" : "west";
     const candidates = seeder.evaluate_candidates(position, session.liveSplits, session.turn, player, null, start);
-    defenderPanel.hidden = false;
-    turnLabel.textContent = "What does the defense show?";
-    scRenderDefenderOptions(session, candidates, player);
+    (seatKey === "west" ? eastPanel : westPanel).innerHTML = "";
+    turnLabel.textContent = `What does ${seatKey === "west" ? "West" : "East"} show?`;
+    scRenderDefenderOptions(session, candidates, player, seatKey);
     scRenderDeclarerHand("north", session, null);
     scRenderDeclarerHand("south", session, null);
   }
 }
 
-document.getElementById("sc-play-button").addEventListener("click", scStartPlaySession);
 document.getElementById("sc-play-reset-button").addEventListener("click", scStartPlaySession);

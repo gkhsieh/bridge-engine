@@ -41,11 +41,12 @@
 // suit_combo_tab.js's scSummarizeTrick). Also added: a time budget on
 // LineSolver (see its own comment) so a combination whose search space
 // blows up combinatorially aborts with partial results instead of
-// hanging. Dropped entirely: the original's own DOM-rendering code
-// (AnalysisResult.make_row) and its single-page app state/URL/init wiring
-// (state, do_analysis, display, analyze, refilter, init) -- this app
-// builds its own UI around the engine classes/functions below instead
-// (see suit_combo_tab.js).
+// hanging, and a new SplitSolver class (see its own comment) that speeds
+// up expand_single_combination_lines. Dropped entirely: the original's
+// own DOM-rendering code (AnalysisResult.make_row) and its single-page
+// app state/URL/init wiring (state, do_analysis, display, analyze,
+// refilter, init) -- this app builds its own UI around the engine
+// classes/functions below instead (see suit_combo_tab.js).
 
 function cards_from_string(str) {
   if (str == "none" || !str) return new Set();
@@ -402,6 +403,118 @@ class LineTree {
       if (trick_targets[i]) layout_targets.push([this.dealt_ew[i], trick_targets[i]]);
     }
     return this.check_p1(layout_targets, 0);
+  }
+}
+
+// Solves ONE fully-known split -- a plain double-dummy minimax, no hidden
+// information at all (this is why real SuitPlay-style tools are fast:
+// solving one known layout is trivial; LineChecker's own harder job is
+// tracking many layouts AT ONCE, since declarer doesn't get to see the
+// split in advance). Used by LineSolver.expand_single_combination_lines to
+// find each split's own independent best trick count directly instead of
+// via repeated LineChecker.feasible() calls (mathematically the same
+// result -- feasible() with only ONE split's target nonzero reduces to
+// exactly this single-layout problem -- just far fewer, far cheaper calls
+// to get there). Not used to build multi-split lines directly: a tree
+// optimized for one split alone doesn't account for what other splits
+// need, which is exactly the job LineChecker/LineSeeder already do -- see
+// IDEAS.md for the fuller story of why replacing them with a per-split
+// decomposition (attempted, then reverted) missed well-known lines like
+// KQT opposite xxx's textbook 54.84% safety play.
+class SplitSolver {
+  constructor(numGroups, dealtNs, ew, tricksTotal) {
+    this.num_groups = numGroups;
+    this.dealt_ns = dealtNs;
+    this.ew = ew;
+    this.tricks_total = tricksTotal;
+  }
+
+  solve() {
+    this.played_ns = [new Array(this.num_groups).fill(0), new Array(this.num_groups).fill(0)];
+    this.played_ew = [new Array(this.num_groups).fill(0), new Array(this.num_groups).fill(0)];
+    return this.p1(0);
+  }
+
+  is_void_ns(player) {
+    for (let g = 0; g < this.num_groups; ++g) {
+      if (this.played_ns[player][g] < this.dealt_ns[player][g]) return false;
+    }
+    return true;
+  }
+
+  p1(turn) {
+    if (turn >= 4 * this.tricks_total) return 0;
+    let best = 0;
+    let any = false;
+    for (let play = 0; play < this.num_groups; ++play) {
+      for (let player = 0; player < 2; ++player) {
+        if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
+          this.played_ns[player][play]++;
+          const tricks = this.p2(turn + 1, player, [play]);
+          this.played_ns[player][play]--;
+          if (!any || tricks > best) {
+            best = tricks;
+            any = true;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  p2(turn, player, trickPlays) {
+    let worst = null;
+    for (let play = 0; play < this.num_groups; ++play) {
+      if (this.played_ew[player][play] < this.ew[player][play]) {
+        this.played_ew[player][play]++;
+        const tricks = this.p3(turn + 1, 1 - player, [...trickPlays, play]);
+        this.played_ew[player][play]--;
+        if (worst === null || tricks < worst) worst = tricks;
+      }
+    }
+    if (worst === null) worst = this.p3(turn + 1, 1 - player, [...trickPlays, -1]);
+    return worst;
+  }
+
+  p3(turn, player, trickPlays) {
+    if (this.is_void_ns(player)) {
+      return this.p4(turn + 1, player, [...trickPlays, -1]);
+    }
+    let best = 0;
+    let any = false;
+    for (let play = 0; play < this.num_groups; ++play) {
+      if (this.played_ns[player][play] < this.dealt_ns[player][play]) {
+        this.played_ns[player][play]++;
+        const tricks = this.p4(turn + 1, player, [...trickPlays, play]);
+        this.played_ns[player][play]--;
+        if (!any || tricks > best) {
+          best = tricks;
+          any = true;
+        }
+      }
+    }
+    return best;
+  }
+
+  p4(turn, player, trickPlays) {
+    let worst = null;
+    for (let play = 0; play < this.num_groups; ++play) {
+      if (this.played_ew[player][play] < this.ew[player][play]) {
+        this.played_ew[player][play]++;
+        const tricks = this.p5(turn + 1, [...trickPlays, play]);
+        this.played_ew[player][play]--;
+        if (worst === null || tricks < worst) worst = tricks;
+      }
+    }
+    if (worst === null) worst = this.p5(turn + 1, [...trickPlays, -1]);
+    return worst;
+  }
+
+  p5(turn, trickPlays) {
+    const is_ns_trick =
+      (trickPlays[0] > trickPlays[1] && trickPlays[0] > trickPlays[3]) ||
+      (trickPlays[2] > trickPlays[1] && trickPlays[2] > trickPlays[3]);
+    return this.p1(turn) + (is_ns_trick ? 1 : 0);
   }
 }
 
@@ -787,15 +900,24 @@ class LineSolver {
     }
   }
 
+  // Finds each split's own independent best trick count directly via
+  // SplitSolver (a single-layout minimax -- see its own comment) instead
+  // of LineChecker.feasible()'s repeated multi-layout recursion: the two
+  // are mathematically the same question when only one split has a
+  // nonzero target (feasible() immediately filters every other split's
+  // target out), but SplitSolver answers it in one pass instead of one
+  // feasible() call per unit of trick count.
   expand_single_combination_lines() {
     const n = this.checker.dealt_ew.length;
     this.cap = new Array(n).fill(0);
     for (let idx = 0; idx < n; ++idx) {
-      const line = new Array(n).fill(0);
-      do {
-        line[idx]++;
-      } while (this.check_line(line));
-      this.cap[idx] = line[idx] - 1;
+      const solver = new SplitSolver(this.checker.num_groups, this.checker.dealt_ns, this.checker.dealt_ew[idx], this.checker.tricks_total);
+      this.cap[idx] = solver.solve();
+      if (this.cap[idx] > 0) {
+        const line = new Array(n).fill(0);
+        line[idx] = this.cap[idx];
+        this.check_line(line);
+      }
     }
   }
 
@@ -1012,4 +1134,38 @@ function line_narratives(sc, lines) {
       tree,
     };
   });
+}
+
+// Walks a Line's own tree (from line_narratives, same shape LineTree
+// builds) down the EXACT sequence of groups actually played so far in an
+// interactive session (`plays[0..uptoTurn-1]`, -1 for a void discard --
+// the same encoding the interactive session already records), returning
+// the node at the current position, or `null` once the actual play has
+// departed from every branch this Line's tree anticipated (the user
+// choosing a different card than the Line recommends, or a defender
+// showing a card the Line's own tree never explored for THIS trick
+// target). Used to decide which single card, if any, the currently
+// selected Line recommends next (see suit_combo_tab.js) -- once null, the
+// Line simply has no opinion at this position rather than guessing.
+function lineTreeAt(tree, plays, uptoTurn) {
+  let node = tree;
+  for (let turn = 0; turn < uptoTurn; ++turn) {
+    if (node === null) return null;
+    const played = plays[turn];
+    // NS's second card being void (turn%4===2) is the one case LineTree
+    // itself doesn't represent as a node at all -- check_p3 transparently
+    // defers straight to check_p4 (see its own comment) -- so a void
+    // there consumes no tree node; every other turn always corresponds
+    // to exactly one node.
+    if (turn % 4 === 2 && played === -1) continue;
+    if (node.type === "lead") {
+      if (played !== node.group) return null;
+      node = node.next;
+    } else {
+      const branch = node.branches.find((b) => (b.void ? played === -1 : played === b.group));
+      if (!branch) return null;
+      node = branch.next;
+    }
+  }
+  return node;
 }

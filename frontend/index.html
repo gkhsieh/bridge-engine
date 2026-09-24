@@ -502,57 +502,75 @@
       </fieldset>
 
       <div class="setup-error" id="sc-setup-error"></div>
-      <button type="submit" id="sc-analyze-button">Analyze</button>
+      <button type="submit" id="sc-analyze-button" class="sc-start-button">Start analysis</button>
       <span class="sc-analyzing-label" id="sc-analyzing-label" hidden>Analyzing...</span>
     </form>
 
     <div class="warning-banner" id="sc-warning" hidden></div>
 
-    <div class="sc-results" id="sc-results" hidden>
-      <h3>Suit combination analysis</h3>
-      <p class="sc-results-summary" id="sc-results-summary"></p>
-      <button type="button" id="sc-play-button">Play it out</button>
-      <div class="ol-table-scroll">
-        <table class="ol-results-table sc-results-table">
-          <thead id="sc-results-head"></thead>
-          <tbody id="sc-results-body"></tbody>
-        </table>
+    <div class="sc-analysis" id="sc-analysis" hidden>
+      <div class="sc-analysis-main">
+        <div class="sc-results" id="sc-results">
+          <h3>Suit combination analysis</h3>
+          <p class="sc-results-summary" id="sc-results-summary"></p>
+          <div class="ol-table-scroll">
+            <table class="ol-results-table sc-results-table">
+              <thead id="sc-results-head"></thead>
+              <tbody id="sc-results-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="sc-play" id="sc-play">
+          <div class="sc-play-header">
+            <h3>Play it out</h3>
+            <div class="field sc-line-field">
+              <span class="field-label">Line</span>
+              <select id="sc-line-select"></select>
+            </div>
+            <button type="button" id="sc-play-reset-button">Reset</button>
+          </div>
+          <p class="sc-play-tricks" id="sc-play-tricks"></p>
+          <p class="sc-play-turn-label" id="sc-play-turn-label"></p>
+
+          <div class="sc-compass">
+            <div class="sc-seat sc-seat-north" id="sc-play-hand-north">
+              <div class="sc-play-hand-label">North</div>
+              <div class="sc-play-cards" id="sc-play-cards-north"></div>
+            </div>
+            <div class="sc-seat sc-seat-west" id="sc-play-defender-west">
+              <div class="sc-play-hand-label">West</div>
+              <div class="sc-play-cards" id="sc-play-defender-options-west"></div>
+            </div>
+            <div class="sc-center-trick" id="sc-play-trick">
+              <div class="sc-trick-slot sc-trick-slot-N" id="sc-trick-slot-N"></div>
+              <div class="sc-trick-slot sc-trick-slot-E" id="sc-trick-slot-E"></div>
+              <div class="sc-trick-slot sc-trick-slot-S" id="sc-trick-slot-S"></div>
+              <div class="sc-trick-slot sc-trick-slot-W" id="sc-trick-slot-W"></div>
+            </div>
+            <div class="sc-seat sc-seat-east" id="sc-play-defender-east">
+              <div class="sc-play-hand-label">East</div>
+              <div class="sc-play-cards" id="sc-play-defender-options-east"></div>
+            </div>
+            <div class="sc-seat sc-seat-south" id="sc-play-hand-south">
+              <div class="sc-play-hand-label">South</div>
+              <div class="sc-play-cards" id="sc-play-cards-south"></div>
+            </div>
+          </div>
+
+          <p class="sc-play-summary" id="sc-play-summary" hidden></p>
+        </div>
       </div>
 
-      <details class="sc-splits-detail">
-        <summary>Show every possible split</summary>
+      <div class="sc-splits-panel">
+        <h3>Every possible split</h3>
         <div class="ol-table-scroll">
           <table class="ol-results-table sc-splits-table">
             <thead id="sc-splits-head"></thead>
             <tbody id="sc-splits-body"></tbody>
           </table>
         </div>
-      </details>
-    </div>
-
-    <div class="sc-play" id="sc-play" hidden>
-      <div class="sc-play-header">
-        <h3>Play it out</h3>
-        <button type="button" id="sc-play-reset-button">Reset</button>
       </div>
-      <p class="sc-play-tricks" id="sc-play-tricks"></p>
-      <p class="sc-play-trick" id="sc-play-trick"></p>
-      <p class="sc-play-turn-label" id="sc-play-turn-label"></p>
-
-      <div class="sc-play-hand" id="sc-play-hand-north">
-        <div class="sc-play-hand-label">North</div>
-        <div class="sc-play-cards" id="sc-play-cards-north"></div>
-      </div>
-      <div class="sc-play-defender" id="sc-play-defender" hidden>
-        <div class="sc-play-hand-label">Defender's card</div>
-        <div class="sc-play-cards" id="sc-play-defender-options"></div>
-      </div>
-      <div class="sc-play-hand" id="sc-play-hand-south">
-        <div class="sc-play-hand-label">South</div>
-        <div class="sc-play-cards" id="sc-play-cards-south"></div>
-      </div>
-
-      <p class="sc-play-summary" id="sc-play-summary" hidden></p>
     </div>
     </div>
   </section>

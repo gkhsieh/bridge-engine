@@ -1551,27 +1551,54 @@ input[type="text"], input[type="number"], select, textarea {
   white-space: normal;
   max-width: 320px;
 }
-.sc-results { max-width: 1120px; margin: 20px auto 0; }
+/* "Start analysis" matches Declaring's "Start hand" (#start-button) look. */
+.sc-start-button {
+  margin-top: 16px;
+  padding: 10px 22px;
+  font-size: 1rem;
+  font-weight: 600;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sc-start-button:hover { filter: brightness(1.08); }
+
+/* Two-column layout: results + play on the left, every-split table on the
+   right (matches real SuitPlay's own "West-East" side panel). .sc-analysis
+   sets `display` and is toggled via `hidden` in JS, so per the
+   UI_REQUIREMENTS.md [hidden] gotcha it needs its own explicit override. */
+.sc-analysis { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; max-width: 1400px; margin: 20px auto 0; }
+.sc-analysis[hidden] { display: none; }
+.sc-analysis-main { flex: 1 1 640px; min-width: 0; }
+.sc-splits-panel { flex: 1 1 320px; min-width: 280px; }
+.sc-splits-panel h3 { margin-top: 0; }
+
+.sc-results { margin: 0; }
 .sc-results-summary { font-size: 0.85rem; color: var(--muted); margin: 4px 0 12px; }
 .sc-results-table td.ol-set-cell { font-weight: 600; }
-.sc-splits-detail { margin-top: 16px; }
-.sc-splits-detail summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 
-/* Interactive "play it out" view. No `display` rule on .sc-play,
-   .sc-play-defender, or .sc-play-summary themselves -- all three are
-   toggled via the `hidden` property/attribute in JS, and per the
-   UI_REQUIREMENTS.md [hidden] gotcha, a class that sets `display` always
-   overrides `[hidden]`'s UA default; leaving them without one (like
-   .tab-panel/.ol-results) sidesteps needing an explicit override rule. */
-.sc-play { max-width: 1120px; margin: 20px auto 0; }
-.sc-play-header { display: flex; align-items: center; gap: 12px; }
+/* A split no longer consistent with what's been played in the interactive
+   session below, dimmed rather than removed so its row/columns stay
+   comparable at a glance. */
+.sc-split-row-dead { opacity: 0.35; }
+
+/* Interactive "play it out" view. No `display` rule on .sc-play-summary --
+   toggled via `hidden` in JS, and per the UI_REQUIREMENTS.md [hidden]
+   gotcha, a class that sets `display` always overrides `[hidden]`'s UA
+   default; a <p> with no display rule sidesteps needing an explicit
+   override (same pattern as .tab-panel/.ol-results). .sc-play itself is
+   no longer separately hidden -- it shows whenever .sc-analysis does. */
+.sc-play { margin-top: 20px; }
+.sc-play-header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.sc-line-field { display: flex; align-items: center; gap: 6px; margin: 0; }
+.sc-line-field .field-label { margin: 0; }
+.sc-line-field select { width: auto; min-width: 90px; }
 .sc-play-tricks { font-weight: 600; }
-.sc-play-trick { min-height: 1.2em; color: var(--muted); }
-.sc-play-turn-label { font-weight: 600; }
-.sc-play-hand { margin: 10px 0; }
-.sc-play-hand-label { font-weight: 600; color: var(--muted); margin-bottom: 4px; }
-.sc-play-cards { display: flex; flex-wrap: wrap; gap: 6px; }
-.sc-play-defender { margin: 10px 0; padding: 10px; background: #fff8e6; border: 1px solid #d4a72c; border-radius: 6px; }
+.sc-play-turn-label { font-weight: 600; min-height: 1.2em; }
+.sc-play-hand-label { font-weight: 600; color: var(--muted); margin-bottom: 4px; text-align: center; }
+.sc-play-cards { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; min-height: 44px; }
 .sc-play-defender-btn {
   padding: 6px 10px;
   border: 1px solid var(--border);
@@ -1582,6 +1609,51 @@ input[type="text"], input[type="number"], select, textarea {
 }
 .sc-play-defender-btn:hover { background: #eef6ef; border-color: var(--accent); }
 .sc-play-summary { font-weight: 600; color: var(--make-high); }
+
+/* Cardinal "play it out" compass -- North/South centered above/below,
+   West's defender options to the left, East's to the right, played cards
+   in a center square, mirroring Declaring mode's own .compass/
+   .center-trick pattern (table.js/style.css) but simplified: suit-combo
+   hands are always small and bounded, so the dynamic
+   updateCompassColumnWidth machinery isn't needed here. `width:max-content`
+   BEFORE `margin:0 auto` per UI_REQUIREMENTS.md #2 -- a grid container's
+   `width:auto` fills its parent regardless of what its tracks actually
+   need, so sizing to content first is what makes centering correct. */
+.sc-compass {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr minmax(110px, auto);
+  grid-template-areas:
+    ".    north  ."
+    "west center east"
+    ".    south  .";
+  gap: 14px 28px;
+  align-items: start;
+  justify-items: center;
+  width: max-content;
+  margin: 16px auto 0;
+}
+.sc-seat-north { grid-area: north; }
+.sc-seat-south { grid-area: south; }
+.sc-seat-west { grid-area: west; }
+.sc-seat-east { grid-area: east; }
+
+.sc-center-trick {
+  grid-area: center;
+  align-self: center;
+  display: grid;
+  grid-template-columns: 27px 27px 27px;
+  grid-template-rows: 36px 36px 36px;
+  grid-template-areas:
+    ".  tn  ."
+    "tw .   te"
+    ".  ts  .";
+  gap: 6px;
+}
+.sc-trick-slot { width: 27px; height: 36px; }
+.sc-trick-slot-N { grid-area: tn; }
+.sc-trick-slot-E { grid-area: te; }
+.sc-trick-slot-S { grid-area: ts; }
+.sc-trick-slot-W { grid-area: tw; }
 
 /* Expected suit-length/HCP summary shown at the top of each opening-lead
    constraint box once analysis results are in (see olRenderSeatStats). */

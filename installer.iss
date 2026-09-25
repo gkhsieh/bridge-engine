@@ -9,7 +9,7 @@
 ; UAC prompt that requires -- per feedback, chosen over the no-admin
 ; per-user-folder alternative many desktop apps use instead).
 #define MyAppName "Bridge Engine"
-#define MyAppVersion "1.2.2"
+#define MyAppVersion "1.2.3"
 #define MyAppExeName "BridgeEngine.exe"
 #define MyAppPublisher "Gianni Hsieh"
 

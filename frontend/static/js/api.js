@@ -831,6 +831,11 @@ const Api = (() => {
     // tab's own already-recorded history.
     jumpToTrick: (gameId, trickIndex) => request("POST", `/api/game/${gameId}/jump`, { trick_index: trickIndex }),
 
+    // Jumps to the furthest point this tab has ever reached, even if that's
+    // mid-trick (unlike jumpToTrick, which only ever targets a full-trick
+    // boundary) -- the ">>" chip at the end of the trick-history row.
+    jumpToLatest: (gameId) => request("POST", `/api/game/${gameId}/jump-latest`),
+
     // "Duplicate to new tab": clones this game (deal, everything played so
     // far, and its own undo/redo history) into a brand-new, independent
     // game_id -- returns that new game's own full state.

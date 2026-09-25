@@ -1035,6 +1035,12 @@ function scRenderTrickHistory(session) {
       buildOneChip(popoverCards, String(idx + 1), false, null, () => scJumpToHistoryIndex(session, idx * 4), undefined, trick.winnerSeat, true)
     );
   });
+  // ">>" -- see table.js's buildJumpToLatestChip for why this exists:
+  // each numbered chip above only ever jumps to the START of that trick,
+  // so there was previously no way back to the true latest position
+  // (possibly mid-trick) short of clicking Redo repeatedly.
+  const atLatest = session.historyIndex >= session.history.length - 1;
+  container.appendChild(buildJumpToLatestChip(atLatest, () => scJumpToHistoryIndex(session, session.history.length - 1)));
 }
 
 function scRenderPlaySession() {

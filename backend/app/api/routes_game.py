@@ -543,6 +543,22 @@ def jump(game_id: str, request: JumpRequest) -> GameStateResponse:
         return _build_state_response(game_id, game)
 
 
+@router.post("/{game_id}/jump-latest", response_model=GameStateResponse)
+def jump_latest(game_id: str) -> GameStateResponse:
+    """Moves directly to the furthest point this tab has ever reached,
+    whether or not that happens to land on a trick boundary -- the ">>"
+    chip at the end of the trick-history row. Unlike /jump (which only
+    ever targets a full-trick-aligned position), this reaches a mid-trick
+    position too, e.g. after undoing a single card rather than a whole
+    trick. Never discards anything, same as /jump."""
+    game = _get_game(game_id)
+    _cancel_active_job(game_id)
+    _clear_accumulator(game_id)
+    with _get_game_lock(game_id):
+        game.jump_to_latest()
+        return _build_state_response(game_id, game)
+
+
 @router.post("/{game_id}/fork", response_model=GameStateResponse)
 def fork_game(game_id: str) -> GameStateResponse:
     """"Duplicate to new tab": clones this game (deal, everything played so

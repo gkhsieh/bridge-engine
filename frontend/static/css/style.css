@@ -1381,6 +1381,21 @@ input[type="checkbox"] { accent-color: var(--accent); }
   opacity: var(--dim-opacity-strong);
   border-style: dashed;
 }
+
+/* The ">>" chip at the end of the trick-history row -- shares .trick-chip's
+   own circle/border/hover so it reads as part of the same row, just with
+   a plain ">>" instead of a trick number and no popover. font-weight:700
+   since two characters ("width: 24px" is otherwise plenty for a single- or
+   double-digit trick number, but ">>" needs the extra weight to stay
+   legible at that size). pointer-events:none when disabled (nothing left
+   to jump to) fully suppresses the hover feedback too, not just the click,
+   since there's no listener attached in that state to begin with. */
+.jump-latest-chip { font-weight: 700; }
+.jump-latest-chip-disabled {
+  opacity: var(--dim-opacity);
+  cursor: default;
+  pointer-events: none;
+}
 .trick-chip .trick-popover {
   display: none;
   position: absolute;

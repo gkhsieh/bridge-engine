@@ -279,6 +279,35 @@ def test_jump_to_trick_boundary_navigates_and_diverging_discards_the_old_line():
     assert resp.json()["play_history"] == []
 
 
+def test_jump_latest_endpoint_reaches_a_mid_trick_position():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+
+    assert client.post(f"/api/game/{game_id}/play", json={"seat": "N", "card": "SA"}).status_code == 200
+
+    # Look back at the very start (a trick-history chip click) -- the one
+    # card played so far isn't a complete trick, so /jump can only ever
+    # reach trick 0 here.
+    resp = client.post(f"/api/game/{game_id}/jump", json={"trick_index": 0})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["play_history"] == []
+
+    # The ">>" chip returns to the exact mid-trick position /jump itself
+    # can't target.
+    resp = client.post(f"/api/game/{game_id}/jump-latest")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["play_history"] == [{"seat": "N", "card": "SA"}]
+
+
 def test_fork_endpoint_creates_an_independent_game():
     resp = client.post(
         "/api/game/setup",

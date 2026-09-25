@@ -149,6 +149,41 @@ def test_jump_to_trick_boundary_rejects_a_trick_never_reached():
         game.jump_to_trick_boundary(3)  # this line never got anywhere near trick 4
 
 
+def test_jump_to_latest_returns_to_the_furthest_point_reached():
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    game.undo_card()
+    assert len(game.trick_state.play_history) == 0
+    game.jump_to_latest()
+    assert len(game.trick_state.play_history) == 1
+    assert not game.can_redo
+
+
+def test_jump_to_latest_reaches_a_mid_trick_position():
+    # Unlike jump_to_trick_boundary (only ever a multiple-of-4 position),
+    # jump_to_latest has to land exactly back on a MID-trick point too --
+    # the whole reason it exists (a trick-history chip's own numbered
+    # click can only ever reach a trick's start).
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    game.play_card(Player.east, card(Rank.R2, Denom.hearts))
+    game.play_card(Player.south, card(Rank.R2, Denom.spades))
+    assert len(game.trick_state.play_history) == 3
+    game.jump_to_trick_boundary(0)
+    assert len(game.trick_state.play_history) == 0
+    game.jump_to_latest()
+    assert len(game.trick_state.play_history) == 3
+    assert not game.can_redo
+
+
+def test_jump_to_latest_is_a_no_op_when_already_there():
+    game = new_game()
+    game.play_card(Player.north, card(Rank.RA, Denom.spades))
+    game.jump_to_latest()  # already at the latest position -- should not raise
+    assert len(game.trick_state.play_history) == 1
+    assert not game.can_redo
+
+
 def test_redo_trick_reapplies_up_to_next_boundary():
     game = new_game()
     plays = [

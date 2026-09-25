@@ -742,6 +742,29 @@ function renderTricksRow(state) {
     const isFuture = idx >= pastTricks.length;
     container.appendChild(buildOneChip(trick, String(idx + 1), isFuture, state.strain, () => jumpToTrick(idx)));
   });
+
+  container.appendChild(buildJumpToLatestChip(!state.can_redo, jumpToLatest));
+}
+
+// The ">>" chip -- unlike the numbered chips (each built from a real
+// trick's own cards, with a hover popover previewing them), this has no
+// single trick to preview, so it's a much plainer element that just
+// shares the numbered chips' own sizing/border for a consistent row.
+// Disabled (not omitted) when there's nothing to jump to, matching how
+// the Redo buttons handle the same "already at the latest position"
+// case, rather than popping in/out of the row. Shared with Suit Combos'
+// own trick-history row (suit_combo_tab.js's scRenderTrickHistory), which
+// has the identical "chips only ever jump to a trick's own start" gap --
+// onClick is passed in rather than hardcoded since the two modes jump via
+// entirely different mechanisms (a backend call here, a plain client-side
+// history-index restore there).
+function buildJumpToLatestChip(disabled, onClick) {
+  const chip = document.createElement("div");
+  chip.className = "trick-chip jump-latest-chip" + (disabled ? " jump-latest-chip-disabled" : "");
+  chip.textContent = ">>";
+  chip.title = "Jump to the latest position";
+  if (!disabled) chip.addEventListener("click", onClick);
+  return chip;
 }
 
 // Jumps to the position right before trick `trickIndex`'s own first card --
@@ -758,20 +781,41 @@ function jumpToTrick(trickIndex) {
     });
 }
 
+// Jumps to the furthest point this tab has ever reached -- the ">>" chip
+// at the end of the trick-history row. Unlike jumpToTrick's numbered
+// chips (each of which only ever targets the START of some trick, past
+// or future), this reaches the true latest position even if it's
+// mid-trick, e.g. after undoing a single card rather than a whole trick.
+// Per-chip clicking a completed trick's own number jumps to BEFORE it,
+// not after -- there was previously no way back to "wherever I actually
+// was" short of clicking Redo repeatedly.
+function jumpToLatest() {
+  suggestionRequestId++;
+  Api.jumpToLatest(gameId)
+    .then((state) => renderAndMaybeSuggest(state, false))
+    .catch((err) => {
+      const detail = err.body && err.body.detail ? JSON.stringify(err.body.detail) : err.message;
+      alert(`Couldn't jump there: ${detail}`);
+    });
+}
+
 function renderRecordPanel(state) {
-  // Iterates all 4 seats, not just Object.keys(state.unknown_known_cards) --
-  // which seat(s) are "unknown" differs between Declaring (E/W) and
-  // Defense (declarer + partner, e.g. W/N when West declares), and even
-  // within Defense depends on who's actually declaring. A seat that WAS
-  // unknown and mid-recording in a previous hand but isn't unknown at all
-  // in this one (e.g. East as Declaring's own defender vs. Defense's
-  // tabled dummy) would otherwise never get its stale, still-visible
-  // panel hidden here, since the old per-unknown-seat-only loop simply
-  // never touched it again -- confirmed directly: starting Defense's
-  // "Merrimac coup" example right after leaving a Declaring hand mid-way
-  // through recording East's card left "Record East's card" permanently
-  // stuck on screen over East's own (fully known, tabled) dummy hand.
-  ["N", "E", "S", "W"].forEach((seat) => {
+  // Iterates N/E/W unconditionally -- same seat list as hideOddsPanels
+  // (South never has a record-panel element at all, since it's always the
+  // real/known hand in every mode) -- not just
+  // Object.keys(state.unknown_known_cards), which seat(s) are "unknown"
+  // differs between Declaring (E/W) and Defense (declarer + partner, e.g.
+  // W/N when West declares), and even within Defense depends on who's
+  // actually declaring. A seat that WAS unknown and mid-recording in a
+  // previous hand but isn't unknown at all in this one (e.g. East as
+  // Declaring's own defender vs. Defense's tabled dummy) would otherwise
+  // never get its stale, still-visible panel hidden here, since the old
+  // per-unknown-seat-only loop simply never touched it again -- confirmed
+  // directly: starting Defense's "Merrimac coup" example right after
+  // leaving a Declaring hand mid-way through recording East's card left
+  // "Record East's card" permanently stuck on screen over East's own
+  // (fully known, tabled) dummy hand.
+  ["N", "E", "W"].forEach((seat) => {
     const panel = document.getElementById(`record-panel-${seatSuffix(seat)}`);
     const isActive = !state.is_complete && state.curplayer === seat && seat in state.unknown_known_cards;
     panel.hidden = !isActive;

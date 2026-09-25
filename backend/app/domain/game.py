@@ -338,6 +338,21 @@ class Game:
         self._index = match
         self.trick_state = self._history[self._index]
 
+    def jump_to_latest(self) -> None:
+        """Moves directly to the very end of this tab's own recorded
+        history -- the furthest point ever reached, whether or not it
+        happens to land on a trick boundary. Unlike jump_to_trick_boundary
+        (which only ever targets a full-trick-aligned position, since
+        that's all a trick-history chip click needs), this is for the ">>"
+        chip: after jumping/undoing back to look at an earlier point, it
+        returns to wherever play had actually gotten to, even if that's
+        mid-trick. A no-op (not an error) if already there, since -- unlike
+        undo/redo -- there's no real "nothing to do here" failure mode a
+        caller needs to distinguish; it's always a valid position to be
+        at."""
+        self._index = len(self._history) - 1
+        self.trick_state = self._history[self._index]
+
     def future_cards(self) -> list[tuple[Player, Card]]:
         """Every real card played beyond the current position, in this
         tab's own single recorded future (empty once nothing's redoable) --

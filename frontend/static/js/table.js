@@ -759,9 +759,21 @@ function jumpToTrick(trickIndex) {
 }
 
 function renderRecordPanel(state) {
-  Object.keys(state.unknown_known_cards).forEach((seat) => {
+  // Iterates all 4 seats, not just Object.keys(state.unknown_known_cards) --
+  // which seat(s) are "unknown" differs between Declaring (E/W) and
+  // Defense (declarer + partner, e.g. W/N when West declares), and even
+  // within Defense depends on who's actually declaring. A seat that WAS
+  // unknown and mid-recording in a previous hand but isn't unknown at all
+  // in this one (e.g. East as Declaring's own defender vs. Defense's
+  // tabled dummy) would otherwise never get its stale, still-visible
+  // panel hidden here, since the old per-unknown-seat-only loop simply
+  // never touched it again -- confirmed directly: starting Defense's
+  // "Merrimac coup" example right after leaving a Declaring hand mid-way
+  // through recording East's card left "Record East's card" permanently
+  // stuck on screen over East's own (fully known, tabled) dummy hand.
+  ["N", "E", "S", "W"].forEach((seat) => {
     const panel = document.getElementById(`record-panel-${seatSuffix(seat)}`);
-    const isActive = !state.is_complete && state.curplayer === seat;
+    const isActive = !state.is_complete && state.curplayer === seat && seat in state.unknown_known_cards;
     panel.hidden = !isActive;
     if (isActive) {
       renderSuitRows(document.getElementById(`record-grid-${seatSuffix(seat)}`), state.current_turn_options, (el, cardStr) => {

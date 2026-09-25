@@ -28,6 +28,21 @@
   --recommended-bg: #fff6d9;
   --warning-bg: #fff4e0;
   --gold-accent: #d4a72c;
+  /* .badge-tricks' own background -- same as --muted here (its original
+     value before this token existed), but kept separate since --muted
+     itself needs to go the OPPOSITE direction in dark mode (lighter, to
+     stay legible as muted TEXT against a dark page) from what this one
+     needs (dark enough for the badge's fixed white text to stay
+     readable) -- see the dark block's own comment. */
+  --tricks-badge-bg: var(--muted);
+  /* Opacity used for a disabled control (history buttons, the tab-
+     duplicate cap, a disabled card) or a dashed "not the current line"
+     card (a redo-reachable future trick). Named so dark mode (below) can
+     raise the floor -- see that block's own comment for why a flat 0.4
+     that reads fine faded toward WHITE reads much too dark faded toward
+     a near-black page instead. */
+  --dim-opacity: 0.4;
+  --dim-opacity-strong: 0.5;
   /* Every "one box" fieldset in a setup form (hands, contract, seat
      constraints) across all three tabs shares this fixed width -- see
      the .setup-grid/.constraints-row comment for why. */
@@ -45,7 +60,18 @@
    light-mode counterparts (spades still reads as "blue", hearts/diamonds
    as "red/orange", clubs as "green") so suit colors stay recognizable
    across both themes; each is brightened enough to stay legible against
-   the dark surfaces. */
+   the dark surfaces (spades/clubs bumped a second time after feedback
+   that they still read too dark -- blue and green need more of a lift
+   than red/orange/amber do to reach the same apparent brightness against
+   a dark background).
+   --make-high/mid/low are deliberately UNCHANGED from light mode, not
+   brightened like the suit colors -- confirmed directly that brightening
+   them (an earlier version of this block did) broke the opposite case:
+   .badge-pct's white text on top of these as a BACKGROUND became hard to
+   read once the background itself got lighter. Left at their original,
+   more saturated values, they still contrast fine against the dark page
+   as plain text too (a medium-dark green/amber/red both reads clearly
+   against near-black), so nothing was actually lost by leaving them. */
 :root[data-theme="dark"] {
   --bg: #1b1e24;
   --panel: #262a32;
@@ -56,19 +82,31 @@
   --accent: #3fa06f;
   --red-suit: #e2574c;
   --black-suit: #e7e6e2;
-  --suit-spades: #6fa8dc;
+  --suit-spades: #82bceb;
   --suit-hearts: #e2574c;
   --suit-diamonds: #e2954a;
-  --suit-clubs: #4caf6e;
+  --suit-clubs: #5cc283;
   --strain-nt: #e7e6e2;
-  --make-high: #4caf50;
+  --make-high: #2f9e44;
   --make-mid: #e8a33d;
-  --make-low: #e2574c;
+  --make-low: #c0392b;
   --hover-tint: #2d3b34;
   --pending-bg: #3a3320;
   --recommended-bg: #3d3420;
   --warning-bg: #3a3220;
   --gold-accent: #d4a72c;
+  /* Fixed, distinct from --muted here -- --muted itself got lighter above
+     (needed to still read as muted TEXT against the dark page), which
+     would otherwise leave .badge-tricks' fixed white text sitting on a
+     pale background instead of a dark one, the same washed-out-white-on-
+     light problem --make-mid/low avoided above by being left alone. */
+  --tricks-badge-bg: #545b66;
+  /* See --dim-opacity/--dim-opacity-strong's own comment above: raised
+     because opacity fades toward the page's OWN background, so the same
+     0.4/0.5 that fades to a legible gray against white fades to a much
+     darker, harder-to-read result against this near-black background. */
+  --dim-opacity: 0.55;
+  --dim-opacity-strong: 0.65;
 }
 
 * { box-sizing: border-box; }
@@ -93,25 +131,53 @@ body {
 .app-header .subtitle { opacity: 0.85; font-size: 0.9rem; }
 
 /* Sits right before .update-button in the header, both pushed to the far
-   right via this button's own margin-left:auto -- .update-button (hidden
+   right via this wrap's own margin-left:auto -- .update-button (hidden
    most of the time) needs no change of its own for this: flexbox auto-
    margins only ever consume the space once, so when both are visible
    they simply sit adjacent, and when update-button is hidden this one
-   alone gets pushed to the edge. Transparent/white-text like the rest of
-   the always-accent-colored header bar, unaffected by the light/dark
-   toggle it controls. */
-.theme-toggle-button {
+   alone gets pushed to the edge. A real switch (role="switch", toggled
+   via [aria-checked]) -- the sun/moon icons flank the track (always
+   visible, outside it) rather than sitting inside it: an earlier version
+   put both icons INSIDE the track for the thumb to slide over and cover,
+   but confirmed directly via screenshot that the thumb only partially
+   overlapped the target icon at this track's small size, leaving both
+   icons visibly (and confusingly) half-showing regardless of state. A
+   plain thumb sliding in an icon-less track, with the icons fixed
+   outside it, has no such alignment dependency. Sits on the always-
+   accent-colored header bar regardless of theme, so its own colors (a
+   translucent track, a solid white thumb) are fixed rather than
+   theme-variable-driven. */
+.theme-toggle-wrap {
   margin-left: auto;
-  background: none;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.theme-toggle-wrap .theme-toggle-icon { font-size: 0.85rem; line-height: 1; }
+.theme-toggle-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
   border: 1px solid rgba(255, 255, 255, 0.5);
-  border-radius: 6px;
-  color: white;
-  padding: 4px 10px;
-  font-size: 0.95rem;
-  line-height: 1;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.2);
   cursor: pointer;
 }
-.theme-toggle-button:hover { background: rgba(255, 255, 255, 0.15); }
+.theme-toggle-switch:hover { background: rgba(0, 0, 0, 0.3); }
+.theme-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s ease;
+}
+.theme-toggle-switch[aria-checked="true"] .theme-toggle-thumb { transform: translateX(20px); }
 
 .update-button {
   background: white;
@@ -256,6 +322,7 @@ legend {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
+  color: var(--ink);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -286,6 +353,16 @@ legend {
   font-size: 0.95rem;
   font-family: inherit;
   background: var(--select-bg);
+  /* Falls back to this whenever the trigger has no per-option inline
+     color of its own (level/opening-leader/Suit Combos' Line picker,
+     none of which are suit-coded) -- without it, a plain <button> with
+     no explicit color used the browser's own default text color
+     regardless of theme, confirmed directly this stayed black-on-dark in
+     dark mode even though every surrounding label had already gone
+     light. A suit-colored trigger (strain) still wins via its own
+     higher-specificity inline style, set by initCustomSelect's
+     setValue(). */
+  color: var(--ink);
   text-align: left;
   cursor: pointer;
 }
@@ -453,7 +530,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   color: var(--muted);
   font-size: 0.85rem;
 }
-.add-row-button:disabled { opacity: 0.4; cursor: default; }
+.add-row-button:disabled { opacity: var(--dim-opacity); cursor: default; }
 
 .examples-button {
   margin-top: 12px;
@@ -462,6 +539,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
+  color: var(--ink);
   cursor: pointer;
 }
 .examples-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
@@ -510,6 +588,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
   margin-top: 4px;
   padding: 4px 12px;
   font-size: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
   cursor: pointer;
 }
 
@@ -602,7 +684,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 
 .card.clickable { cursor: pointer; border-color: var(--accent); }
 .card.clickable:hover { background: var(--hover-tint); transform: translateY(-2px); }
-.card.disabled { opacity: 0.4; cursor: default; }
+.card.disabled { opacity: var(--dim-opacity); cursor: default; }
 
 /* A card confirmed to belong to a defender but not yet played (pinned via
    setup, mid-hand info editing, or inferred from a discard elsewhere). */
@@ -646,7 +728,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border-radius: 3px;
   color: white;
 }
-.card .badge-tricks { left: 3px; bottom: 3px; background: var(--muted); }
+.card .badge-tricks { left: 3px; bottom: 3px; background: var(--tricks-badge-bg); }
 .card .badge-pct { right: 3px; top: 3px; }
 
 /* Hover a playable card to see the full tricks-if-played breakdown behind
@@ -912,7 +994,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   cursor: pointer;
 }
 .hand-tab-duplicate:hover { background: var(--bg); }
-.hand-tab-duplicate:disabled { opacity: 0.4; cursor: default; }
+.hand-tab-duplicate:disabled { opacity: var(--dim-opacity); cursor: default; }
 
 /* .compass-wrapper is now a plain block container (no flex) -- see
    .compass's margin:auto below for how centering actually happens. A
@@ -1167,10 +1249,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
+  color: var(--ink);
   cursor: pointer;
 }
 .history-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.history-button:disabled { opacity: 0.4; cursor: default; }
+.history-button:disabled { opacity: var(--dim-opacity); cursor: default; }
 
 /* --- Simulation progress bar --- */
 
@@ -1295,7 +1378,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
    branch, redoing everything up to it), just visually distinct from what's
    actually been played on the current path. */
 .trick-chip-future {
-  opacity: 0.5;
+  opacity: var(--dim-opacity-strong);
   border-style: dashed;
 }
 .trick-chip .trick-popover {
@@ -1505,6 +1588,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: 1px solid var(--make-mid);
   border-radius: 6px;
   background: var(--panel);
+  color: var(--ink);
   cursor: pointer;
 }
 .generate-more-button:hover { filter: brightness(0.95); }
@@ -1525,6 +1609,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
+  color: var(--ink);
   cursor: pointer;
 }
 #simulate-more-button:hover { border-color: var(--accent); color: var(--accent); }
@@ -1774,6 +1859,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border: 1px solid var(--accent);
   border-radius: 5px;
   background: var(--panel);
+  color: var(--ink);
   cursor: pointer;
   font-size: 1.15rem;
   font-weight: 700;

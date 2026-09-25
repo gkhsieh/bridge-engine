@@ -83,13 +83,15 @@ try {
 
 // Dark mode: the actual theme was already applied (or not) by the inline
 // <head> script before the stylesheet even loaded, to avoid a flash of
-// the light theme -- this just syncs the toggle button's own icon/title
-// to match, and wires up the click that flips it (and persists the
-// choice) from here on.
+// the light theme -- this just syncs the toggle switch's own
+// aria-checked/title to match (its thumb slides via a CSS rule keyed off
+// aria-checked, and its two icons are static markup, not swapped), and
+// wires up the click that flips it (and persists the choice) from here
+// on.
 function themeToggleUpdateButton(isDark) {
   const button = document.getElementById("theme-toggle-button");
   if (!button) return;
-  button.textContent = isDark ? "☀️" : "🌙";
+  button.setAttribute("aria-checked", isDark ? "true" : "false");
   button.title = isDark ? "Switch to light mode" : "Switch to dark mode";
 }
 themeToggleUpdateButton(document.documentElement.getAttribute("data-theme") === "dark");

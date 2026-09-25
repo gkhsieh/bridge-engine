@@ -29,7 +29,13 @@
   <h1>Bridge Engine</h1>
   <span class="app-version" id="app-version"></span>
   <span class="subtitle" id="app-subtitle">Declaring helper</span>
-  <button type="button" id="theme-toggle-button" class="theme-toggle-button" title="Switch to dark mode">🌙</button>
+  <div class="theme-toggle-wrap">
+    <span class="theme-toggle-icon" aria-hidden="true">☀️</span>
+    <button type="button" id="theme-toggle-button" class="theme-toggle-switch" role="switch" aria-checked="false" title="Switch to dark mode">
+      <span class="theme-toggle-thumb"></span>
+    </button>
+    <span class="theme-toggle-icon" aria-hidden="true">🌙</span>
+  </div>
   <button type="button" id="update-available-button" class="update-button" hidden>Update available</button>
 </header>
 

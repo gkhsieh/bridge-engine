@@ -3,6 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Applies a saved dark-mode choice before the stylesheet below is even
+     requested, so there's no flash of the light theme on load. Default is
+     light (no attribute at all) unless the user has explicitly switched
+     to dark before -- see settings.js for the toggle button's own wiring
+     and style.css's :root[data-theme="dark"] for the palette itself. -->
+<script>
+  (function () {
+    try {
+      if (localStorage.getItem("bridge-engine:theme") === "dark") {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    } catch (e) {
+      // private window, disabled storage, etc. -- fine to just stay light
+    }
+  })();
+</script>
 <title>Bridge Engine — Declaring Assistant</title>
 <link rel="icon" type="image/png" href="/static/icon.png">
 <link rel="stylesheet" href="/static/css/style.css">
@@ -13,6 +29,7 @@
   <h1>Bridge Engine</h1>
   <span class="app-version" id="app-version"></span>
   <span class="subtitle" id="app-subtitle">Declaring helper</span>
+  <button type="button" id="theme-toggle-button" class="theme-toggle-button" title="Switch to dark mode">🌙</button>
   <button type="button" id="update-available-button" class="update-button" hidden>Update available</button>
 </header>
 
@@ -77,11 +94,11 @@
               <button type="button" class="custom-select-trigger" id="contract-strain-trigger"
                       aria-haspopup="listbox" aria-expanded="false">No Trump</button>
               <ul class="custom-select-list" id="contract-strain-list" role="listbox" hidden>
-                <li role="option" data-value="NT" style="color:#1f2430" aria-selected="true">No Trump</li>
-                <li role="option" data-value="S" style="color:#1a5fb4">&spades; Spades</li>
-                <li role="option" data-value="H" style="color:#b3261e">&hearts; Hearts</li>
-                <li role="option" data-value="D" style="color:#d9720c">&diams; Diamonds</li>
-                <li role="option" data-value="C" style="color:#2f8f4e">&clubs; Clubs</li>
+                <li role="option" data-value="NT" style="color:var(--strain-nt)" aria-selected="true">No Trump</li>
+                <li role="option" data-value="S" style="color:var(--suit-spades)">&spades; Spades</li>
+                <li role="option" data-value="H" style="color:var(--suit-hearts)">&hearts; Hearts</li>
+                <li role="option" data-value="D" style="color:var(--suit-diamonds)">&diams; Diamonds</li>
+                <li role="option" data-value="C" style="color:var(--suit-clubs)">&clubs; Clubs</li>
               </ul>
             </div>
             <select id="contract-strain" hidden tabindex="-1" aria-hidden="true">
@@ -150,6 +167,7 @@
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
+            <li><code>odd(suit)</code> / <code>even(suit)</code> &mdash; true if the original number of cards held in that suit is odd, or even</li>
             <li><code>highest(card)</code> (aliases <code>first</code>, <code>1st</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
@@ -216,11 +234,11 @@
               <button type="button" class="custom-select-trigger" id="ol-contract-strain-trigger"
                       aria-haspopup="listbox" aria-expanded="false">No Trump</button>
               <ul class="custom-select-list" id="ol-contract-strain-list" role="listbox" hidden>
-                <li role="option" data-value="NT" style="color:#1f2430" aria-selected="true">No Trump</li>
-                <li role="option" data-value="S" style="color:#1a5fb4">&spades; Spades</li>
-                <li role="option" data-value="H" style="color:#b3261e">&hearts; Hearts</li>
-                <li role="option" data-value="D" style="color:#d9720c">&diams; Diamonds</li>
-                <li role="option" data-value="C" style="color:#2f8f4e">&clubs; Clubs</li>
+                <li role="option" data-value="NT" style="color:var(--strain-nt)" aria-selected="true">No Trump</li>
+                <li role="option" data-value="S" style="color:var(--suit-spades)">&spades; Spades</li>
+                <li role="option" data-value="H" style="color:var(--suit-hearts)">&hearts; Hearts</li>
+                <li role="option" data-value="D" style="color:var(--suit-diamonds)">&diams; Diamonds</li>
+                <li role="option" data-value="C" style="color:var(--suit-clubs)">&clubs; Clubs</li>
               </ul>
             </div>
             <select id="ol-contract-strain" hidden tabindex="-1" aria-hidden="true">
@@ -274,6 +292,7 @@
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
+            <li><code>odd(suit)</code> / <code>even(suit)</code> &mdash; true if the original number of cards held in that suit is odd, or even</li>
             <li><code>highest(card)</code> (aliases <code>first</code>, <code>1st</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
@@ -404,11 +423,11 @@
               <button type="button" class="custom-select-trigger" id="df-contract-strain-trigger"
                       aria-haspopup="listbox" aria-expanded="false">No Trump</button>
               <ul class="custom-select-list" id="df-contract-strain-list" role="listbox" hidden>
-                <li role="option" data-value="NT" style="color:#1f2430" aria-selected="true">No Trump</li>
-                <li role="option" data-value="S" style="color:#1a5fb4">&spades; Spades</li>
-                <li role="option" data-value="H" style="color:#b3261e">&hearts; Hearts</li>
-                <li role="option" data-value="D" style="color:#d9720c">&diams; Diamonds</li>
-                <li role="option" data-value="C" style="color:#2f8f4e">&clubs; Clubs</li>
+                <li role="option" data-value="NT" style="color:var(--strain-nt)" aria-selected="true">No Trump</li>
+                <li role="option" data-value="S" style="color:var(--suit-spades)">&spades; Spades</li>
+                <li role="option" data-value="H" style="color:var(--suit-hearts)">&hearts; Hearts</li>
+                <li role="option" data-value="D" style="color:var(--suit-diamonds)">&diams; Diamonds</li>
+                <li role="option" data-value="C" style="color:var(--suit-clubs)">&clubs; Clubs</li>
               </ul>
             </div>
             <select id="df-contract-strain" hidden tabindex="-1" aria-hidden="true">
@@ -477,6 +496,7 @@
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
+            <li><code>odd(suit)</code> / <code>even(suit)</code> &mdash; true if the original number of cards held in that suit is odd, or even</li>
             <li><code>highest(card)</code> (aliases <code>first</code>, <code>1st</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>

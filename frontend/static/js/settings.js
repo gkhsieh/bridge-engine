@@ -80,3 +80,35 @@ try {
 } catch (e) {
   // private window, disabled storage, etc.
 }
+
+// Dark mode: the actual theme was already applied (or not) by the inline
+// <head> script before the stylesheet even loaded, to avoid a flash of
+// the light theme -- this just syncs the toggle button's own icon/title
+// to match, and wires up the click that flips it (and persists the
+// choice) from here on.
+function themeToggleUpdateButton(isDark) {
+  const button = document.getElementById("theme-toggle-button");
+  if (!button) return;
+  button.textContent = isDark ? "☀️" : "🌙";
+  button.title = isDark ? "Switch to light mode" : "Switch to dark mode";
+}
+themeToggleUpdateButton(document.documentElement.getAttribute("data-theme") === "dark");
+
+const themeToggleButton = document.getElementById("theme-toggle-button");
+if (themeToggleButton) {
+  themeToggleButton.addEventListener("click", () => {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const next = isDark ? "light" : "dark";
+    if (next === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+    }
+    themeToggleUpdateButton(next === "dark");
+    try {
+      localStorage.setItem(settingsStorageKey("theme"), next);
+    } catch (e) {
+      // private window, disabled storage, etc. -- fine to just not persist
+    }
+  });
+}

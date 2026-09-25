@@ -435,17 +435,23 @@ function olHexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
 }
-const OL_NEUTRAL_RGB = olHexToRgb("#f4f1ea"); // matches --bg
-const OL_GOOD_RGB = olHexToRgb("#2f9e44"); // matches --make-high
-const OL_BAD_RGB = olHexToRgb("#c0392b"); // matches --make-low
+// Read live (not cached at load time) so this correctly tracks whichever
+// theme is active right now -- --bg/--make-high/--make-low all get
+// redefined under dark mode (see style.css's :root[data-theme="dark"]),
+// and a stale light-mode hex baked in at script load would keep blending
+// this heatmap toward a pale-cream neutral even after switching to dark.
+function olCssColor(varName) {
+  return olHexToRgb(getComputedStyle(document.documentElement).getPropertyValue(varName).trim());
+}
 
 function olColorForDelta(delta, maxAbsDelta) {
   if (delta === null || delta === undefined || !maxAbsDelta) return null;
   const t = Math.min(1, Math.abs(delta) / maxAbsDelta);
-  const end = delta >= 0 ? OL_GOOD_RGB : OL_BAD_RGB;
-  const r = Math.round(OL_NEUTRAL_RGB.r + (end.r - OL_NEUTRAL_RGB.r) * t);
-  const g = Math.round(OL_NEUTRAL_RGB.g + (end.g - OL_NEUTRAL_RGB.g) * t);
-  const b = Math.round(OL_NEUTRAL_RGB.b + (end.b - OL_NEUTRAL_RGB.b) * t);
+  const neutral = olCssColor("--bg");
+  const end = olCssColor(delta >= 0 ? "--make-high" : "--make-low");
+  const r = Math.round(neutral.r + (end.r - neutral.r) * t);
+  const g = Math.round(neutral.g + (end.g - neutral.g) * t);
+  const b = Math.round(neutral.b + (end.b - neutral.b) * t);
   return `rgb(${r}, ${g}, ${b})`;
 }
 

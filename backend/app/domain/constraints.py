@@ -217,6 +217,14 @@ _TAKEOUT_RE = re.compile(
     + r")\s*(?:,\s*(-?\d+)\s*)?\)",
     re.IGNORECASE,
 )
+_ODD_RE = re.compile(
+    r"\bodd\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(" + "|".join(_SUITS) + r")\s*\)",
+    re.IGNORECASE,
+)
+_EVEN_RE = re.compile(
+    r"\beven\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(" + "|".join(_SUITS) + r")\s*\)",
+    re.IGNORECASE,
+)
 
 # Highest to lowest -- used to count how many cards in a suit outrank a
 # given one, which is what "the Nth-highest card is X" comes down to.
@@ -409,6 +417,27 @@ def _expand_takeout(match: "re.Match[str]", default_seat_name: str) -> str:
     )
 
 
+def _expand_odd(match: "re.Match[str]", default_seat_name: str) -> str:
+    """odd(suit): true iff this seat's ORIGINAL length in that suit (the
+    dealt holding, same thing every other suit-length check here means --
+    there's no notion of "cards remaining mid-play" in this constraint
+    DSL, only ever a full hypothetical starting hand) is odd. Just a
+    length%2 check -- endplay's grammar already has %, so no hascard()-
+    style expansion is needed the way the other macros here require."""
+    explicit_seat, suit = match.group(1), match.group(2)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
+    suit = suit.lower()
+    return f"({suit}({seat_name}) % 2 == 1)"
+
+
+def _expand_even(match: "re.Match[str]", default_seat_name: str) -> str:
+    """even(suit): the mirror image of odd(suit) -- see its own docstring."""
+    explicit_seat, suit = match.group(1), match.group(2)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
+    suit = suit.lower()
+    return f"({suit}({seat_name}) % 2 == 0)"
+
+
 def _expand_nth_highest(match: "re.Match[str]", default_seat_name: str) -> str:
     """`fourth(card)` is true iff this seat holds `card` AND exactly 3 cards
     of that same suit outrank it (i.e. it's sitting in the 4th-highest
@@ -565,7 +594,7 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     """Expands the `balanced`/`semibalanced`/`unbalanced` (and their
     `bal`/`semibal`/`unbal` aliases), `hcp`-as-`hcp_in_range` alias,
     `hcp_in_range`, `keycards`, `stopper`, `weaktwo`/`weak2`, `takeout`,
-    `suitlead`/`NTlead`, the Nth-highest-position family
+    `odd`/`even`, `suitlead`/`NTlead`, the Nth-highest-position family
     (`highest`/`second`/.../`fourth`/`fifth`, `secondfourth`/`thirdfifth`),
     and `lowest` macros into endplay's real dealer syntax. `suitlead`/`NTlead` must run BEFORE the Nth-highest
     pass, not after -- they expand into text that itself contains more
@@ -587,6 +616,8 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     text = _STOPPER_RE.sub(lambda m: _expand_stopper(m, seat_name), text)
     text = _WEAKTWO_RE.sub(lambda m: _expand_weaktwo(m, seat_name), text)
     text = _TAKEOUT_RE.sub(lambda m: _expand_takeout(m, seat_name), text)
+    text = _ODD_RE.sub(lambda m: _expand_odd(m, seat_name), text)
+    text = _EVEN_RE.sub(lambda m: _expand_even(m, seat_name), text)
     text = _SUITLEAD_RE.sub(lambda m: _expand_suitlead(m, seat_name), text)
     text = _NTLEAD_RE.sub(lambda m: _expand_ntlead(m, seat_name), text)
     text = _NTH_HIGHEST_RE.sub(lambda m: _expand_nth_highest(m, seat_name), text)

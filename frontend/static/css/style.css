@@ -16,10 +16,59 @@
   --make-high: #2f9e44;
   --make-mid: #e8a33d;
   --make-low: #c0392b;
+  /* Pale highlight tints -- previously hardcoded literals repeated at each
+     of their few use sites (.card.clickable:hover/.sc-play-defender-btn:
+     hover, .card.pending, .card.recommended/.ol-best-set-cell,
+     .warning-banner) -- pulled into named tokens so dark mode (below) has
+     something to redefine instead of leaving those spots stuck pale-on-
+     dark. --gold-accent is .card.recommended's border/glow color, shared
+     as-is (a mid-brightness gold already reads fine on both surfaces). */
+  --hover-tint: #eef6ef;
+  --pending-bg: #fff8e6;
+  --recommended-bg: #fff6d9;
+  --warning-bg: #fff4e0;
+  --gold-accent: #d4a72c;
   /* Every "one box" fieldset in a setup form (hands, contract, seat
      constraints) across all three tabs shares this fixed width -- see
      the .setup-grid/.constraints-row comment for why. */
   --seat-box-width: 350px;
+}
+
+/* Dark mode -- an explicit user choice (the header's sun/moon toggle,
+   persisted to localStorage and applied via a `data-theme` attribute on
+   <html>), NOT tied to the OS's own prefers-color-scheme: the feature
+   request was specifically "default light, remember an explicit switch",
+   not "follow the system". Every token above gets a dark-appropriate
+   value; layout/spacing rules elsewhere never hardcode a color literal
+   outside these two blocks, so redefining the tokens here is enough to
+   re-theme the whole page. Hue relationships are kept close to their
+   light-mode counterparts (spades still reads as "blue", hearts/diamonds
+   as "red/orange", clubs as "green") so suit colors stay recognizable
+   across both themes; each is brightened enough to stay legible against
+   the dark surfaces. */
+:root[data-theme="dark"] {
+  --bg: #1b1e24;
+  --panel: #262a32;
+  --select-bg: #262a32;
+  --ink: #e7e6e2;
+  --muted: #9aa1ac;
+  --border: #3a3f48;
+  --accent: #3fa06f;
+  --red-suit: #e2574c;
+  --black-suit: #e7e6e2;
+  --suit-spades: #6fa8dc;
+  --suit-hearts: #e2574c;
+  --suit-diamonds: #e2954a;
+  --suit-clubs: #4caf6e;
+  --strain-nt: #e7e6e2;
+  --make-high: #4caf50;
+  --make-mid: #e8a33d;
+  --make-low: #e2574c;
+  --hover-tint: #2d3b34;
+  --pending-bg: #3a3320;
+  --recommended-bg: #3d3420;
+  --warning-bg: #3a3220;
+  --gold-accent: #d4a72c;
 }
 
 * { box-sizing: border-box; }
@@ -43,8 +92,28 @@ body {
 .app-header .app-version { opacity: 0.7; font-size: 0.75rem; }
 .app-header .subtitle { opacity: 0.85; font-size: 0.9rem; }
 
-.update-button {
+/* Sits right before .update-button in the header, both pushed to the far
+   right via this button's own margin-left:auto -- .update-button (hidden
+   most of the time) needs no change of its own for this: flexbox auto-
+   margins only ever consume the space once, so when both are visible
+   they simply sit adjacent, and when update-button is hidden this one
+   alone gets pushed to the edge. Transparent/white-text like the rest of
+   the always-accent-colored header bar, unaffected by the light/dark
+   toggle it controls. */
+.theme-toggle-button {
   margin-left: auto;
+  background: none;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 6px;
+  color: white;
+  padding: 4px 10px;
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.theme-toggle-button:hover { background: rgba(255, 255, 255, 0.15); }
+
+.update-button {
   background: white;
   color: var(--accent);
   border: none;
@@ -284,7 +353,20 @@ input[type="text"], input[type="number"], select, textarea {
   border-radius: 5px;
   font-size: 0.95rem;
   font-family: inherit;
+  /* Without these, a plain text/number input falls back to the browser's
+     own default white fill + black text regardless of theme -- confirmed
+     directly this left every hand/known-cards/shape/custom-constraint box
+     glaringly white in dark mode even though everything around it (the
+     fieldset, labels, page) had already gone dark. */
+  background: var(--panel);
+  color: var(--ink);
 }
+
+/* Left to the browser's own native rendering otherwise (a plain unstyled
+   checkbox), which already adapts reasonably to a dark surface on its
+   own -- this just tints it to match the app's own accent instead of
+   the OS/browser default blue. */
+input[type="checkbox"] { accent-color: var(--accent); }
 
 .hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
 
@@ -504,7 +586,7 @@ input[type="text"], input[type="number"], select, textarea {
   padding-top: 2px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: white;
+  background: var(--panel);
   font-weight: 700;
   font-size: 0.7rem;
   line-height: 1.05;
@@ -519,20 +601,20 @@ input[type="text"], input[type="number"], select, textarea {
 .card .suit { font-size: 0.8rem; }
 
 .card.clickable { cursor: pointer; border-color: var(--accent); }
-.card.clickable:hover { background: #eef6ef; transform: translateY(-2px); }
+.card.clickable:hover { background: var(--hover-tint); transform: translateY(-2px); }
 .card.disabled { opacity: 0.4; cursor: default; }
 
 /* A card confirmed to belong to a defender but not yet played (pinned via
    setup, mid-hand info editing, or inferred from a discard elsewhere). */
-.card.pending { background: #fff8e6; border-color: #d4a72c; cursor: default; }
+.card.pending { background: var(--pending-bg); border-color: var(--gold-accent); cursor: default; }
 
 /* A card recommended by the simulation (tied for highest expected tricks).
    Thicker border + outer glow + a background tint, so it reads clearly at
    a glance rather than blending in with a thin gold outline alone. */
 .card.recommended {
-  border: 3px solid #d4a72c;
-  box-shadow: 0 0 0 2px #d4a72c, 0 0 10px 2px rgba(212, 167, 44, 0.65);
-  background: #fff6d9;
+  border: 3px solid var(--gold-accent);
+  box-shadow: 0 0 0 2px var(--gold-accent), 0 0 10px 2px rgba(212, 167, 44, 0.65);
+  background: var(--recommended-bg);
 }
 
 /* North/South's own hand cards: bigger squares so the suggestion numbers
@@ -1222,7 +1304,7 @@ input[type="text"], input[type="number"], select, textarea {
   bottom: 30px;
   left: 50%;
   transform: translateX(-50%);
-  background: white;
+  background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
   /* Wide enough to fit .trick-leader-dot's outward-pointing dots (9px past
@@ -1399,7 +1481,7 @@ input[type="text"], input[type="number"], select, textarea {
 .warning-banner {
   margin-top: 12px;
   padding: 8px 12px;
-  background: #fff4e0;
+  background: var(--warning-bg);
   border: 1px solid var(--make-mid);
   border-radius: 6px;
   font-size: 0.9rem;
@@ -1422,7 +1504,7 @@ input[type="text"], input[type="number"], select, textarea {
   font-size: 0.8rem;
   border: 1px solid var(--make-mid);
   border-radius: 6px;
-  background: white;
+  background: var(--panel);
   cursor: pointer;
 }
 .generate-more-button:hover { filter: brightness(0.95); }
@@ -1588,7 +1670,7 @@ input[type="text"], input[type="number"], select, textarea {
   margin: 0;
 }
 
-.ol-best-set-cell { background: #fff6d9; }
+.ol-best-set-cell { background: var(--recommended-bg); }
 
 .ol-holding-impacts-section { margin-top: 20px; }
 .ol-holding-impacts-note {
@@ -1691,12 +1773,12 @@ input[type="text"], input[type="number"], select, textarea {
   padding: 0;
   border: 1px solid var(--accent);
   border-radius: 5px;
-  background: white;
+  background: var(--panel);
   cursor: pointer;
   font-size: 1.15rem;
   font-weight: 700;
 }
-.sc-play-defender-btn:hover { background: #eef6ef; }
+.sc-play-defender-btn:hover { background: var(--hover-tint); }
 
 /* Cardinal "play it out" compass -- North/South centered above/below,
    West's defender options to the left, East's to the right, played cards

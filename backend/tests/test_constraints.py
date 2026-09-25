@@ -611,3 +611,39 @@ def test_takeout_macro_is_usable_via_seat_constraints_compile():
         sc = SeatConstraints(free_text=text)
         fragments = sc.compile(Player.west)
         generate_deal(*fragments, max_attempts=200_000)
+
+
+@pytest.mark.parametrize("suit", ["spades", "hearts", "diamonds", "clubs"])
+def test_odd_macro_checks_suit_length_parity(suit):
+    assert substitute_seat(f"odd({suit})", Player.west) == f"({suit}(west) % 2 == 1)"
+
+
+@pytest.mark.parametrize("suit", ["spades", "hearts", "diamonds", "clubs"])
+def test_even_macro_checks_suit_length_parity(suit):
+    assert substitute_seat(f"even({suit})", Player.west) == f"({suit}(west) % 2 == 0)"
+
+
+def test_odd_even_macros_support_explicit_seat():
+    assert substitute_seat("odd(east, spades)", Player.west) == "(spades(east) % 2 == 1)"
+    assert substitute_seat("even(east, spades)", Player.west) == "(spades(east) % 2 == 0)"
+
+
+def test_odd_even_macros_are_usable_via_seat_constraints_compile():
+    for text in ("odd(spades)", "even(hearts)"):
+        sc = SeatConstraints(free_text=text)
+        fragments = sc.compile(Player.west)
+        generate_deal(*fragments, max_attempts=200_000)
+
+
+def test_odd_macro_matches_a_real_deal_with_an_odd_length_holding():
+    sc = SeatConstraints(free_text="odd(spades)")
+    fragments = sc.compile(Player.west)
+    deal = generate_deal(*fragments, max_attempts=200_000)
+    assert len(deal.west.spades) % 2 == 1
+
+
+def test_even_macro_matches_a_real_deal_with_an_even_length_holding():
+    sc = SeatConstraints(free_text="even(spades)")
+    fragments = sc.compile(Player.west)
+    deal = generate_deal(*fragments, max_attempts=200_000)
+    assert len(deal.west.spades) % 2 == 0

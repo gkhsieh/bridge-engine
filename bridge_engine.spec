@@ -19,15 +19,23 @@ import sys
 from PyInstaller.utils.hooks import get_package_paths
 
 # endplay ships a native DDS solver library loaded via ctypes at runtime
-# (endplay/_dds/__init__.py resolves it as a path relative to that
-# module's own __file__, always under the literal name "dds.dll" regardless
-# of OS -- only the ctypes loader class differs by platform inside that
-# file) -- PyInstaller's static import analysis can't see that dynamic
-# ctypes load, so it has to be added explicitly. Same filename is correct
-# on every platform: endplay's own non-Windows wheels also name their
-# compiled Mach-O/ELF binary "dds.dll" on disk.
+# (endplay/_dds/__init__.py resolves it as a path relative to that module's
+# own __file__) -- PyInstaller's static import analysis can't see that
+# dynamic ctypes load, so it has to be added explicitly. The filename isn't
+# the same across platforms -- confirmed directly: endplay's Windows wheel
+# ships "dds.dll", its macOS wheel ships "libdds.dylib", each baked into
+# that wheel's own __init__.py at build time (not one shared file with
+# platform branching) -- so instead of hardcoding a name, find whatever
+# single non-.py file is actually in that directory.
 _, _endplay_dir = get_package_paths("endplay")
-_dds_dll = os.path.join(_endplay_dir, "_dds", "dds.dll")
+_dds_dir = os.path.join(_endplay_dir, "_dds")
+_dds_binaries = [
+    f for f in os.listdir(_dds_dir)
+    if os.path.isfile(os.path.join(_dds_dir, f)) and not f.endswith((".py", ".pyc"))
+]
+if len(_dds_binaries) != 1:
+    raise RuntimeError(f"Expected exactly one DDS binary in {_dds_dir}, found {_dds_binaries}")
+_dds_dll = os.path.join(_dds_dir, _dds_binaries[0])
 
 # icon.ico is Windows-only; macOS needs a .icns, generated at build time
 # (see build-mac.yml) since PyInstaller/EXE()/BUNDLE() don't convert it

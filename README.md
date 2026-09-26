@@ -56,6 +56,28 @@ prompt — same reason as the first install) and closes the app so the
 installer can replace it; the updated app relaunches automatically once
 that finishes.
 
+### Desktop app (macOS)
+
+Built by [.github/workflows/build-mac.yml](.github/workflows/build-mac.yml)
+on a macOS GitHub Actions runner (PyInstaller can't cross-compile, so this
+can't be built from Windows) — either attached to a
+[Release](https://github.com/gkhsieh/bridge-engine/releases) alongside the
+Windows installer, or downloadable as a workflow artifact from the Actions
+tab. It's currently **unsigned** (no Apple Developer account yet), so
+macOS's Gatekeeper will refuse to open it normally:
+
+1. Unzip/mount and drag `BridgeEngine.app` to Applications (or run it
+   from wherever).
+2. Double-clicking it will say it "cannot be opened because the developer
+   cannot be verified" — instead, **right-click (or Control-click)
+   `BridgeEngine.app` and choose Open**, then confirm Open in the dialog
+   that follows. This is only needed the first time.
+3. If that still refuses, open Terminal and run
+   `xattr -cr /path/to/BridgeEngine.app`, then try opening it again.
+
+No self-update on macOS yet — that's a Windows-only feature for now (see
+"Desktop app (Windows)" above).
+
 ### From source
 
 Requires Python 3.11+.

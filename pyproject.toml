@@ -28,13 +28,18 @@ dev = [
     "pytest>=8.0",
     "httpx>=0.27",
 ]
-# Only needed to build the standalone desktop .exe (see bridge_engine.spec);
+# Only needed to build the standalone desktop app (see bridge_engine.spec);
 # not required to run the app itself. pythonnet gives pywebview its
 # EdgeChromium/WebView2 backend on Windows -- without it, it silently falls
 # back to the ancient MSHTML/IE engine, which can't render this app's CSS.
+# On macOS, pywebview needs these PyObjC bindings for its Cocoa/WebKit
+# backend (its own dependency list doesn't pull them in automatically).
 build = [
     "pyinstaller>=6.0",
     "pythonnet>=3.0; sys_platform == 'win32'",
+    "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
+    "pyobjc-framework-WebKit>=10.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
 ]
 
 [tool.pytest.ini_options]

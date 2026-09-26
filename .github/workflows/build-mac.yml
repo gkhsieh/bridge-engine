@@ -1,0 +1,81 @@
+name: Build macOS app
+
+# Builds the desktop app natively on a macOS runner (PyInstaller doesn't
+# cross-compile -- a Mac build has to run on an actual Mac). Fires
+# automatically when a GitHub Release is published (i.e. right after the
+# existing `gh release create ...` step in the release checklist, which
+# only attaches the Windows installer) so the .dmg lands on the same
+# release as a second asset; `workflow_dispatch` lets you also run it by
+# hand against the current main branch without cutting a release, which
+# only uploads a workflow artifact (there's no release to attach to).
+on:
+  release:
+    types: [published]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: python -m pip install -e ".[build]"
+
+      - name: Read app version
+        id: version
+        run: |
+          VERSION=$(grep -m1 '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Generate .icns from icon.png
+        run: |
+          mkdir icon.iconset
+          sips -z 16 16     frontend/static/icon.png --out icon.iconset/icon_16x16.png
+          sips -z 32 32     frontend/static/icon.png --out icon.iconset/icon_16x16@2x.png
+          sips -z 32 32     frontend/static/icon.png --out icon.iconset/icon_32x32.png
+          sips -z 64 64     frontend/static/icon.png --out icon.iconset/icon_32x32@2x.png
+          sips -z 128 128   frontend/static/icon.png --out icon.iconset/icon_128x128.png
+          sips -z 256 256   frontend/static/icon.png --out icon.iconset/icon_128x128@2x.png
+          sips -z 256 256   frontend/static/icon.png --out icon.iconset/icon_256x256.png
+          sips -z 512 512   frontend/static/icon.png --out icon.iconset/icon_256x256@2x.png
+          sips -z 512 512   frontend/static/icon.png --out icon.iconset/icon_512x512.png
+          sips -z 1024 1024 frontend/static/icon.png --out icon.iconset/icon_512x512@2x.png
+          iconutil -c icns icon.iconset -o frontend/static/icon.icns
+
+      - name: Run PyInstaller
+        run: python -m PyInstaller bridge_engine.spec --noconfirm
+
+      - name: Ad-hoc code-sign
+        # No Apple Developer account/certificate for this app yet (unsigned
+        # build, per plan) -- ad-hoc signing (no identity, just "-") avoids
+        # the harsher "app is damaged and can't be opened" Gatekeeper error
+        # that an *unsigned* arm64 binary can otherwise show. It still
+        # requires the person opening it to right-click -> Open the first
+        # time (or `xattr -cr` the .app), since it isn't notarized.
+        run: codesign --force --deep --sign - dist/BridgeEngine.app
+
+      - name: Package as .dmg
+        run: |
+          mkdir dmg_staging
+          cp -R dist/BridgeEngine.app dmg_staging/
+          ln -s /Applications dmg_staging/Applications
+          hdiutil create -volname "Bridge Engine" -srcfolder dmg_staging -ov -format UDZO "BridgeEngine-${{ steps.version.outputs.version }}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BridgeEngine-mac-${{ steps.version.outputs.version }}
+          path: BridgeEngine-${{ steps.version.outputs.version }}.dmg
+
+      - name: Attach to the GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "BridgeEngine-${{ steps.version.outputs.version }}.dmg"

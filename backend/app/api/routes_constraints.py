@@ -1,7 +1,7 @@
 from endplay.types import Deal, Player
 from fastapi import APIRouter, HTTPException
 
-from backend.app.domain.constraints import validate_free_text
+from backend.app.domain.constraints import validate_free_text, validate_global_constraint
 from backend.app.domain.errors import DealGenerationError, DomainError
 from backend.app.domain.sampler import DealSampler
 from backend.app.domain.trick_state import hand_string
@@ -12,6 +12,7 @@ from .schemas import (
     ConstraintValidateResponse,
     GenerateExamplesRequest,
     GenerateExamplesResponse,
+    GlobalConstraintValidateRequest,
     str_to_card,
     str_to_seat,
     str_to_strain,
@@ -25,12 +26,15 @@ EXAMPLES_MAX_ATTEMPTS = 500
 
 @router.post("/validate", response_model=ConstraintValidateResponse)
 def validate_constraint(request: ConstraintValidateRequest) -> ConstraintValidateResponse:
+    # Every seat is valid here -- validate_free_text itself is fully
+    # seat-agnostic. Declaring/Opening Lead/Defense never call this for
+    # South (their own real, typed-in hand, never constrained), but
+    # Simulation mode's own South box is just as legitimate a target as any
+    # other seat, since none of its four seats are fixed/known in advance.
     try:
         seat = str_to_seat(request.seat)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    if seat.name not in ("north", "east", "west"):
-        raise HTTPException(status_code=422, detail="constraints can only be validated for North/East/West")
 
     trump = None
     if request.strain:
@@ -43,6 +47,17 @@ def validate_constraint(request: ConstraintValidateRequest) -> ConstraintValidat
     return ConstraintValidateResponse(valid=error is None, error=error)
 
 
+@router.post("/validate-global", response_model=ConstraintValidateResponse)
+def validate_global(request: GlobalConstraintValidateRequest) -> ConstraintValidateResponse:
+    """Like /validate, but for a "global" constraint spanning multiple
+    seats at once (e.g. "hcp(north)+hcp(south)==28") -- every term must
+    already name its own seat explicitly, since there's no single implicit
+    seat a cross-seat expression could default to. See
+    constraints.validate_global_constraint."""
+    error = validate_global_constraint(request.text)
+    return ConstraintValidateResponse(valid=error is None, error=error)
+
+
 @router.post("/examples", response_model=GenerateExamplesResponse)
 def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesResponse:
     """Previews up to NUM_EXAMPLE_HANDS random hands satisfying the given
@@ -52,12 +67,13 @@ def generate_examples(request: GenerateExamplesRequest) -> GenerateExamplesRespo
     back to ignoring the constraints on failure (unlike in-game sampling) --
     that would misleadingly show hands that don't actually satisfy what was
     typed, so an outright "not found" warning is used instead."""
+    # Every seat is valid here -- see validate_constraint's own comment
+    # above for why South is no longer excluded (Simulation mode has no
+    # fixed/known seat at all, unlike the other three modes).
     try:
         seat = str_to_seat(request.seat)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    if seat.name not in ("north", "east", "west"):
-        raise HTTPException(status_code=422, detail="examples can only be generated for North/East/West")
 
     trump = None
     if request.strain:

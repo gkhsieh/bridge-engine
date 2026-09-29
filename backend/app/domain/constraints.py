@@ -37,7 +37,17 @@ or without a leading suit) has any other meaning: the real `hcp()` only
 ever takes `hcp(seat)` or `hcp(seat, suit)`, both identifiers, never
 integers in those positions; `keycards` becomes
 `aces(seat)` plus `hascard(seat, K<trump suit>)` if there's an actual trump
-suit (aces only, for notrump). This runs before substitute_seat's own
+suit (aces only, for notrump); the trump suit is the contract's own, or can
+be named directly as `keycards(clubs)` / `keycards(north, clubs)` -- needed
+in Simulation mode, which has no contract. Every one of these macros -- like
+`stopper`/`weaktwo`/`takeout`/`odd`/`even`/the Nth-highest family/`lowest`/
+`suitlead`/`NTlead` below -- also accepts an explicit seat as its OWN first
+argument (`balanced(west, 15, 17)`, `keycards(west)`, `hcp_in_range(west,
+spades, 1, 3)`), distinguishable from the macro's other arguments since a
+seat name is never a number or a suit name; this is what makes them usable
+in a "global" constraint spanning multiple seats at once (see
+validate_global_constraint), which has no single implicit seat any of them
+could otherwise default to. This runs before substitute_seat's own
 hcp()/hascard()/suit-token rewriting, and since its output is already
 seat-qualified, that later pass leaves it untouched.
 
@@ -163,7 +173,8 @@ _SEAT_SUIT_BARE_RE = re.compile(
 )
 _SUIT_TOKEN_RE = re.compile(r"\b(" + "|".join(_SUITS) + r")\b(?!\s*\()", re.IGNORECASE)
 _HCP_IN_RANGE_RE = re.compile(
-    r"hcp_in_range\(\s*(?:(" + "|".join(_SUITS) + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
+    r"hcp_in_range\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(?:(" + "|".join(_SUITS)
+    + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
     re.IGNORECASE,
 )
 # hcp(min, max) / hcp(suit, min, max) are convenience aliases for
@@ -171,27 +182,37 @@ _HCP_IN_RANGE_RE = re.compile(
 # neither shape has any meaning of its own otherwise: the real hcp() only
 # ever takes seat / seat,suit (both identifiers, never two-or-three
 # comma-separated args where the last two are integers), so this can't be
-# confused with hcp(west), hcp(west,spades), or hcp(spades).
+# confused with hcp(west), hcp(west,spades), or hcp(spades). An explicit
+# seat, when given, is always the first arg (hcp(west,15,17)/hcp(west,
+# spades,15,17)) -- distinguishable from the suit slot since seat and suit
+# names never overlap, so the two optional leading groups can't be confused
+# with each other regardless of which (if either) is actually present.
 _HCP_ALIAS_RE = re.compile(
-    r"\bhcp\s*\(\s*(?:(" + "|".join(_SUITS) + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
+    r"\bhcp\s*\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(?:(" + "|".join(_SUITS)
+    + r")\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)",
     re.IGNORECASE,
 )
 
 
 def _shape_macro_re(*names: str) -> "re.Pattern[str]":
     """Matches any of `names` (e.g. a macro and its alias), each of the
-    forms `name`, `name()`, or `name(min, max)` -- shared by
-    balanced/semibalanced/unbalanced. Longer names are expected first so a
-    shared-prefix alias (`bal` vs. `balanced`) doesn't get picked over the
-    full word by an alternation that stops at the first successful
-    alternative. Every alternative requires a leading \\b so e.g.
-    `unbalanced(...)`'s "balanced(...)" substring is never mistaken for a
-    bare `balanced(...)` call (only the third, bare-word alternative had
-    this in the original single-purpose regex, which was harmless there
-    only because `unbalanced` didn't yet support parameters)."""
+    forms `name`, `name()`, `name(seat)`, `name(min, max)`, or `name(seat,
+    min, max)` -- shared by balanced/semibalanced/unbalanced. An explicit
+    seat, when given, is always the first (and for the 1-arg form, only)
+    argument -- distinguishable from an HCP range since seat names are
+    never numeric. Longer names are expected first so a shared-prefix alias
+    (`bal` vs. `balanced`) doesn't get picked over the full word by an
+    alternation that stops at the first successful alternative. Every
+    alternative requires a leading \\b so e.g. `unbalanced(...)`'s
+    "balanced(...)" substring is never mistaken for a bare `balanced(...)`
+    call (only the bare-word alternative had this in the original
+    single-purpose regex, which was harmless there only because
+    `unbalanced` didn't yet support parameters)."""
     name_alt = "|".join(names)
+    seat_alt = "|".join(_SEATS)
     return re.compile(
-        rf"\b(?:{name_alt})\s*\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)"  # name(15, 17)
+        rf"\b(?:{name_alt})\s*\(\s*(?:({seat_alt})\s*,\s*)?(-?\d+)\s*,\s*(-?\d+)\s*\)"  # name(seat?, 15, 17)
+        rf"|\b(?:{name_alt})\s*\(\s*({seat_alt})\s*\)"  # name(seat)
         rf"|\b(?:{name_alt})\s*\(\s*\)"  # name()
         rf"|\b(?:{name_alt})\b(?!\s*\()",  # bare name
         re.IGNORECASE,
@@ -201,7 +222,12 @@ def _shape_macro_re(*names: str) -> "re.Pattern[str]":
 _BALANCED_RE = _shape_macro_re("balanced", "bal")
 _SEMIBALANCED_RE = _shape_macro_re("semibalanced", "semibal")
 _UNBALANCED_RE = _shape_macro_re("unbalanced", "unbal")
-_KEYCARDS_RE = re.compile(r"\bkeycards\b(?!\s*\()", re.IGNORECASE)
+_KEYCARDS_RE = re.compile(
+    r"\bkeycards\s*\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(" + "|".join(_SUITS) + r")\s*\)"  # keycards(seat?, suit)
+    r"|\bkeycards\s*\(\s*(" + "|".join(_SEATS) + r")\s*\)"  # keycards(seat)
+    r"|\bkeycards\b(?!\s*\()",  # bare keycards
+    re.IGNORECASE,
+)
 _SUIT_WORD_TO_LETTER = {"spades": "S", "hearts": "H", "diamonds": "D", "clubs": "C"}
 _STOPPER_RE = re.compile(
     r"stopper\(\s*(?:(" + "|".join(_SEATS) + r")\s*,\s*)?(" + "|".join(_SUITS) + r")\s*\)",
@@ -320,28 +346,43 @@ def _rewrite_shape_call(match: "re.Match[str]", seat_name: str) -> str:
     return f"shape({seat_name}, {raw.strip()})"
 
 
-def _expand_hcp_in_range(match: "re.Match[str]", seat_name: str) -> str:
-    suit, lo, hi = match.group(1), match.group(2), match.group(3)
+def _expand_hcp_in_range(match: "re.Match[str]", default_seat_name: str) -> str:
+    explicit_seat, suit, lo, hi = match.group(1), match.group(2), match.group(3), match.group(4)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
     if suit:
         suit = suit.lower()
         return f"(hcp({seat_name},{suit}) >= {lo} and hcp({seat_name},{suit}) <= {hi})"
     return f"(hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi})"
 
 
-def _expand_shape_macro(match: "re.Match[str]", seat_name: str, shape_fragment: str) -> str:
+def _expand_shape_macro(match: "re.Match[str]", default_seat_name: str, shape_fragment: str) -> str:
     """Shared expansion for balanced/semibalanced/unbalanced: the bare shape
-    check, optionally ANDed with an HCP range when called with (min, max)."""
+    check, optionally ANDed with an HCP range when called with (min, max) --
+    group(1)/group(2)/group(3) come from the numeric-range branch of
+    _shape_macro_re's regex (seat, lo, hi), group(4) from the seat-only
+    branch; at most one of group(1)/group(4) is ever set, since only one
+    alternative of that regex can match a given occurrence."""
+    explicit_seat = match.group(1) or match.group(4)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
     shape_expr = f"(shape({seat_name}, {shape_fragment}))"
-    if match.group(1) is not None:
-        lo, hi = match.group(1), match.group(2)
+    if match.group(2) is not None:
+        lo, hi = match.group(2), match.group(3)
         return f"({shape_expr} and (hcp({seat_name}) >= {lo} and hcp({seat_name}) <= {hi}))"
     return shape_expr
 
 
-def _expand_keycards(seat_name: str, trump: Optional[Denom]) -> str:
-    if trump is None or trump == Denom.nt:
+def _expand_keycards(match: "re.Match[str]", default_seat_name: str, trump: Optional[Denom]) -> str:
+    """The trump suit is the explicit one from keycards(suit)/keycards(seat,
+    suit) if given, else the contract's own (Declaring/Defense/Opening Lead
+    know it; Simulation mode has none, so it must be spelled out there)."""
+    explicit_seat = match.group(1) or match.group(3)
+    seat_name = explicit_seat.lower() if explicit_seat else default_seat_name
+    if match.group(2):
+        letter = _SUIT_WORD_TO_LETTER[match.group(2).lower()]
+    elif trump is None or trump == Denom.nt:
         return f"aces({seat_name})"
-    letter = _TRUMP_SUIT_LETTER[trump]
+    else:
+        letter = _TRUMP_SUIT_LETTER[trump]
     return f"(aces({seat_name}) + hascard({seat_name},K{letter}))"
 
 
@@ -612,7 +653,7 @@ def _expand_macros(text: str, seat_name: str, trump: Optional[Denom]) -> str:
     text = _SEMIBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, SEMIBALANCED_SHAPE_FRAGMENT), text)
     text = _BALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, BALANCED_SHAPE_FRAGMENT), text)
     text = _UNBALANCED_RE.sub(lambda m: _expand_shape_macro(m, seat_name, UNBALANCED_SHAPE_FRAGMENT), text)
-    text = _KEYCARDS_RE.sub(_expand_keycards(seat_name, trump), text)
+    text = _KEYCARDS_RE.sub(lambda m: _expand_keycards(m, seat_name, trump), text)
     text = _STOPPER_RE.sub(lambda m: _expand_stopper(m, seat_name), text)
     text = _WEAKTWO_RE.sub(lambda m: _expand_weaktwo(m, seat_name), text)
     text = _TAKEOUT_RE.sub(lambda m: _expand_takeout(m, seat_name), text)
@@ -703,7 +744,25 @@ def compile_fragment(fragment: str) -> Callable[[Deal], object]:
     first, with no correctness risk: this DSL never uses set_env(), so a
     given fragment's compiled meaning never depends on anything other than
     its own text."""
-    return ConstraintInterpreter().lambdify(fragment)
+    interpreter = ConstraintInterpreter()
+    tree = interpreter.parse(fragment)
+    _FRAGMENT_TREES[fragment] = tree
+    return interpreter.lambdify(tree)
+
+
+_FRAGMENT_TREES: dict[str, object] = {}
+
+
+def fragment_tree(fragment: str):
+    """The parse tree compile_fragment() built for `fragment` (parsing it
+    first if needed), for evaluators that walk it themselves -- see
+    fast_sampler.py."""
+    compile_fragment(fragment)
+    tree = _FRAGMENT_TREES.get(fragment)
+    if tree is None:  # compile_fragment's lru_cache hit, but the tree dict was never filled
+        tree = ConstraintInterpreter().parse(fragment)
+        _FRAGMENT_TREES[fragment] = tree
+    return tree
 
 
 def validate_free_text(text: str, seat: Player, trump: Optional[Denom] = None) -> Optional[str]:
@@ -744,6 +803,60 @@ def validate_free_text(text: str, seat: Player, trump: Optional[Denom] = None) -
         fn(Deal())
     except KeyError as e:
         return f"unknown name or function: {e}"
+    except Exception as e:
+        return f"'{text.strip()}' isn't a valid constraint: {e}"
+    return None
+
+
+# Fed to _expand_macros as the "default seat" for a global constraint,
+# which has no single implicit seat the way a per-seat box does. Every
+# macro still expands correctly when given ITS OWN explicit seat argument
+# (that always takes precedence over this default -- see e.g.
+# _expand_shape_macro); this sentinel only ever surfaces in the expanded
+# text when a macro was called WITHOUT one (a real mistake in a global
+# constraint), where it deliberately produces an invalid, non-seat
+# identifier so the real parser/evaluator rejects it with a clear "unknown
+# name" error instead of silently guessing which seat was meant.
+_NO_IMPLICIT_SEAT = "unspecified_seat"
+
+
+def expand_global_constraint(text: str, trump: Optional[Denom] = None) -> str:
+    """Like substitute_seat, but for a "global" constraint spanning multiple
+    seats at once (e.g. "hcp(north)+hcp(south)==28" or "balanced(west, 15,
+    17)") -- every macro (balanced/stopper/keycards/etc.) already accepts an
+    explicit seat as its own first argument (see _expand_macros' docstring),
+    so this runs that same expansion pass, just with no real seat to fall
+    back to for a macro call that omits one (see _NO_IMPLICIT_SEAT).
+    Deliberately does NOT run substitute_seat's OWN bare-term rewriting
+    (hearts>=5 -> hearts(seat)>=5) -- that rewrite has no sensible target
+    seat here either, so a bare, un-seated native term (a plain `hcp`, not
+    `hcp(north)`) is left alone and surfaces as its own clear "unknown name"
+    error once evaluated, the same way a forgotten-seat macro call does."""
+    return _expand_macros(text, _NO_IMPLICIT_SEAT, trump)
+
+
+def validate_global_constraint(text: str, trump: Optional[Denom] = None) -> Optional[str]:
+    """Like validate_free_text, but for a "global" constraint -- see
+    expand_global_constraint. A bare/seat-less term (native or macro)
+    surfaces as a real error here (usually a KeyError from the unqualified
+    name), which is the correct outcome -- not something to silently guess
+    a seat for."""
+    if not text.strip():
+        return None
+    if _BLOCKED_FUNCTIONS_RE.search(text):
+        return (
+            "trick()/tricks() can't be used in constraints -- it re-solves double-dummy for "
+            "every candidate deal during sampling, which would make deal generation extremely slow"
+        )
+    expanded = expand_global_constraint(text, trump)
+    try:
+        fn = compile_fragment(expanded)
+    except Exception as e:
+        return str(e)
+    try:
+        fn(Deal())
+    except KeyError as e:
+        return f"unknown name, function, or un-seated term: {e}"
     except Exception as e:
         return f"'{text.strip()}' isn't a valid constraint: {e}"
     return None

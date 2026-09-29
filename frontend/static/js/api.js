@@ -38,7 +38,7 @@ const SUIT_COLOR_VAR = {
 // label"> for strain/level/lead instead, which has no such behavior;
 // addHcpInSuitRow's "HCP in" caption is a plain <span> for the same
 // reason.
-function initCustomSelect(container, trigger, list, nativeSelect) {
+function initCustomSelect(container, trigger, list, nativeSelect, { forceDown = false } = {}) {
   const options = Array.from(list.querySelectorAll("li"));
 
   function setValue(value, fireChange) {
@@ -55,6 +55,27 @@ function initCustomSelect(container, trigger, list, nativeSelect) {
     trigger.setAttribute("aria-expanded", "false");
   }
 
+  // Opens upward instead of the default downward (top:100%) whenever the
+  // list, at its natural size, would extend past the bottom of the
+  // viewport -- checked fresh on every open (not just once at page load)
+  // since the same dropdown can sit near the bottom of the page in one
+  // context and nowhere near it in another. Measured AFTER unhiding (a
+  // hidden element has no real layout box to measure) but before the
+  // browser paints, so there's no visible flicker between the default and
+  // flipped position. Skipped entirely when forceDown is set -- Simulation
+  // mode's contract-row dropdowns and its vulnerability dropdown always
+  // open down by design (per feedback: flipping upward read as
+  // inconsistent/confusing across a table of rows), relying instead on
+  // the page itself having enough bottom padding for the lowest row's
+  // list to never need clipping (see .simulation-content's own padding).
+  function positionList() {
+    if (forceDown) return;
+    list.classList.remove("custom-select-list-upward");
+    if (list.getBoundingClientRect().bottom > window.innerHeight) {
+      list.classList.add("custom-select-list-upward");
+    }
+  }
+
   trigger.addEventListener("click", () => {
     const isOpen = !list.hidden;
     if (isOpen) {
@@ -62,6 +83,7 @@ function initCustomSelect(container, trigger, list, nativeSelect) {
     } else {
       list.hidden = false;
       trigger.setAttribute("aria-expanded", "true");
+      positionList();
     }
   });
 
@@ -97,7 +119,7 @@ function initCustomSelect(container, trigger, list, nativeSelect) {
 // page by the caller; existing code that reads a row's fields via
 // `row.querySelector("select")` finds nativeSelect exactly as if it were
 // a plain, ordinary <select>.
-function buildCustomSelect(options, initialValue) {
+function buildCustomSelect(options, initialValue, { forceDown = false } = {}) {
   const root = document.createElement("div");
   root.className = "custom-select";
 
@@ -133,9 +155,17 @@ function buildCustomSelect(options, initialValue) {
 
   root.append(trigger, list);
   if (initialValue !== undefined) nativeSelect.value = initialValue;
-  const { setValue } = initCustomSelect(root, trigger, list, nativeSelect);
+  const { setValue } = initCustomSelect(root, trigger, list, nativeSelect, { forceDown });
 
-  return { root, nativeSelect, setValue };
+  // Used by Simulation mode's PASS level (disables strain/doubled/declarer
+  // for that row, since they're meaningless for a passout) -- a plain
+  // disabled <button> already blocks clicks/keyboard activation on its
+  // own, no extra listener bookkeeping needed.
+  function setDisabled(disabled) {
+    trigger.disabled = disabled;
+  }
+
+  return { root, nativeSelect, setValue, setDisabled };
 }
 
 // Parses a wire-format card like "SA" into { suit: "S", rank: "A" }.
@@ -590,6 +620,139 @@ function clearConstraintFields(idPrefix) {
   if (examplesResult) examplesResult.innerHTML = "";
 }
 
+// Builds a "Global constraints" box: ONE free-text textarea (no per-seat
+// structure) for an expression spanning multiple seats at once, e.g.
+// "hcp(north)+hcp(south)==28" -- every function call in it must name its
+// own seat explicitly as its OWN first argument (there's no single implicit
+// seat a cross-seat expression could default to, unlike each per-seat
+// box's own free-text field). Used identically by all four modes that have
+// per-seat constraint boxes (Declaring, Opening Lead, Defense, Simulation);
+// `idPrefix` should be a mode-specific id (e.g. "ol-global-constraints")
+// since all four forms coexist in the page at once. `includeEvents` (only
+// Simulation mode passes true) additionally builds an Events sub-section,
+// same shape/purpose as each seat box's own Events field -- reporting
+// stats post-generation rather than filtering -- since only Simulation has
+// the batch-generate step that reporting depends on.
+function buildGlobalConstraintsBox(container, idPrefix, { includeEvents = false } = {}) {
+  const fieldset = document.createElement("fieldset");
+  fieldset.className = "global-constraints-fieldset";
+  const legend = document.createElement("legend");
+  legend.textContent = "Global constraints";
+  fieldset.appendChild(legend);
+
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent = "Cross-seat expressions. In functions, the seat must be named explicitly as the first parameter.";
+  fieldset.appendChild(hint);
+
+  const textarea = document.createElement("textarea");
+  textarea.id = idPrefix;
+  textarea.spellcheck = false;
+  textarea.placeholder = "e.g. hcp(north)+hcp(south)==28";
+  fieldset.appendChild(textarea);
+
+  const validateButton = document.createElement("button");
+  validateButton.type = "button";
+  validateButton.className = "validate-button";
+  validateButton.textContent = "Validate";
+  const msgEl = document.createElement("div");
+  msgEl.className = "field-error";
+  msgEl.id = `${idPrefix}-msg`;
+  validateButton.addEventListener("click", () => {
+    const text = textarea.value.trim();
+    if (!text) {
+      msgEl.textContent = "";
+      return;
+    }
+    Api.validateGlobalConstraint(text)
+      .then((resp) => {
+        msgEl.style.color = resp.valid ? "var(--make-high)" : "var(--red-suit)";
+        msgEl.textContent = resp.valid ? "✓ valid" : resp.error;
+      })
+      .catch((err) => {
+        msgEl.style.color = "var(--red-suit)";
+        msgEl.textContent = `couldn't validate: ${err.message}`;
+      });
+  });
+  textarea.addEventListener("input", () => {
+    msgEl.textContent = "";
+  });
+  fieldset.append(textarea, validateButton, msgEl);
+
+  // Sits between the constraints textarea and Events (when present) and
+  // clears both -- same "Clear wipes Events too" behavior as each seat box.
+  let clearEvents = () => {};
+  const clearButton = document.createElement("button");
+  clearButton.type = "button";
+  clearButton.className = "clear-button";
+  clearButton.textContent = "Clear";
+  clearButton.addEventListener("click", () => {
+    textarea.value = "";
+    msgEl.textContent = "";
+    clearEvents();
+  });
+  fieldset.appendChild(clearButton);
+
+  if (includeEvents) {
+    const eventsRow = document.createElement("div");
+    eventsRow.className = "sim-events-row";
+    const eventsLabel = document.createElement("label");
+    eventsLabel.textContent = "Events";
+    eventsRow.appendChild(eventsLabel);
+    const eventsArea = document.createElement("textarea");
+    eventsArea.id = `${idPrefix}-events`;
+    eventsArea.spellcheck = false;
+    eventsArea.placeholder = "one expression per line, e.g.\nhcp(north)+hcp(south)";
+    const eventsValidateButton = document.createElement("button");
+    eventsValidateButton.type = "button";
+    eventsValidateButton.className = "validate-button";
+    eventsValidateButton.textContent = "Validate";
+    const eventsMsg = document.createElement("div");
+    eventsMsg.className = "field-error";
+    eventsMsg.id = `${idPrefix}-events-msg`;
+    eventsValidateButton.addEventListener("click", () => {
+      const lines = eventsArea.value.split("\n").map((l) => l.trim()).filter((l) => l);
+      if (!lines.length) {
+        eventsMsg.textContent = "";
+        return;
+      }
+      eventsMsg.style.color = "";
+      eventsMsg.textContent = "Validating...";
+      Promise.all(lines.map((line) => Api.validateGlobalConstraint(line)))
+        .then((results) => {
+          const firstInvalid = results.findIndex((r) => !r.valid);
+          if (firstInvalid === -1) {
+            eventsMsg.style.color = "var(--make-high)";
+            eventsMsg.textContent = "✓ valid";
+          } else {
+            eventsMsg.style.color = "var(--red-suit)";
+            eventsMsg.textContent = `line ${firstInvalid + 1}: ${results[firstInvalid].error}`;
+          }
+        })
+        .catch((err) => {
+          eventsMsg.style.color = "var(--red-suit)";
+          eventsMsg.textContent = `couldn't validate: ${err.message}`;
+        });
+    });
+    eventsArea.addEventListener("input", () => {
+      eventsMsg.textContent = "";
+    });
+    eventsRow.append(eventsArea, eventsValidateButton, eventsMsg);
+    fieldset.appendChild(eventsRow);
+    clearEvents = () => {
+      eventsArea.value = "";
+      eventsMsg.textContent = "";
+    };
+
+    const eventResults = document.createElement("ul");
+    eventResults.className = "sim-seat-event-results";
+    eventResults.id = `${idPrefix}-event-results`;
+    fieldset.appendChild(eventResults);
+  }
+
+  container.appendChild(fieldset);
+}
+
 // Copies every field buildConstraintFields builds (plus known-cards) from
 // one box to another, keyed by their idPrefix -- e.g. the Opening Lead
 // tab's East/North boxes into the Defense tab's declarer/partner boxes.
@@ -803,9 +966,81 @@ const Api = (() => {
     }
   }
 
+  // Same polling shape/reasoning as pollOpeningLead, for Simulation mode's
+  // Generate step: onDone(sampleCount, warning, events). Generate itself
+  // never solves anything double-dummy (see domain/simulation.py's module
+  // docstring), so this is always fast -- the slow step is Analyze
+  // contracts, polled separately below.
+  async function pollSimulationGenerate(analysisId, jobId, onProgress, onDone, onError, shouldContinue) {
+    try {
+      const poll = async () => {
+        if (!shouldContinue()) return;
+        const resp = await fetch(`/api/simulation/${analysisId}/poll/${jobId}`);
+        if (!resp.ok) {
+          onError(new Error(`polling simulation generate failed (${resp.status})`));
+          return;
+        }
+        const body = await resp.json();
+        if (!shouldContinue()) return;
+        if (body.status === "sampling") {
+          onProgress(null, null);
+          setTimeout(poll, 120);
+        } else if (body.status === "running") {
+          onProgress(body.completed, body.total);
+          setTimeout(poll, 120);
+        } else if (body.status === "done") {
+          onDone(body.sample_count || 0, body.warning, body.events || [], body.global_events || [], body.attempts, body.elapsed_seconds);
+        } else if (body.status === "cancelled") {
+          // superseded by a later Generate call; quiet no-op
+        } else {
+          onError(new Error(body.message || "simulation generate failed"));
+        }
+      };
+      poll();
+    } catch (err) {
+      onError(err);
+    }
+  }
+
+  // Polls Simulation mode's Analyze contracts job: onDone(rows). The FIRST
+  // analyze call for a given analysis actually solves every generated
+  // deal's double-dummy table (status "solving"/"running", with progress --
+  // the genuinely slow step, deliberately deferred out of Generate, see
+  // domain/simulation.py); a LATER call (different contract rows, same
+  // analysis) reuses the cached tables server-side and finishes almost
+  // immediately, going through the same status shape either way.
+  async function pollAnalyzeContracts(analysisId, jobId, onProgress, onDone, onError, shouldContinue) {
+    try {
+      const poll = async () => {
+        if (!shouldContinue()) return;
+        const resp = await fetch(`/api/simulation/${analysisId}/analyze-poll/${jobId}`);
+        if (!resp.ok) {
+          onError(new Error(`polling contract analysis failed (${resp.status})`));
+          return;
+        }
+        const body = await resp.json();
+        if (!shouldContinue()) return;
+        if (body.status === "solving" || body.status === "running") {
+          onProgress(body.completed, body.total);
+          setTimeout(poll, 120);
+        } else if (body.status === "done") {
+          onDone(body.rows || []);
+        } else if (body.status === "cancelled") {
+          // superseded by a later Analyze contracts click; quiet no-op
+        } else {
+          onError(new Error(body.message || "contract analysis failed"));
+        }
+      };
+      poll();
+    } catch (err) {
+      onError(err);
+    }
+  }
+
   return {
     validateConstraint: (seat, text) =>
       request("POST", "/api/constraints/validate", { seat, text }),
+    validateGlobalConstraint: (text) => request("POST", "/api/constraints/validate-global", { text }),
 
     analyzeOpeningLead: (payload) => request("POST", "/api/opening-lead/analyze", payload),
     simulateMoreOpeningLead: (analysisId, maxAttempts) =>
@@ -863,6 +1098,14 @@ const Api = (() => {
         known_cards: knownCards,
         fixed_cards: fixedCards,
       }),
+
+    simulationGenerate: (payload) => request("POST", "/api/simulation/generate", payload),
+    simulationGenerateMore: (analysisId, payload) =>
+      request("POST", `/api/simulation/${analysisId}/generate-more`, payload),
+    pollSimulationGenerate,
+    startAnalyzeContracts: (analysisId, payload) =>
+      request("POST", `/api/simulation/${analysisId}/analyze-contracts`, payload),
+    pollAnalyzeContracts,
 
     checkForUpdate: () => request("GET", "/api/update/check"),
     installUpdate: (downloadUrl) => request("POST", "/api/update/install", { download_url: downloadUrl }),

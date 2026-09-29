@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from endplay.types import Player
 
 from backend.app.config import DEFAULT_NUM_SAMPLES
-from backend.app.domain.constraints import SeatConstraints
+from backend.app.domain.constraints import SeatConstraints, expand_global_constraint, validate_global_constraint
 from backend.app.domain.contract import Contract
 from backend.app.domain.errors import DomainError
 from backend.app.domain.game import Game, run_suggestions
@@ -267,6 +267,19 @@ def setup_game(request: GameSetupRequest) -> GameStateResponse:
     except ValueError as e:
         raise HTTPException(status_code=422, detail={"errors": [{"field": "known_cards", "message": str(e)}]})
 
+    expanded_global_constraints = ""
+    if request.global_constraints.strip():
+        error = validate_global_constraint(request.global_constraints, strain)
+        if error is not None:
+            raise HTTPException(
+                status_code=422, detail={"errors": [{"field": "global_constraints", "message": error}]}
+            )
+        # Expanded once here (not on every later suggestion computation) --
+        # every macro (balanced/stopper/keycards/etc.) already accepts an
+        # explicit seat as its own first argument, so the stored fragment is
+        # plain dealer syntax ready to hand straight to the sampler.
+        expanded_global_constraints = expand_global_constraint(request.global_constraints, strain)
+
     try:
         contract = Contract(level=request.level, denom=strain, declarer=declarer)
         game = Game.setup(
@@ -276,6 +289,7 @@ def setup_game(request: GameSetupRequest) -> GameStateResponse:
             constraints_by_seat=constraints_by_seat,
             known_cards_by_seat=known_cards_by_seat,
             num_samples=request.num_samples or DEFAULT_NUM_SAMPLES,
+            global_constraints=expanded_global_constraints,
         )
     except DomainError as e:
         raise HTTPException(status_code=422, detail={"errors": [{"field": "body", "message": str(e)}]})

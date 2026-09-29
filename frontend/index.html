@@ -28,7 +28,7 @@
 <header class="app-header">
   <h1>Bridge Engine</h1>
   <span class="app-version" id="app-version"></span>
-  <span class="subtitle" id="app-subtitle">Declaring helper</span>
+  <span class="subtitle" id="app-subtitle">Declaring analyzer</span>
   <div class="theme-toggle-wrap">
     <span class="theme-toggle-icon" aria-hidden="true">☀️</span>
     <button type="button" id="theme-toggle-button" class="theme-toggle-switch" role="switch" aria-checked="false" title="Switch to dark mode">
@@ -46,6 +46,7 @@
       <button type="button" class="mode-tab" data-tab="opening-lead" role="tab" aria-selected="false">Opening Lead</button>
       <button type="button" class="mode-tab" data-tab="defense" role="tab" aria-selected="false">Defense</button>
       <button type="button" class="mode-tab" data-tab="suit-combos" role="tab" aria-selected="false">Suit Combination</button>
+      <button type="button" class="mode-tab" data-tab="simulation" role="tab" aria-selected="false">Simulation</button>
     </div>
 
     <div class="tab-panel" id="declaring-tab-panel" data-tab-panel="declaring">
@@ -153,6 +154,8 @@
 
       </div>
 
+      <div id="global-constraints-container"></div>
+
       <details class="constraint-reference">
         <summary>Custom constraint syntax reference</summary>
         <div class="constraint-reference-body">
@@ -169,7 +172,7 @@
             <li><code>balanced</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order; also takes <code>(min, max)</code> to AND in an HCP range, e.g. <code>balanced(15, 17)</code></li>
             <li><code>semibalanced</code> (alias <code>semibal</code>) &mdash; 5422/6322 in any order; also takes <code>(min, max)</code> for an HCP range</li>
             <li><code>unbalanced</code> (alias <code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit; also takes <code>(min, max)</code> for an HCP range</li>
-            <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
+            <li><code>keycards</code> / <code>keycards(suit)</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
@@ -278,6 +281,8 @@
 
       </div>
 
+      <div id="ol-global-constraints-container"></div>
+
       <details class="constraint-reference">
         <summary>Custom constraint syntax reference</summary>
         <div class="constraint-reference-body">
@@ -294,7 +299,7 @@
             <li><code>balanced</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order; also takes <code>(min, max)</code> to AND in an HCP range, e.g. <code>balanced(15, 17)</code></li>
             <li><code>semibalanced</code> (alias <code>semibal</code>) &mdash; 5422/6322 in any order; also takes <code>(min, max)</code> for an HCP range</li>
             <li><code>unbalanced</code> (alias <code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit; also takes <code>(min, max)</code> for an HCP range</li>
-            <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
+            <li><code>keycards</code> / <code>keycards(suit)</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
@@ -482,6 +487,8 @@
 
       </div>
 
+      <div id="df-global-constraints-container"></div>
+
       <details class="constraint-reference">
         <summary>Custom constraint syntax reference</summary>
         <div class="constraint-reference-body">
@@ -498,7 +505,7 @@
             <li><code>balanced</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order; also takes <code>(min, max)</code> to AND in an HCP range, e.g. <code>balanced(15, 17)</code></li>
             <li><code>semibalanced</code> (alias <code>semibal</code>) &mdash; 5422/6322 in any order; also takes <code>(min, max)</code> for an HCP range</li>
             <li><code>unbalanced</code> (alias <code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit; also takes <code>(min, max)</code> for an HCP range</li>
-            <li><code>keycards</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
+            <li><code>keycards</code> / <code>keycards(suit)</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
             <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
             <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
             <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
@@ -622,6 +629,146 @@
         </div>
     </div>
     </div>
+
+    <div class="tab-panel" id="simulation-tab-panel" data-tab-panel="simulation" hidden>
+    <div class="simulation-content-wrapper">
+    <div class="simulation-content">
+
+      <div class="setup-grid sim-deal-gen-grid">
+        <div class="setup-side-actions">
+          <button type="button" id="sim-try-example-button" class="try-example-button">Try example</button>
+          <div class="setup-error" id="sim-setup-error"></div>
+          <button type="submit" form="simulation-generate-form" id="sim-generate-button">Generate deals</button>
+        </div>
+        <fieldset class="contract-fieldset">
+          <legend>Deal generation</legend>
+          <label>Sample size
+            <input type="number" id="sim-num-samples" value="500" min="10" max="5000" step="10">
+          </label>
+          <label>Max attempts
+            <input type="number" id="sim-max-attempts" value="10000000" min="1000" max="100000000" step="1000">
+          </label>
+        </fieldset>
+      </div>
+
+      <form id="simulation-generate-form">
+        <div class="constraints-row sim-constraints-grid">
+          <fieldset class="sim-seat-constraints" data-seat="N">
+            <legend>North constraints</legend>
+          </fieldset>
+          <fieldset class="sim-seat-constraints" data-seat="S">
+            <legend>South constraints</legend>
+          </fieldset>
+          <div class="sim-ns-ew-divider" aria-hidden="true"></div>
+          <fieldset class="sim-seat-constraints" data-seat="W">
+            <legend>West constraints</legend>
+          </fieldset>
+          <fieldset class="sim-seat-constraints" data-seat="E">
+            <legend>East constraints</legend>
+          </fieldset>
+          <div class="sim-ns-ew-divider" aria-hidden="true"></div>
+          <div id="sim-global-constraints-container"></div>
+        </div>
+
+        <details class="constraint-reference">
+          <summary>Custom constraint syntax reference</summary>
+          <div class="constraint-reference-body">
+            <ul>
+              <li><code>spades</code> / <code>hearts</code> / <code>diamonds</code> / <code>clubs</code> &mdash; suit length</li>
+              <li><code>hcp</code> / <code>hcp(suit)</code> &mdash; high card points, overall or in one suit</li>
+              <li><code>hcp_in_range(min, max)</code> / <code>hcp_in_range(suit, min, max)</code> &mdash; HCP between min and max, overall or in one suit; <code>hcp(min, max)</code> / <code>hcp(suit, min, max)</code> are shorthand aliases for the same thing</li>
+              <li><code>aces</code> / <code>kings</code> / <code>queens</code> / <code>jacks</code> / <code>tens</code> &mdash; count of that rank held</li>
+              <li><code>control</code> / <code>controls</code> &mdash; controls (A=2, K=1), optionally in one suit, e.g. <code>control(hearts)</code></li>
+              <li><code>loser</code> / <code>losers</code> &mdash; Losing Trick Count, optionally in one suit</li>
+              <li><code>top2</code>&ndash;<code>top5</code> &mdash; count among that many top ranks, optionally in one suit</li>
+              <li><code>hascard(card)</code> &mdash; either card order works, e.g. <code>hascard(SK)</code> or <code>hascard(KS)</code></li>
+              <li><code>shape(pattern)</code> &mdash; e.g. <code>4432</code> (exact spade-heart-diamond-club order), <code>any 4432</code> (any order), <code>any 1xxx</code> (a singleton somewhere); combine several with <code>+</code> (or) / <code>-</code> (exclude)</li>
+              <li><code>balanced</code> (alias <code>bal</code>) &mdash; 4333/4432/5332 in any order; also takes <code>(min, max)</code> to AND in an HCP range, e.g. <code>balanced(15, 17)</code></li>
+              <li><code>semibalanced</code> (alias <code>semibal</code>) &mdash; 5422/6322 in any order; also takes <code>(min, max)</code> for an HCP range</li>
+              <li><code>unbalanced</code> (alias <code>unbal</code>) &mdash; a singleton, a void, or 7222 in any suit; also takes <code>(min, max)</code> for an HCP range</li>
+              <li><code>keycards</code> / <code>keycards(suit)</code> &mdash; aces plus the king of trump (aces only at notrump)</li>
+              <li><code>stopper(suit)</code> &mdash; A+, Kx+, Qxx+, or JTxx+ in that suit</li>
+              <li><code>weaktwo(suit)</code> (alias <code>weak2</code>) &mdash; a weak two: a 6-card suit, 5&ndash;10 HCP by default (or pass <code>(suit, min, max)</code> for a different range), at least 2 HCP in that suit, and no other 4+-card major</li>
+              <li><code>takeout(suit)</code> &mdash; a takeout double of that suit: 12+ HCP by default (or pass <code>(suit, min_hcp)</code>), a doubleton or fewer in the doubled suit, 3&ndash;5 cards in each other suit, and each major capped at 4</li>
+              <li><code>odd(suit)</code> / <code>even(suit)</code> &mdash; true if the original number of cards held in that suit is odd, or even</li>
+              <li><code>highest(card)</code> (aliases <code>first</code>, <code>1st</code>) / <code>lowest(card)</code> &mdash; true if the card is the highest, or lowest, held in its suit</li>
+              <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
+              <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
+              <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
+              <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
+            </ul>
+            <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
+            <p><strong>Examples</strong>:</p>
+            <ul>
+              <li><code>not(bal(15,17))</code> &mdash; not a balanced 15&ndash;17 count</li>
+              <li><code>hearts>=5 and control(hearts)>=3</code> &mdash; a 5+-card heart suit with strong control there</li>
+              <li><code>stopper(clubs) and stopper(diamonds)</code> &mdash; a stopper in both minors</li>
+              <li><code>hcp>=16 ? shape(any 4432) : shape(any 5332)</code> &mdash; 4432 shape if strong (16+ HCP), 5332 otherwise</li>
+            </ul>
+          </div>
+        </details>
+      </form>
+
+      <div class="progress-panel" id="sim-progress-panel" hidden>
+        <div class="progress-label" id="sim-progress-label">Simulating...</div>
+        <div class="progress-track"><div class="progress-fill" id="sim-progress-fill"></div></div>
+      </div>
+
+      <div class="warning-banner" id="sim-warning" hidden></div>
+
+      <div class="simulation-pane sim-events-pane" id="sim-generate-results" hidden>
+        <span id="sim-sample-count-label"></span>
+        <button type="button" id="sim-more-button" class="examples-button">Simulate more</button>
+      </div>
+
+      <div class="setup-grid sim-analyze-grid">
+        <div class="setup-side-actions">
+          <div class="setup-error" id="sim-analyze-error"></div>
+          <button type="button" id="sim-analyze-button" disabled>Analyze contracts</button>
+        </div>
+
+        <div class="simulation-pane simulation-analyze-pane">
+          <div class="sim-analyze-hint" id="sim-analyze-hint">Generate deals first.</div>
+          <table class="ol-results-table sim-contracts-table" id="sim-contracts-table">
+            <thead>
+              <tr>
+                <th>Level</th><th>Strain</th><th>Dbl</th><th>Declarer</th>
+                <th>Tricks</th><th>Score</th><th>Make</th><th>MP</th><th>IMP</th>
+              </tr>
+            </thead>
+            <tbody id="sim-contract-rows"></tbody>
+          </table>
+          <div class="field">
+            <span class="field-label">Vulnerability</span>
+            <div class="custom-select" id="sim-vul-select">
+              <button type="button" class="custom-select-trigger" id="sim-vul-trigger"
+                      aria-haspopup="listbox" aria-expanded="false">Neither</button>
+              <ul class="custom-select-list" id="sim-vul-list" role="listbox" hidden>
+                <li role="option" data-value="none" aria-selected="true">Neither</li>
+                <li role="option" data-value="ns">NS</li>
+                <li role="option" data-value="ew">EW</li>
+                <li role="option" data-value="both">Both</li>
+              </ul>
+            </div>
+            <select id="sim-vul" hidden tabindex="-1" aria-hidden="true">
+              <option value="none" selected>Neither</option>
+              <option value="ns">NS</option>
+              <option value="ew">EW</option>
+              <option value="both">Both</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="progress-panel" id="sim-analyze-progress-panel" hidden>
+        <div class="progress-label" id="sim-analyze-progress-label">Solving deals...</div>
+        <div class="progress-track"><div class="progress-fill" id="sim-analyze-progress-fill"></div></div>
+      </div>
+
+    </div>
+    </div>
+  </div>
+
   </section>
 
   <section id="table-view" hidden>
@@ -746,6 +893,7 @@
 <script src="/static/js/defense.js"></script>
 <script src="/static/js/suit_combo_engine.js"></script>
 <script src="/static/js/suit_combo_tab.js"></script>
+<script src="/static/js/simulation.js"></script>
 <script src="/static/js/update.js"></script>
 </body>
 </html>

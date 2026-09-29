@@ -10,7 +10,8 @@ from __future__ import annotations
 from typing import Optional
 
 from pydantic import BaseModel, Field
-from endplay.types import Card, Denom, Player, Rank
+from endplay.types import Card, Denom, Penalty, Player, Rank, Vul
+
 
 _SUIT_TO_DENOM = {"S": Denom.spades, "H": Denom.hearts, "D": Denom.diamonds, "C": Denom.clubs}
 _DENOM_TO_SUIT = {v: k for k, v in _SUIT_TO_DENOM.items()}
@@ -68,6 +69,34 @@ def suit_to_str(denom: Denom) -> str:
     return _DENOM_TO_SUIT[denom]
 
 
+_PENALTY_TO_STR = {Penalty.passed: "", Penalty.doubled: "x", Penalty.redoubled: "xx"}
+_STR_TO_PENALTY = {v: k for k, v in _PENALTY_TO_STR.items()}
+
+
+def penalty_to_str(penalty: Penalty) -> str:
+    return _PENALTY_TO_STR[penalty]
+
+
+def str_to_penalty(s: str) -> Penalty:
+    if s not in _STR_TO_PENALTY:
+        raise ValueError(f"invalid doubled-state {s!r}; expected one of ''/'x'/'xx'")
+    return _STR_TO_PENALTY[s]
+
+
+_VUL_TO_STR = {Vul.none: "none", Vul.ns: "ns", Vul.ew: "ew", Vul.both: "both"}
+_STR_TO_VUL = {v: k for k, v in _VUL_TO_STR.items()}
+
+
+def vul_to_str(vul: Vul) -> str:
+    return _VUL_TO_STR[vul]
+
+
+def str_to_vul(s: str) -> Vul:
+    if s not in _STR_TO_VUL:
+        raise ValueError(f"invalid vulnerability {s!r}; expected one of 'none'/'ns'/'ew'/'both'")
+    return _STR_TO_VUL[s]
+
+
 # --- Request models ---
 
 
@@ -114,6 +143,11 @@ class GameSetupRequest(BaseModel):
     constraints: dict[str, SeatConstraintsModel] = Field(default_factory=dict)
     known_cards: dict[str, list[str]] = Field(default_factory=dict)
     num_samples: int = Field(500, ge=1, le=5000)
+    # A single raw dealer-syntax fragment spanning multiple seats at once,
+    # e.g. "hcp(north)+hcp(south)==28" -- see constraints.
+    # validate_global_constraint for why every term must already name its
+    # own seat explicitly (there's no single implicit seat here).
+    global_constraints: str = ""
 
 
 class OpeningLeadAnalyzeRequest(BaseModel):
@@ -131,6 +165,7 @@ class OpeningLeadAnalyzeRequest(BaseModel):
     east_known_cards: list[str] = Field(default_factory=list)
     west_known_cards: list[str] = Field(default_factory=list)
     num_samples: int = Field(1000, ge=1, le=5000)
+    global_constraints: str = ""
 
 
 class OpeningLeadSimulateMoreRequest(BaseModel):
@@ -200,6 +235,49 @@ class GenerateExamplesRequest(BaseModel):
     fixed_cards: dict[str, list[str]] = Field(default_factory=dict)
 
 
+class SimulationMoreRequest(BaseModel):
+    """"Simulate more": batch size/attempt budget for the extra deals;
+    omitted fields reuse the original Generate's values."""
+
+    num_samples: Optional[int] = Field(None, ge=1, le=5000)
+    max_attempts: Optional[int] = Field(None, ge=1_000, le=100_000_000)
+
+
+class SimulationSetupRequest(BaseModel):
+    """All four seats are settable here, unlike every other mode's
+    fixed-seat setup -- this mode isn't anchored to any one hand."""
+
+    known_cards: dict[str, list[str]] = Field(default_factory=dict)
+    constraints: dict[str, SeatConstraintsModel] = Field(default_factory=dict)
+    # Keyed by seat char; each entry is a list of raw expression lines
+    # (e.g. "spades", "spades>=5") evaluated post-generation for that
+    # seat, never as a sampling filter -- see domain/simulation.py.
+    events: dict[str, list[str]] = Field(default_factory=dict)
+    num_samples: int = Field(500, ge=1, le=5000)
+    max_attempts: int = Field(10_000_000, ge=1_000, le=100_000_000)
+    # A single raw dealer-syntax fragment spanning multiple seats at once,
+    # e.g. "hcp(north)+hcp(south)==28" -- see constraints.
+    # validate_global_constraint.
+    global_constraints: str = ""
+    # Like `events`, but for expressions spanning multiple seats at once
+    # (e.g. "hcp(north)+hcp(south)"), evaluated post-generation the same way.
+    global_events: list[str] = Field(default_factory=list)
+
+
+class ContractSpecModel(BaseModel):
+    # 0 means a passout (PASS) -- strain/declarer are meaningless for it
+    # and the frontend disables/blanks them, so both are optional here.
+    level: int = Field(ge=0, le=7)
+    strain: Optional[str] = None
+    doubled: str = ""  # ""/"x"/"xx"
+    declarer: Optional[str] = None
+
+
+class ContractAnalysisRequest(BaseModel):
+    contracts: list[ContractSpecModel] = Field(..., min_length=1, max_length=6)
+    vulnerability: str = "none"  # "none"/"ns"/"ew"/"both"
+
+
 class GenerateExamplesResponse(BaseModel):
     hands: list[str] = Field(default_factory=list)  # PBN shorthand, e.g. "AKQJ.T987.654.32"
     warning: Optional[str] = None
@@ -211,6 +289,10 @@ class GenerateExamplesResponse(BaseModel):
 class ConstraintValidateResponse(BaseModel):
     valid: bool
     error: Optional[str] = None
+
+
+class GlobalConstraintValidateRequest(BaseModel):
+    text: str
 
 
 class GameStateResponse(BaseModel):

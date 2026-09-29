@@ -17,6 +17,13 @@ plus a standalone suit-combination analyzer.
 - **Defense** — you hold South and defend against a declarer to your
   left or right; dummy is tabled and visible, partner and declarer's
   remaining cards are inferred the same way as Declaring mode.
+- **Simulation** — a Monte Carlo tool with constraints on all four hands
+  plus cross-seat "global" constraints (e.g. `hcp(north)+hcp(south)>=28`).
+  Generate a batch of deals once (as many more as you like with
+  "Simulate more"), report your own per-hand or global "events" over them,
+  then compare up to six contracts on that same batch — average tricks,
+  score, make rate, IMPs and matchpoints, with vulnerability and doubled/
+  redoubled scoring.
 - **Suit Combos** — a standalone suit-combination analyzer: enter what
   the two hands hold in one suit and see every meaningfully-different
   line (not just the single best one), each with its expected tricks and

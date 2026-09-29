@@ -284,7 +284,8 @@ fieldset {
 .contract-fieldset,
 .seat-constraints,
 .ol-seat-constraints,
-.df-seat-constraints {
+.df-seat-constraints,
+.sim-seat-constraints {
   width: var(--seat-box-width);
   flex-shrink: 0;
 }
@@ -310,6 +311,20 @@ legend {
    width/centering) comes from the shared rule above; just the spacing
    below the row it follows is specific to this one. */
 .constraints-row { margin-top: 16px; }
+
+/* "Global constraints" (a cross-seat expression, e.g. hcp(north)+hcp
+   (south)==28) sits centered below whichever seat-boxes row precedes it,
+   in all four modes that have one. Deliberately narrower than the row
+   above it -- a single textarea reads better at a moderate width than
+   stretched edge-to-edge. */
+.global-constraints-fieldset {
+  width: 100%;
+  max-width: 640px;
+  margin: 16px auto 0;
+}
+.global-constraints-fieldset textarea { min-height: 72px; resize: vertical; }
+.global-constraints-fieldset .hint { margin: 4px 0 8px; }
+.global-constraints-fieldset .validate-button { margin-top: 6px; }
 
 .copy-from-opening-lead-row {
   display: flex;
@@ -371,11 +386,27 @@ legend {
   cursor: pointer;
 }
 .custom-select-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.custom-select-trigger:disabled { opacity: var(--dim-opacity); cursor: default; }
 .custom-select-list {
   position: absolute;
   top: 100%;
   left: 0;
   right: 0;
+  /* `left:0;right:0` alone stretches this to the TRIGGER's own width (its
+     containing block, since the trigger is what actually sizes .custom-
+     select) -- fine when every option is about as wide as the trigger,
+     but confirmed directly this breaks once one option is much wider than
+     the currently-selected one showing on the trigger (e.g. Simulation
+     mode's "PASS" level next to single-digit "1"-"7", or "No Trump" next
+     to a lone suit symbol elsewhere): the list box itself stayed as
+     narrow as the trigger, so the wide option's text rendered past its
+     own box's right edge, and text-align:center then centered it within
+     that too-narrow invisible box instead of the text's own visible
+     width -- reading as "left-aligned" at a glance. width:max-content
+     (with min-width:100% so it never shrinks narrower than the trigger)
+     makes the list size to its own widest option instead. */
+  width: max-content;
+  min-width: 100%;
   z-index: 20;
   margin: 2px 0 0;
   padding: 4px 0;
@@ -388,6 +419,16 @@ legend {
 .custom-select-list li {
   padding: 6px 10px;
   cursor: pointer;
+}
+/* Opens upward instead of down when the list would otherwise extend past
+   the bottom of the viewport (see initCustomSelect in api.js, which
+   toggles this class right after unhiding the list, based on its actual
+   measured position -- most noticeable on Simulation mode's later
+   contract-table rows, but applies to every custom-select on the page). */
+.custom-select-list-upward {
+  top: auto;
+  bottom: 100%;
+  margin: 0 0 2px;
 }
 /* Hover/focus only ever changes the background -- never the text color,
    which stays each option's own suit color at all times. */
@@ -492,6 +533,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
   font-size: 0.85rem;
   line-height: 1.1em;
   min-height: 1.1em;
+  /* A long, unbroken error string (e.g. a parser message quoting the
+     offending text verbatim) has no natural space to wrap at, and without
+     this would force its fixed-width container (a seat-constraints box)
+     wider than intended instead of wrapping -- confirmed directly this
+     stretched the whole box sideways. */
+  overflow-wrap: break-word;
 }
 
 .seat-constraints { grid-column: span 1; }
@@ -586,8 +633,13 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .example-cell { white-space: nowrap; font-weight: 700; }
 .example-hcp { color: var(--muted); font-weight: 600; }
 
+/* At least 3 lines tall (~19px/line + 12px padding) -- per feedback, the
+   previous 2-line-ish height made a multi-clause constraint or a couple of
+   events feel cramped immediately. */
 .free-text-row { margin-top: 10px; }
-.free-text-row textarea { min-height: 48px; resize: vertical; }
+.free-text-row textarea { min-height: 72px; resize: vertical; }
+.sim-events-row { margin-top: 10px; }
+.sim-events-row textarea { min-height: 72px; resize: vertical; }
 .validate-button {
   margin-top: 4px;
   padding: 4px 12px;
@@ -1544,7 +1596,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 /* North has no side column to open into -- opens downward, centered under
    the button, same reasoning as the odds/record panels above. */
 #seat-north .edit-info-panel { top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; }
-.edit-info-panel .free-text-row textarea { min-height: 40px; resize: vertical; margin-bottom: 8px; }
+.edit-info-panel .free-text-row textarea { min-height: 72px; resize: vertical; margin-bottom: 8px; }
 .known-cards-row {
   display: flex;
   gap: 8px;
@@ -1653,7 +1705,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
 
 /* --- Opening-lead results table --- */
 
-#ol-analyze-button, #df-start-button {
+#ol-analyze-button, #df-start-button, #sim-generate-button, #sim-analyze-button {
   padding: 10px 20px;
   font-size: 1rem;
   font-weight: 600;
@@ -1663,8 +1715,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border-radius: 6px;
   cursor: pointer;
 }
-#ol-analyze-button:hover, #df-start-button:hover { filter: brightness(1.08); }
-#ol-analyze-button:disabled, #df-start-button:disabled { opacity: 0.6; cursor: default; }
+#ol-analyze-button:hover, #df-start-button:hover, #sim-generate-button:hover, #sim-analyze-button:hover { filter: brightness(1.08); }
+#ol-analyze-button:disabled, #df-start-button:disabled, #sim-generate-button:disabled, #sim-analyze-button:disabled { opacity: 0.6; cursor: default; }
 
 #ol-simulate-more-button {
   padding: 4px 10px;
@@ -1986,3 +2038,115 @@ input[type="checkbox"] { accent-color: var(--accent); }
   border-radius: 4px;
   background: var(--bg);
 }
+
+/* --- Simulation mode --- */
+
+/* Single-column, top-to-bottom layout: deal-generation settings, then
+   constraints, then event results, then contract analysis.
+   #setup-view caps at 1120px (UI_REQUIREMENTS.md #9), which isn't enough
+   for the constraints row's 4 full-width seat boxes (N, S, a divider, E,
+   W) side by side -- same full-bleed technique as .sc-compass-wrapper
+   (Suit Combos) to escape that cap: width:100vw + left:50%/margin-left:
+   -50vw breaks out to the viewport's own width regardless of any
+   ancestor's max-width, then a capped, centered max-width on the content
+   itself (not the wrapper) keeps it from stretching edge-to-edge on a
+   wide monitor. */
+.simulation-content-wrapper {
+  width: 100vw;
+  position: relative;
+  left: 50%;
+  margin-left: -50vw;
+}
+.simulation-content {
+  max-width: 1900px;
+  margin: 0 auto;
+  padding: 0 16px;
+  /* The level/strain/doubled/declarer and vulnerability dropdowns always
+     open downward in this tab (never flip upward, unlike the rest of the
+     app -- see initCustomSelect's forceDown option), so the page itself
+     needs enough room below the last contract row for the tallest of
+     them (Level: blank/1-7/PASS = 9 options) to never need clipping or a
+     scroll to reach. ~9 * 30px per option + list padding, plus slack. */
+  padding-bottom: 320px;
+}
+
+.simulation-pane {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+.simulation-pane h3 { margin-top: 0; }
+
+.sim-deal-gen-grid { margin-bottom: 20px; }
+
+/* The Analyze pane is a single box (not a 4-box row), so it's in no
+   danger of the same clipping -- its own .setup-grid keeps Declaring's
+   sidebar-to-the-left treatment for "Analyze contracts". */
+.sim-analyze-grid { margin-top: 16px; }
+
+/* North, South, |, West, East, |, Global constraints -- five boxes in ONE
+   row that must never wrap (Global constraints belongs to the right of East,
+   not under North), which at the standard 350px box width needs ~1900px of
+   viewport. So instead of wrapping, the boxes shrink with the viewport:
+   350px on a wide screen, down to a 230px floor (below which the page
+   scrolls sideways rather than cramming the fields any further). The 200px
+   is the row's non-box width (content padding, gaps, dividers, scrollbar). */
+.sim-constraints-grid {
+  --sim-box-width: clamp(230px, calc((100vw - 200px) / 5), var(--seat-box-width));
+  margin-bottom: 16px;
+  flex-wrap: nowrap;
+}
+.sim-seat-constraints { width: var(--sim-box-width); }
+
+/* Visually splits the N-S partnership's two boxes from E-W's, matching
+   the row order (N, S, divider, E, W). Uses --accent (not --border) and
+   4px -- the original 2px/--border version read as too faint to notice
+   at a glance, per feedback. align-self:stretch (the flex row's own
+   default `align-items`, restated explicitly since it's load-bearing)
+   makes it span whichever seat box in the row is tallest, since the
+   boxes' own heights vary with how many optional constraint rows
+   (HCP-in-suit, shapes, etc.) have been added. */
+.sim-ns-ew-divider {
+  flex: 0 0 4px; /* nowrap row -- must not shrink to nothing */
+  align-self: stretch;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+/* Global Constraints sits as the last item in the SAME row as the seat
+   boxes here (per feedback, to the right of East, with its own divider),
+   unlike the other three modes' standalone-centered placement below their
+   own constraints row -- so it needs the row's fixed seat-box width and
+   none of .global-constraints-fieldset's own auto-centering margin/max-
+   width, which would otherwise fight the flex row for layout. */
+.sim-constraints-grid .global-constraints-fieldset {
+  width: var(--sim-box-width);
+  max-width: none;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.sim-events-pane { margin-top: 20px; margin-bottom: 16px; }
+.sim-seat-event-results { margin-top: 12px; font-size: 0.85rem; }
+.sim-seat-event-results:empty { display: none; }
+.sim-seat-event-results li { padding: 2px 0; list-style: none; }
+
+.sim-analyze-hint { color: var(--muted); font-size: 0.9rem; margin-bottom: 10px; }
+
+.sim-contracts-table td { padding: 4px 8px; }
+.sim-contracts-table .custom-select { width: auto; min-width: 48px; }
+.sim-contracts-table .sim-level-select { min-width: 60px; }
+.sim-contracts-table .custom-select-trigger { text-align: center; }
+.sim-contracts-table .custom-select-list li { text-align: center; }
+.sim-result-cell { font-weight: 600; min-width: 48px; }
+/* Light-gray zebra striping, alternating from the second row -- makes a
+   6-row table easier to scan across without needing gridlines on every
+   cell. var(--bg) is the same subtle off-panel tone already used for
+   .ol-results-table's own header row. */
+.sim-contracts-table tbody tr:nth-child(even) { background: var(--bg); }
+/* Tricks/Score cells carry a hover breakdown (see simulation.js) -- same
+   hoverable-cell treatment as Opening Lead's own .ol-set-cell. */
+.sim-hoverable-cell { position: relative; cursor: default; }
+
+#sim-analyze-button { margin-top: 12px; }

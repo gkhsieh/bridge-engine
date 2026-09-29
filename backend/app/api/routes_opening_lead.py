@@ -14,6 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from endplay.types import Deal, Player
 
+from backend.app.domain.constraints import expand_global_constraint, validate_global_constraint
 from backend.app.domain.errors import DomainError
 from backend.app.domain.opening_lead import (
     OpeningLeadRequest,
@@ -392,6 +393,15 @@ def analyze(request: OpeningLeadAnalyzeRequest) -> dict:
             )
         seen |= cards
 
+    expanded_global_constraints = ""
+    if request.global_constraints.strip():
+        error = validate_global_constraint(request.global_constraints, strain)
+        if error is not None:
+            raise HTTPException(
+                status_code=422, detail={"errors": [{"field": "global_constraints", "message": error}]}
+            )
+        expanded_global_constraints = expand_global_constraint(request.global_constraints, strain)
+
     lead_request = build_opening_lead_request(
         south_hand=request.south_hand,
         trump=strain,
@@ -403,6 +413,7 @@ def analyze(request: OpeningLeadAnalyzeRequest) -> dict:
         north_known_cards=north_known,
         east_known_cards=east_known,
         west_known_cards=west_known,
+        global_constraints=expanded_global_constraints,
     )
 
     analysis_id = uuid.uuid4().hex

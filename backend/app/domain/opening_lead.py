@@ -190,11 +190,13 @@ def build_opening_lead_request(
     east_known_cards: Iterable[Card] = (),
     west_known_cards: Iterable[Card] = (),
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    global_constraints: str = "",
 ) -> OpeningLeadRequest:
     fragments = tuple(
         north_constraints.compile(Player.north, trump)
         + east_constraints.compile(Player.east, trump)
         + west_constraints.compile(Player.west, trump)
+        + ([global_constraints] if global_constraints.strip() else [])
     )
     return OpeningLeadRequest(
         south_hand=south_hand,

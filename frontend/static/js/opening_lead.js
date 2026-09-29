@@ -118,6 +118,8 @@ document.querySelectorAll(".ol-seat-constraints").forEach((fieldset) => {
   fieldset.appendChild(examplesResult);
 });
 
+buildGlobalConstraintsBox(document.getElementById("ol-global-constraints-container"), "ol-global-constraints");
+
 let currentAnalysisId = null;
 let currentJobId = null;
 
@@ -711,6 +713,7 @@ document.getElementById("opening-lead-form").addEventListener("submit", (e) => {
     east_known_cards: [...eKnownResult.cards],
     west_known_cards: [...wKnownResult.cards],
     num_samples: intOrDefault(document.getElementById("ol-num-samples").value, 1000),
+    global_constraints: document.getElementById("ol-global-constraints").value,
   };
 
   document.getElementById("ol-results").hidden = true;
@@ -743,4 +746,6 @@ document.getElementById("ol-try-example-button").addEventListener("click", () =>
   document.getElementById("olw-freetext").value =
     "(bal(10,15) or semibal(10,15)) and not(shape(any 6xxx) and hcp>=12) and ((hearts<4 and spades<4) or shape(any 4333))";
   document.getElementById("ole-freetext").value = "bal(15,17)";
+  document.getElementById("ol-global-constraints").value = "";
+  document.getElementById("ol-global-constraints-msg").textContent = "";
 });

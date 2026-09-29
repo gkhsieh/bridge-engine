@@ -131,6 +131,8 @@ document.querySelectorAll(".df-seat-constraints").forEach((fieldset) => {
   fieldset.appendChild(examplesResult);
 });
 
+buildGlobalConstraintsBox(document.getElementById("df-global-constraints-container"), "df-global-constraints");
+
 // Accepts a single card in either order ("DK" or "KD") and returns the
 // canonical suit-then-rank wire format ("DK") this app uses everywhere
 // else (renderCardElement, parseHandShorthand's own output, etc.), or an
@@ -317,6 +319,7 @@ function dfSnapshotSetupFields() {
     snapshot[`${idPrefix}-exclude-shapes`] = document.getElementById(`${idPrefix}-exclude-shapes`).value;
     snapshot[`${idPrefix}-freetext`] = document.getElementById(`${idPrefix}-freetext`).value;
   });
+  snapshot.global_constraints = document.getElementById("df-global-constraints").value;
   return snapshot;
 }
 
@@ -425,6 +428,7 @@ document.getElementById("defense-form").addEventListener("submit", (e) => {
     num_samples: intOrDefault(document.getElementById("df-num-samples").value, 1000),
     constraints: { [declarer]: readConstraintFields("dfd"), N: readConstraintFields("dfn") },
     known_cards: { [declarer]: [...declarerKnownResult.cards], N: [...northKnownResult.cards] },
+    global_constraints: document.getElementById("df-global-constraints").value,
   };
 
   const exampleTabName = dfPendingExampleTabName;
@@ -484,6 +488,8 @@ document.getElementById("df-try-example-button").addEventListener("click", () =>
   document.getElementById("df-opening-lead").dispatchEvent(new Event("change", { bubbles: true }));
 
   document.getElementById("dfd-freetext").value = "bal(15,17)";
+  document.getElementById("df-global-constraints").value = "";
+  document.getElementById("df-global-constraints-msg").textContent = "";
   dfPendingExampleTabName = "Merrimac coup";
   // Highlight by set chance for this scenario specifically -- without
   // overwriting whatever criterion the user has actually chosen as their

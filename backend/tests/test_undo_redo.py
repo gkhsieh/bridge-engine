@@ -299,6 +299,38 @@ def test_run_suggestions_stops_immediately_if_already_cancelled():
     assert items == [("cancelled", None)]
 
 
+def test_build_suggestions_request_includes_global_constraints_fragment():
+    game = Game.setup(
+        contract=Contract(level=1, denom=Denom.spades),
+        hands={Player.north: NORTH_HAND, Player.south: SOUTH_HAND},
+        on_lead=Player.north,
+        constraints_by_seat={Player.east: SeatConstraints(), Player.west: SeatConstraints()},
+        num_samples=5,
+        global_constraints="hcp(east)+hcp(west)==20",
+    )
+    request = game.build_suggestions_request()
+    assert "hcp(east)+hcp(west)==20" in request.fragments
+
+
+def test_build_suggestions_request_omits_empty_global_constraints():
+    game = new_game()  # global_constraints defaults to ""
+    request = game.build_suggestions_request()
+    assert "" not in request.fragments
+
+
+def test_clone_preserves_global_constraints():
+    game = Game.setup(
+        contract=Contract(level=1, denom=Denom.spades),
+        hands={Player.north: NORTH_HAND, Player.south: SOUTH_HAND},
+        on_lead=Player.north,
+        constraints_by_seat={Player.east: SeatConstraints(), Player.west: SeatConstraints()},
+        num_samples=5,
+        global_constraints="hcp(east)+hcp(west)==20",
+    )
+    cloned = game.clone()
+    assert cloned.global_constraints == "hcp(east)+hcp(west)==20"
+
+
 def test_run_suggestions_stops_after_cancel_event_set_mid_run():
     # Regression test: two suggestion jobs running at once used to both call
     # into the (not thread-safe) native DDS library concurrently, corrupting

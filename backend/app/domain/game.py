@@ -136,6 +136,13 @@ class Game:
     trick_state: TrickState
     # Keyed by the two unknown seats (trick_state.unknown_seats).
     constraints_by_seat: dict[Player, SeatConstraints] = field(default_factory=dict)
+    # A single raw dealer-syntax fragment spanning multiple seats at once
+    # (e.g. "hcp(north)+hcp(south)==28"), set once at setup and never edited
+    # mid-hand -- unlike constraints_by_seat, every term in this string must
+    # already name its own seat explicitly (see constraints.
+    # validate_global_constraint), since there's no single implicit seat a
+    # cross-seat expression could default to.
+    global_constraints: str = ""
     # Seats the live suggestion engine runs for -- i.e. the seats the user
     # actually chooses cards for with help. Equals known_seats in declaring
     # mode (declarer plays both their own hand and dummy's); just (south,)
@@ -170,6 +177,7 @@ class Game:
         constraints_by_seat: dict[Player, SeatConstraints] | None = None,
         known_cards_by_seat: dict[Player, list[Card]] | None = None,
         num_samples: int = DEFAULT_NUM_SAMPLES,
+        global_constraints: str = "",
     ) -> "Game":
         """`hands` must have exactly two entries, for whichever two seats
         are known -- South plus dummy (contract.declarer.partner). In
@@ -192,6 +200,7 @@ class Game:
         return cls(
             trick_state=trick_state,
             constraints_by_seat=dict(constraints_by_seat or {}),
+            global_constraints=global_constraints,
             suggestible_seats=suggestible_seats,
             num_samples=num_samples,
         )
@@ -372,6 +381,7 @@ class Game:
         cloned = Game(
             trick_state=self.trick_state.copy(),
             constraints_by_seat=dict(self.constraints_by_seat),
+            global_constraints=self.global_constraints,
             suggestible_seats=self.suggestible_seats,
             num_samples=self.num_samples,
             tricks_needed_override=self.tricks_needed_override,
@@ -403,6 +413,8 @@ class Game:
             for seat, constraints in self.constraints_by_seat.items()
             for fragment in constraints.compile(seat, trump)
         )
+        if self.global_constraints.strip():
+            fragments = fragments + (self.global_constraints,)
         unknown_seats = self.trick_state.unknown_seats
         cards_played = tuple(card for _, card in self.trick_state.play_history)
         played_by_seat = {

@@ -77,6 +77,21 @@ def test_analyze_rejects_a_hand_with_the_wrong_card_count():
     assert resp.status_code == 422
 
 
+def test_analyze_rejects_invalid_global_constraints():
+    resp = client.post("/api/opening-lead/analyze", json=_base_payload(global_constraints="this is not valid((("))
+    assert resp.status_code == 422
+    assert "global_constraints" in str(resp.json()["detail"])
+
+
+def test_analyze_accepts_a_valid_global_constraint():
+    resp = client.post(
+        "/api/opening-lead/analyze", json=_base_payload(global_constraints="hcp(north)+hcp(west)==20")
+    )
+    assert resp.status_code == 200, resp.text
+    result = _poll_until_done(resp.json()["analysis_id"], resp.json()["job_id"])
+    assert result["status"] == "done"
+
+
 def test_simulate_more_accumulates_into_the_same_analysis():
     resp = client.post("/api/opening-lead/analyze", json=_base_payload())
     analysis_id = resp.json()["analysis_id"]

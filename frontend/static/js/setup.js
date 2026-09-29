@@ -122,6 +122,8 @@ document.querySelectorAll(".seat-constraints").forEach((fieldset) => {
   fieldset.appendChild(examplesResult);
 });
 
+buildGlobalConstraintsBox(document.getElementById("global-constraints-container"), "global-constraints");
+
 // Captures every setup-form field's raw current value (not the parsed
 // payload shape -- this is purely for equality comparison, so raw strings/
 // booleans are simpler and avoid choking on a field mid-edit that wouldn't
@@ -161,6 +163,7 @@ function snapshotSetupFields() {
     snapshot[`${idPrefix}-exclude-shapes`] = document.getElementById(`${idPrefix}-exclude-shapes`).value;
     snapshot[`${idPrefix}-freetext`] = document.getElementById(`${idPrefix}-freetext`).value;
   });
+  snapshot.global_constraints = document.getElementById("global-constraints").value;
   return snapshot;
 }
 
@@ -259,6 +262,7 @@ document.getElementById("setup-form").addEventListener("submit", (e) => {
     num_samples: intOrDefault(document.getElementById("num-samples").value, 1000),
     constraints: { E: readConstraintFields("e"), W: readConstraintFields("w") },
     known_cards: { E: [...eastKnownResult.cards], W: [...westKnownResult.cards] },
+    global_constraints: document.getElementById("global-constraints").value,
   };
 
   const example = pendingExample;
@@ -296,6 +300,8 @@ document.getElementById("try-example-button").addEventListener("click", () => {
     "not(spades>=5 and hcp>=8 or weak2(spades) or takeout(hearts) or balanced(15,18) and stopper(hearts))";
   document.getElementById("w-known-cards").value = "..JT.";
   document.getElementById("e-known-cards").value = "..AK.";
+  document.getElementById("global-constraints").value = "";
+  document.getElementById("global-constraints-msg").textContent = "";
   pendingExample = { tabName: "Bridge Master 3-A5", leadSeat: "W", leadCard: "DJ" };
   // Highlight by make chance for this scenario specifically -- the whole
   // point of a "find the line" example -- without overwriting whatever

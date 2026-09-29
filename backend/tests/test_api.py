@@ -55,6 +55,15 @@ def test_validate_constraint_endpoint_rejects_broken_syntax():
     assert body["error"]
 
 
+def test_validate_constraint_endpoint_allows_south():
+    # South is never constrained in Declaring/Opening Lead/Defense (it's
+    # always the real, typed-in hand there), but Simulation mode's own
+    # South box needs its "Validate" button to work like every other seat's.
+    resp = client.post("/api/constraints/validate", json={"seat": "S", "text": "balanced(15,17)"})
+    assert resp.status_code == 200
+    assert resp.json() == {"valid": True, "error": None}
+
+
 def test_generate_examples_returns_hands_matching_constraints():
     resp = client.post(
         "/api/constraints/examples",
@@ -158,12 +167,16 @@ def test_generate_examples_warns_when_none_found():
     assert body["warning"] is not None
 
 
-def test_generate_examples_rejects_south():
-    # South is always the fully-known real hand (declaring mode's declarer,
-    # or the opening-lead solver's known leader) -- never a seat you'd
-    # preview constraint-driven examples for.
+def test_generate_examples_allows_south():
+    # South is always the fully-known real hand in Declaring/Opening Lead/
+    # Defense (never constrained, so those modes never call this for it),
+    # but this endpoint itself is fully seat-agnostic -- Simulation mode has
+    # no fixed seat at all, so South is just as legitimate a preview target
+    # there as any other seat. Previously outright rejected; confirmed that
+    # restriction was a UX assumption from the other 3 modes' own usage,
+    # not a technical necessity of anything this endpoint actually does.
     resp = client.post("/api/constraints/examples", json={"seat": "S", "constraints": {}})
-    assert resp.status_code == 422
+    assert resp.status_code == 200, resp.text
 
 
 def test_generate_examples_allows_north():
@@ -187,6 +200,51 @@ def test_setup_rejects_invalid_free_text_with_422():
     )
     assert resp.status_code == 422
     assert "constraints.E.free_text" in str(resp.json()["detail"])
+
+
+def test_setup_rejects_invalid_global_constraints_with_422():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "W",
+            "global_constraints": "this is not valid(((",
+        },
+    )
+    assert resp.status_code == 422
+    assert "global_constraints" in str(resp.json()["detail"])
+
+
+def test_setup_accepts_a_valid_global_constraint():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "W",
+            "global_constraints": "hcp(east)+hcp(west)==20",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+
+
+def test_validate_global_endpoint_accepts_cross_seat_expression():
+    resp = client.post("/api/constraints/validate-global", json={"text": "hcp(north)+hcp(south)==28"})
+    assert resp.status_code == 200
+    assert resp.json() == {"valid": True, "error": None}
+
+
+def test_validate_global_endpoint_rejects_broken_syntax():
+    resp = client.post("/api/constraints/validate-global", json={"text": "this is not valid((("})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["valid"] is False
+    assert body["error"]
 
 
 def test_state_and_play_return_404_for_unknown_game():

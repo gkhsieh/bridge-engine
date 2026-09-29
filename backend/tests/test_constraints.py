@@ -1,6 +1,6 @@
 import pytest
 from endplay.dealer import generate_deal
-from endplay.types import Denom, Player
+from endplay.types import Denom, Player, Rank
 
 from backend.app.domain.constraints import (
     BALANCED_SHAPE_FRAGMENT,
@@ -10,8 +10,10 @@ from backend.app.domain.constraints import (
     HcpRange,
     SeatConstraints,
     SuitLengthRange,
+    compile_fragment,
     substitute_seat,
     validate_free_text,
+    validate_global_constraint,
     validate_shape_pattern,
 )
 from backend.app.domain.errors import ConstraintError
@@ -135,6 +137,118 @@ def test_validate_free_text_accepts_bare_shape_call():
     # directly that a bare shape(4432) failed to parse at all.
     assert validate_free_text("shape(4432)", Player.west) is None
     assert validate_free_text("shape(any 4432 + any 5332)", Player.west) is None
+
+
+def test_validate_global_constraint_accepts_a_cross_seat_expression():
+    assert validate_global_constraint("hcp(north)+hcp(south)==28") is None
+    assert validate_global_constraint("spades(north)+spades(south)>=8") is None
+
+
+def test_validate_global_constraint_rejects_a_bare_seatless_term():
+    # Unlike a per-seat free-text box, there's no single implicit seat a
+    # global constraint's bare terms could default to -- substitute_seat is
+    # deliberately never applied here, so a bare "hcp" surfaces as a real
+    # error instead of silently being guessed to mean some particular seat.
+    error = validate_global_constraint("hcp>=15")
+    assert error is not None
+
+
+def test_validate_global_constraint_rejects_broken_syntax():
+    assert validate_global_constraint("this is not valid(((") is not None
+
+
+def test_validate_global_constraint_accepts_empty_text():
+    assert validate_global_constraint("") is None
+    assert validate_global_constraint("   ") is None
+
+
+def test_validate_global_constraint_blocks_trick_function():
+    error = validate_global_constraint("trick(north,spades) >= 8")
+    assert error is not None
+    assert "trick" in error
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "balanced(west, 15, 17)",
+        "balanced(west)",
+        "bal(west, 15, 17)",
+        "semibalanced(east, 10, 14)",
+        "semibal(east)",
+        "unbalanced(north)",
+        "unbal(north, 0, 11)",
+        "keycards(west)",
+        "hcp_in_range(west, 15, 17)",
+        "hcp_in_range(west, spades, 1, 3)",
+        "hcp(west, 15, 17)",
+        "hcp(west, spades, 1, 3)",
+        "stopper(north, hearts)",
+        "weaktwo(north, spades)",
+        "weak2(north, spades, 6, 9)",
+        "takeout(north, hearts)",
+        "takeout(north, hearts, 13)",
+        "odd(north, spades)",
+        "even(north, spades)",
+        "highest(north, HA)",
+        "second(north, HK)",
+        "secondfourth(north, HK)",
+        "suitlead(north, HK)",
+        "NTlead(north, HK)",
+        "lowest(north, H2)",
+    ],
+)
+def test_every_constraint_function_accepts_an_explicit_seat_as_first_argument(expr):
+    # The whole point of item 3: every constraint function/macro must work
+    # in a "global" (no implicit seat) context by naming its own seat
+    # explicitly, first. Each of these previously either silently defaulted
+    # to some other seat, or (balanced/semibalanced/unbalanced/keycards/
+    # hcp_in_range/the hcp(...) range alias specifically) failed to parse
+    # at all, since their regexes had no seat-argument slot yet.
+    assert validate_global_constraint(expr) is None
+
+
+def test_global_constraint_macros_still_reject_when_seat_is_omitted():
+    # The flip side: a macro call with NO explicit seat has nothing sensible
+    # to default to in a global constraint, and must fail clearly rather
+    # than silently guessing a seat -- confirms _NO_IMPLICIT_SEAT's
+    # placeholder actually surfaces as a real error instead of resolving to
+    # a real seat by accident.
+    for expr in ["balanced(15,17)", "balanced", "keycards", "hcp_in_range(15,17)", "stopper(hearts)"]:
+        assert validate_global_constraint(expr) is not None
+
+
+def test_expand_global_constraint_produces_working_native_syntax():
+    from backend.app.domain.constraints import expand_global_constraint
+
+    expanded = expand_global_constraint("balanced(west, 15, 17)")
+    fn = compile_fragment(expanded)
+    deal = generate_deal()
+    # Whatever the answer is, it must not raise -- proves the expansion
+    # produced real, evaluable dealer syntax, not just text that happens to
+    # parse. Also spot-check the expansion literally mentions "west" (the
+    # explicit seat), not some other seat or the placeholder sentinel.
+    assert isinstance(fn(deal), bool)
+    assert "west" in expanded
+    assert "unspecified_seat" not in expanded
+
+
+def test_global_constraint_with_explicit_seat_macro_actually_filters_deals():
+    # End-to-end: balanced(west, 15, 17) used as a REAL sampling fragment
+    # (not just validated) should only ever produce deals where West is
+    # balanced with 15-17 HCP.
+    from endplay.dealer import generate_deals
+    from endplay.evaluate import hcp, is_balanced
+
+    from backend.app.domain.constraints import expand_global_constraint
+
+    fragment = expand_global_constraint("balanced(west, 15, 17)")
+    compiled = compile_fragment(fragment)
+    deals = list(generate_deals(compiled, produce=5, max_attempts=50_000))
+    assert len(deals) == 5
+    for deal in deals:
+        assert 15 <= hcp(deal.west) <= 17
+        assert is_balanced(deal.west)
 
 
 def test_seat_constraints_compile_raises_for_bad_free_text():
@@ -287,6 +401,48 @@ def test_keycards_macro_counts_aces_plus_trump_king():
 def test_keycards_macro_is_aces_only_with_no_trump():
     assert substitute_seat("keycards", Player.west, None) == "aces(west)"
     assert substitute_seat("keycards", Player.west, Denom.nt) == "aces(west)"
+
+
+def test_keycards_takes_an_explicit_trump_suit_overriding_the_contract_strain():
+    assert substitute_seat("keycards(clubs)", Player.west, None) == "(aces(west) + hascard(west,KC))"
+    assert substitute_seat("keycards(hearts)", Player.west, Denom.spades) == "(aces(west) + hascard(west,KH))"
+    assert substitute_seat("KeyCards(Spades)", Player.west) == "(aces(west) + hascard(west,KS))"
+
+
+def test_keycards_takes_seat_and_suit_together_and_seat_alone():
+    assert substitute_seat("keycards(north, clubs)", Player.west) == "(aces(north) + hascard(north,KC))"
+    assert substitute_seat("keycards(north)", Player.west, Denom.hearts) == "(aces(north) + hascard(north,KH))"
+    assert substitute_seat("keycards(north)", Player.west) == "aces(north)"
+
+
+def test_global_constraint_keycards_needs_a_suit_since_it_has_no_contract():
+    from backend.app.domain.constraints import expand_global_constraint
+
+    assert expand_global_constraint("keycards(north, clubs)") == "(aces(north) + hascard(north,KC))"
+    assert validate_global_constraint("keycards(north, clubs) + keycards(south, clubs) == 5") is None
+
+
+def test_the_five_keycards_or_four_plus_queen_global_constraint_is_valid_and_filters_deals():
+    from backend.app.domain.constraints import expand_global_constraint
+
+    expr = (
+        "hcp(north)+hcp(south)>=28 and (keycards(north, clubs)+keycards(south,clubs)==5"
+        " or keycards(north, clubs)+keycards(south,clubs)==4 and (hascard(north,qc) or hascard(south,qc)))"
+    )
+    assert validate_global_constraint(expr) is None
+    from endplay.types import Deal
+
+    from backend.app.domain.fast_sampler import sample_deals
+
+    fragment = expand_global_constraint(expr)
+    (deal,) = sample_deals(Deal(), [fragment], 1, 5_000_000)
+    assert compile_fragment(fragment)(deal)
+    ns = list(deal.north) + list(deal.south)
+    aces = sum(1 for c in ns if c.rank == Rank.RA)
+    king_of_clubs = any(c.rank == Rank.RK and c.suit == Denom.clubs for c in ns)
+    queen_of_clubs = any(c.rank == Rank.RQ and c.suit == Denom.clubs for c in ns)
+    keycards = aces + (1 if king_of_clubs else 0)
+    assert keycards == 5 or (keycards == 4 and queen_of_clubs)
 
 
 def test_hascard_and_keycards_and_point_counts_are_usable_by_endplay():

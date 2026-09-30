@@ -608,7 +608,9 @@ def _expand_ntlead(match: "re.Match[str]", default_seat_name: str) -> str:
     card happened to be a non-ten zero-HCP rank, e.g. 9-6, satisfied
     `second()` and hcp==0 just as a genuine weak 4+-card holding would,
     bleeding through even though the doubleton clause above already
-    covers every doubleton on its own).
+    covers every doubleton on its own); or the LOWEST card of a three-card
+    suit with exactly one honor (A/K/Q/J) -- Hxx, where the two x's are
+    non-honors -- i.e. low from an honor-third.
 
     Wrapped in an explicit hascard(card) -- per feedback, the singleton
     clause (`hearts==1`) doesn't itself check WHICH card the singleton is,
@@ -622,9 +624,11 @@ def _expand_ntlead(match: "re.Match[str]", default_seat_name: str) -> str:
     seat_name, card = parsed
     suit = _SUIT_LETTER_TO_WORD[card[1]]
     ten = f"T{card[1]}"
+    honors = " + ".join(f"hascard({seat_name},{r}{card[1]})" for r in "AKQJ")
     return (
         f"(hascard({seat_name},{card}) and ({suit}({seat_name})==1"
         f" or ({suit}({seat_name})>=2 and {suit}({seat_name})<=3 and highest({seat_name},{card}))"
+        f" or ({suit}({seat_name})==3 and lowest({seat_name},{card}) and ({honors})==1)"
         f" or (fourth({seat_name},{card}) and (hcp({seat_name},{suit})>=1 or hascard({seat_name},{ten})))"
         f" or ({suit}({seat_name})>=4 and secondfourth({seat_name},{card})"
         f" and hcp({seat_name},{suit})==0 and not(hascard({seat_name},{ten})))))"

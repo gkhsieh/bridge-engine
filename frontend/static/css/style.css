@@ -639,7 +639,12 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .free-text-row { margin-top: 10px; }
 .free-text-row textarea { min-height: 72px; resize: vertical; }
 .sim-events-row { margin-top: 10px; }
-.sim-events-row textarea { min-height: 72px; resize: vertical; }
+/* 96px, not 72: the Events placeholder is 3 lines and wraps to a 4th in the
+   narrower boxes / Windows app's larger font, which tripped the scrollbar
+   on an EMPTY box. */
+.sim-events-row textarea { min-height: 96px; resize: vertical; }
+.sim-constraints-grid .free-text-row textarea,
+.sim-constraints-grid .global-constraints-fieldset textarea { min-height: 96px; }
 .validate-button {
   margin-top: 4px;
   padding: 4px 12px;

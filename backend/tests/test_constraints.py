@@ -645,7 +645,7 @@ _WEST_HEARTS_SINGLETON_K_NOT_6 = "N:.A862.AK432.AKQ3 KT73.QJ975.Q96.7 AJ965.T43.
         (_WEST_HEARTS_DOUBLETON_Q6, False, False),  # 6 isn't the TOP of the doubleton (Q outranks it)
         (_WEST_HEARTS_DOUBLETON_T6, False, False),  # ditto -- NTlead's weak branch is saved by the "not the ten" guard, since T IS the ten here
         (_WEST_HEARTS_DOUBLETON_96, False, False),  # fixed gap: NT's weak branch now requires length>=4, so a non-ten zero-HCP doubleton no longer bleeds through
-        (_WEST_HEARTS_HONOR_THIRD_Q86, True, False),  # honor third: suit-contract ladder is unconditional now; NT's ladder still needs length 4+ for fourth()/secondfourth()
+        (_WEST_HEARTS_HONOR_THIRD_Q86, True, True),  # honor third: suit-contract ladder is unconditional; NT leads the LOWEST card from Hxx (Q86 -> the 6)
         (_WEST_HEARTS_WEAK_THIRD_986, True, False),  # suit contracts use 3rd/5th-best REGARDLESS of strength now -- this is the corrected behavior, not a bug
         (_WEST_HEARTS_K876, False, True),  # 4th-best card: NT ladder only (suit contracts use 3rd/5th)
         (_WEST_HEARTS_QJ876, True, False),  # 5th-best card: suit-contract ladder only (NT uses 4th)
@@ -658,6 +658,34 @@ _WEST_HEARTS_SINGLETON_K_NOT_6 = "N:.A862.AK432.AKQ3 KT73.QJ975.Q96.7 AJ965.T43.
 def test_suitlead_and_ntlead_macros(deal, suitlead, ntlead):
     assert _evaluate("suitlead(H6)", deal) is suitlead
     assert _evaluate("NTlead(H6)", deal) is ntlead
+
+
+def _pbn_with_west(west: str) -> str:
+    from endplay.types import Card, Deal
+
+    deal = Deal()
+    deal.west = west
+    held = set(deal.west)
+    rest = [Card(suit=d, rank=r) for d in Denom.suits() for r in Rank if Card(suit=d, rank=r) not in held]
+    for player, chunk in zip((Player.north, Player.east, Player.south), (rest[:13], rest[13:26], rest[26:])):
+        deal[player].extend(chunk)
+    return deal.to_pbn()
+
+
+@pytest.mark.parametrize(
+    "hearts,card,expected",
+    [
+        ("Q86", "H6", True),  # Hxx: low from an honor-third
+        ("J96", "H6", True),  # the jack counts as the honor
+        ("A86", "H6", True),
+        ("A86", "H8", False),  # only the LOWEST card qualifies
+        ("KQ6", "H6", False),  # two honors is not Hxx
+        ("986", "H6", False),  # no honor at all
+    ],
+)
+def test_ntlead_leads_the_lowest_card_from_an_honor_third(hearts, card, expected):
+    deal = _pbn_with_west(f"AT52.{hearts}.943.752")
+    assert _evaluate(f"NTlead({card})", deal) is expected
 
 
 def test_suitlead_macro_supports_explicit_seat_and_lowercase():

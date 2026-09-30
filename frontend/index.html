@@ -181,7 +181,7 @@
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
             <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
-            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
+            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, the lowest card of a three-card suit headed by a single honor (Hxx), 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p><strong>Examples</strong>:</p>
@@ -308,7 +308,7 @@
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
             <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
-            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
+            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, the lowest card of a three-card suit headed by a single honor (Hxx), 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p><strong>Examples</strong>:</p>
@@ -514,7 +514,7 @@
             <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
             <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
             <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
-            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
+            <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, the lowest card of a three-card suit headed by a single honor (Hxx), 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
           </ul>
           <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
           <p><strong>Examples</strong>:</p>
@@ -695,7 +695,7 @@
               <li><code>second(card)</code> / <code>third(card)</code> / <code>fourth(card)</code> / <code>fifth(card)</code> (aliases <code>2nd</code>&ndash;<code>5th</code>) &mdash; true if the card sits at exactly that position, counting only cards THIS hand holds above it, e.g. <code>fourth(H4)</code> is true with &hearts;A9642 and false with &hearts;854</li>
               <li><code>secondfourth(card)</code> / <code>thirdfifth(card)</code> (aliases <code>2nd4th</code>, <code>3rd5th</code>) &mdash; match EITHER of the two positions</li>
               <li><code>suitlead(card)</code> &mdash; consistent with a standard suit-contract opening lead of this card: a singleton, top of a worthless doubleton, or (any length 3+, honor or not) 3rd/5th-best</li>
-              <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
+              <li><code>NTlead(card)</code> &mdash; consistent with a standard notrump opening lead of this card: a singleton, top of a suit with only 2 or 3 cards, the lowest card of a three-card suit headed by a single honor (Hxx), 4th-best from a suit (length 4+) with an honor OR the ten, or 2nd-or-4th-best from a suit (length 4+) with neither</li>
             </ul>
             <p><strong>Operators</strong>: <code>== != &lt; &lt;= &gt; &gt;=</code>, <code>and</code>/<code>or</code>/<code>not</code>, <code>+ - * / %</code>, ternary <code>cond ? a : b</code>.</p>
             <p><strong>Examples</strong>:</p>

@@ -189,6 +189,11 @@ _BINARY_OPS: dict[str, Callable] = {
 }
 
 
+def _as_number(value):
+    array = np.asarray(value)
+    return array.astype(np.int32) if array.dtype == bool else array
+
+
 def _evaluate(node: Node, feats: _Features):
     if node.dtype == Node.ROOT:
         return _evaluate(node.last_child, feats)
@@ -206,6 +211,10 @@ def _evaluate(node: Node, feats: _Features):
         rhs = _evaluate(node.last_child, feats)
         if op in (np.logical_and, np.logical_or):
             lhs, rhs = np.asarray(lhs).astype(bool), np.asarray(rhs).astype(bool)
+        elif op in (np.add, np.subtract, np.multiply):
+            # Python counts True+True as 2 (hascard() sums are everywhere in
+            # the position macros); numpy's bool+bool is a logical OR.
+            lhs, rhs = _as_number(lhs), _as_number(rhs)
         return op(lhs, rhs)
     raise _Unsupported("node type")  # e.g. a bare symbol
 

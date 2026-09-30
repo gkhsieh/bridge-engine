@@ -57,6 +57,40 @@ def test_vectorized_evaluation_matches_endplays_own_evaluator(fragment):
         assert bool(lam(_deal_from_owner(owner[i]))) == bool(mask[i]), (fragment, i)
 
 
+# The position macros are built from SUMS of hascard() booleans -- Python
+# counts True+True as 2, numpy's bool+bool is a logical OR -- so these must
+# agree with endplay's evaluator too, not just the simple functions above.
+MACRO_TEXTS = [
+    "NTlead(H6)",
+    "NTlead(H2)",
+    "suitlead(H6)",
+    "fourth(H4)",
+    "thirdfifth(H6)",
+    "secondfourth(H9)",
+    "lowest(H5)",
+    "highest(HK)",
+    "keycards(clubs) >= 3",
+    "stopper(hearts)",
+]
+
+
+@pytest.mark.parametrize("text", MACRO_TEXTS)
+def test_vectorized_macro_expansions_match_endplays_own_evaluator(text):
+    from endplay.types import Player
+
+    from backend.app.domain.constraints import substitute_seat
+
+    fragment = substitute_seat(text, Player.west)
+    vectorized = fs.compile_vectorized(fragment)
+    assert vectorized is not None
+    owner = _random_owner(1500, seed=7)
+    mask = vectorized(owner)
+    lam = compile_fragment(fragment)
+    for i in range(len(owner)):
+        assert bool(lam(_deal_from_owner(owner[i]))) == bool(mask[i]), (text, i)
+    assert mask.any()  # a mask that never fires would make this comparison vacuous
+
+
 @pytest.mark.parametrize("fragment", ["losers(north) <= 6", "cccc(north) > 10", "hcp(north) / 2 > 3"])
 def test_unsupported_fragments_are_not_vectorized(fragment):
     assert fs.compile_vectorized(fragment) is None

@@ -657,6 +657,54 @@ def test_update_seat_info_tightens_constraints_and_pins_known_card():
     assert "C2" in resp.json()["unknown_known_cards"]["W"]
 
 
+def test_update_seat_info_can_remove_a_previously_pinned_card():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "N",
+        },
+    )
+    game_id = resp.json()["game_id"]
+    url = f"/api/game/{game_id}/seats/W/info"
+
+    resp = client.post(url, json={"known_cards": ["DK", "C2"]})
+    assert sorted(resp.json()["unknown_known_cards"]["W"]) == ["C2", "DK"]
+
+    # The panel is pre-filled with what's pinned; deleting one and saving
+    # must un-pin it, not silently keep it.
+    resp = client.post(url, json={"known_cards": ["C2"]})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["unknown_known_cards"]["W"] == ["C2"]
+    assert client.get(url).json()["known_cards"] == ["C2"]
+
+    resp = client.post(url, json={"known_cards": []})
+    assert resp.json()["unknown_known_cards"]["W"] == []
+
+
+def test_update_seat_info_keeps_cards_the_seat_already_played():
+    resp = client.post(
+        "/api/game/setup",
+        json={
+            "declarer": "S",
+            "hands": {"N": "AKQJT98765432...", "S": ".AKQJT98765432.."},
+            "level": 1,
+            "strain": "S",
+            "on_lead": "W",
+        },
+    )
+    game_id = resp.json()["game_id"]
+    url = f"/api/game/{game_id}/seats/W/info"
+    client.post(url, json={"known_cards": ["C2"]})
+    client.post(f"/api/game/{game_id}/play", json={"seat": "W", "card": "C2"})
+    # C2 is now PLAYED, so it can't be un-pinned; saving with it missing is fine.
+    resp = client.post(url, json={"known_cards": []})
+    assert resp.status_code == 200, resp.text
+
+
 def test_update_seat_info_rejects_north_south():
     resp = client.post(
         "/api/game/setup",

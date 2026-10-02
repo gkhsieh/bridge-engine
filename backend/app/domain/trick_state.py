@@ -229,6 +229,19 @@ class TrickState:
         ledger.add(card)
         self._infer_full_hand_known(seat)
 
+    def remove_known_card(self, seat: Player, card: Card) -> None:
+        """Un-pins a card that was pinned to one of the two unknown seats --
+        the opposite of add_known_card. A card the seat has actually PLAYED
+        can't be removed (it's a fact of the hand now, not an assumption)."""
+        if seat not in self.unknown_seats:
+            raise IllegalPlayError("only the two unknown seats' cards can be pinned to the ledger")
+        if any(s is seat and c == card for s, c in self.play_history):
+            raise IllegalPlayError(f"{card} was already played by {seat.name}; it can't be un-pinned")
+        ledger = self.known_by_seat[seat]
+        if card not in ledger:
+            raise IllegalPlayError(f"{card} isn't pinned to {seat.name}")
+        ledger.discard(card)
+
     def predeal(self) -> Deal:
         """The two known seats' full real hands plus everything
         known/observed for the two unknown seats so far -- what the

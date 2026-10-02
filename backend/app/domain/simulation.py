@@ -310,7 +310,13 @@ def analyze_contracts(
                 score = score_contract(spec.level, spec.strain, spec.declarer, spec.penalty, tricks, vulnerability)
             deal_scores.append(score)
             deal_tricks.append(tricks)
-        imp_row, mp_row = round_robin_imp_mp(deal_scores)
+        # Score is from each row's own declaring side, but IMPs/MPs compare
+        # rows against each other, so they all need ONE point of view: NS's.
+        ns_scores = [
+            -score if spec.declarer in (Player.east, Player.west) else score
+            for spec, score in zip(contracts, deal_scores)
+        ]
+        imp_row, mp_row = round_robin_imp_mp(ns_scores)
         for i, spec in enumerate(contracts):
             tricks_sum[i] += deal_tricks[i]
             score_sum[i] += deal_scores[i]

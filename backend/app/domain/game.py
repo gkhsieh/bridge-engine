@@ -285,6 +285,11 @@ class Game:
         pinning a card -- like playing one -- can be undone and redone."""
         self._advance("pin", seat, card, lambda ts: ts.add_known_card(seat, card))
 
+    def remove_known_card(self, seat: Player, card: Card) -> None:
+        """Un-pins a previously pinned (not yet played) card -- recorded in
+        the history like add_known_card, so it can be undone too."""
+        self._advance("unpin", seat, card, lambda ts: ts.remove_known_card(seat, card))
+
     def play_card(self, seat: Player, card: Card) -> None:
         self._advance("play", seat, card, lambda ts: ts.play(seat, card))
 

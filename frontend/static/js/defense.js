@@ -239,19 +239,26 @@ document.getElementById("df-declarer").addEventListener("change", (e) => {
 // and the opening lead pulled across even with West as declarer; only the
 // constraint copy is skipped in that case.
 document.getElementById("df-copy-from-opening-lead-button").addEventListener("click", () => {
-  // A blank Opening Lead field leaves the matching Defense field alone --
-  // per feedback, an Opening Lead tab left entirely empty (no hand entered,
-  // no analysis run) shouldn't wipe out anything already filled in on the
-  // Defense tab. See copyConstraintFields for the same rule applied to the
-  // constraint boxes below.
+  // Start from a blank Defense form (per feedback), so nothing from an
+  // earlier hand/import lingers underneath what's brought across -- fields
+  // Opening Lead has nothing for (e.g. dummy's hand) end up empty too.
+  ["df-south-hand", "df-dummy-hand", "df-opening-lead"].forEach((id) => {
+    document.getElementById(id).value = "";
+    document.getElementById(`${id}-error`).textContent = "";
+  });
+  clearConstraintFields("dfd");
+  clearConstraintFields("dfn");
+  document.getElementById("df-global-constraints").value = "";
+  document.getElementById("df-global-constraints-msg").textContent = "";
+
   const olSouthHand = document.getElementById("ol-south-hand").value;
   if (olSouthHand.trim()) {
     document.getElementById("df-south-hand").value = olSouthHand;
-    document.getElementById("df-south-hand-error").textContent = "";
   }
   if (document.getElementById("df-declarer").value === "E") {
     copyConstraintFields("ole", "dfd");
     copyConstraintFields("oln", "dfn");
+    document.getElementById("df-global-constraints").value = document.getElementById("ol-global-constraints").value;
   }
   // Auto-fill the opening lead with whichever card Opening Lead's own
   // analysis found gives the defense the best chance of setting the

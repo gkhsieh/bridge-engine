@@ -650,8 +650,17 @@ def update_seat_info(game_id: str, seat: str, request: SeatInfoUpdateRequest) ->
     with _get_game_lock(game_id):
         game.update_constraints(seat_player, constraints)
         try:
+            # The submitted list is the seat's full set of pinned cards (the
+            # panel is pre-filled from GET .../info), so anything pinned
+            # that's missing from it was deleted by the user.
+            ts = game.trick_state
+            played = {c for s, c in ts.play_history if s is seat_player}
+            requested = set(known_cards)
+            for card in [c for c in ts.known_by_seat[seat_player] if c not in played and c not in requested]:
+                game.remove_known_card(seat_player, card)
             for card in known_cards:
-                game.add_known_card(seat_player, card)
+                if card not in game.trick_state.known_by_seat[seat_player]:
+                    game.add_known_card(seat_player, card)
         except DomainError as e:
             raise HTTPException(status_code=409, detail=str(e))
         return _build_state_response(game_id, game)

@@ -250,6 +250,24 @@ def test_pinning_an_already_known_card_twice_does_not_break_redo_stack():
         game.redo_card()  # the old redo (re-playing SA) must have been cleared
 
 
+def test_unpinning_a_card_removes_it_and_can_be_undone_and_redone():
+    game = new_game()
+    five = card(Rank.R5, Denom.clubs)
+    game.add_known_card(Player.west, five)
+    game.remove_known_card(Player.west, five)
+    assert five not in game.trick_state.known_by_seat[Player.west]
+    game.undo_card()
+    assert five in game.trick_state.known_by_seat[Player.west]
+    game.redo_card()
+    assert five not in game.trick_state.known_by_seat[Player.west]
+
+
+def test_unpinning_a_card_that_is_not_pinned_or_was_played_raises():
+    game = new_game()
+    with pytest.raises(DomainError):
+        game.remove_known_card(Player.west, card(Rank.R5, Denom.clubs))
+
+
 def test_undo_after_get_suggestions_still_works():
     # Ensures history/redo bookkeeping isn't disturbed by unrelated reads.
     game = new_game()

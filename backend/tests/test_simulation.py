@@ -150,6 +150,22 @@ def test_analyze_contracts_imp_and_mp_are_none_for_a_single_contract_but_populat
     assert rows[1].avg_mp == 100.0 - rows[0].avg_mp
 
 
+def test_imps_and_mps_are_always_from_norths_and_souths_point_of_view():
+    # East has every diamond, so 4D by East makes all 13 tricks: a big
+    # positive score for EW's side, i.e. a big NEGATIVE one for NS -- worse
+    # for NS than 4S by South (a big positive for NS). Comparing the two
+    # raw declarer-side scores would call them equal.
+    deals = [_pinned_deal()]
+    *_, (_, dd_tables) = run_dd_solving(deals)
+    ns_contract = ContractSpec(level=4, strain=Denom.spades, penalty=Penalty.passed, declarer=Player.south)
+    ew_contract = ContractSpec(level=4, strain=Denom.diamonds, penalty=Penalty.passed, declarer=Player.east)
+    rows = analyze_contracts(dd_tables, [ns_contract, ew_contract], Vul.none)
+    assert rows[0].avg_score > 0 and rows[1].avg_score > 0  # Score stays declarer-side
+    assert rows[0].avg_imp > 0  # NS does far better with the first contract
+    assert rows[1].avg_imp == -rows[0].avg_imp
+    assert rows[0].avg_mp == 100.0 and rows[1].avg_mp == 0.0
+
+
 def test_analyze_contracts_passout_is_always_zero_and_needs_no_dd_lookup():
     deals = [_pinned_deal()]
     *_, (_, dd_tables) = run_dd_solving(deals)

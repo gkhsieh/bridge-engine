@@ -1434,8 +1434,9 @@ function buildEditInfoPanel(seat, panel) {
       knownInput.placeholder = "...";
       // Pre-filled with everything already pinned to this seat (kept in
       // sync with the setup form's own "known cards" field -- both read the
-      // same ledger via GET .../seats/{seat}/info). Add more cards to pin
-      // them too; existing ones can't be removed from here. Left blank
+      // same ledger via GET .../seats/{seat}/info). Saving makes this field
+      // the seat's full set of pinned cards: add cards to pin them, delete
+      // cards to un-pin them (already-PLAYED cards stay). Left blank
       // (for the placeholder to show) when nothing's pinned yet --
       // cardsToShorthand([]) returns "..." (one empty suit field per dot),
       // which was showing up as a literal typed-in value instead.
